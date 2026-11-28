@@ -315,11 +315,6 @@ static void init_files(UIWindow* window, const std::string& bbsdir, bool unzip_f
     unzip_file(window, "menus.zip", "menus");
     unzip_file(window, "regions.zip", FilePath("data", "regions").string());
     unzip_file(window, "zip-city.zip", FilePath("data", "zip-city").string());
-
-#ifdef WIN32
-    // Unzip netfoss to "${WWIV_DIR}/netfoss"
-    unzip_file(window, "netf124.zip", "netfoss");
-#endif
   }
 
   window->SetColor(SchemeId::NORMAL);

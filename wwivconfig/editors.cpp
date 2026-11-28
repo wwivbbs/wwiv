@@ -90,7 +90,7 @@ static void edit_editor(editorrec& e) {
 #else
   ++y;
   items.add(new Label("FOSSIL:"), new ToggleEditItem<int>(fossil_types, &fossil_type),
-            "Should a FOSSIL be emulated through NetFoss, SyncFoss, or None", 1, y);
+            "FOSSIL emulation: SyncFoss, NetFoss (get it from pcmicro.com/netfoss), or None", 1, y);
   // Clear the stdio flag if it's set accidentally.
   e.ansir &= ~ansir_stdio;
 #endif

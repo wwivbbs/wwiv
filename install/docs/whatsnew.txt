@@ -37,6 +37,12 @@ What's New in WWIV 5.10.0 (2026)
 ! Linux: the SSH server now offers aes128-ctr/aes256-ctr, so current
   OpenSSH clients connect without enabling legacy CBC ciphers (-c aes128-cbc).
   Windows still uses cryptlib's prebuilt DLL, which only offers CBC.
+! Windows: NetFoss is no longer included with WWIV, since antivirus
+  programs often flag it as malware (a false positive). If you use
+  NetFoss doors, download NetFoss from https://pcmicro.com/netfoss/ and
+  unzip it into NETFOSS_DIR (default: netfoss in your BBS directory).
+  Existing installs keep their netfoss directory. The chain editor and
+  the sysop log say where to get it when it's missing. (#1664)
 + New chain exec mode "WWIVFOSS (Socket Port)" for DOS doors run under
   WWIVFOSS -E (https://github.com/wwivbbs/wwivfoss), e.g. in QEMU. Like
   "Listen Socket Port" (%Z is the port), but carrier and DTR travel in-band,
