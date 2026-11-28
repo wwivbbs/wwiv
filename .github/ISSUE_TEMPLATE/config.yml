@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and help
+    url: https://github.com/wwivbbs/wwiv/discussions
+    about: Ask setup, configuration, and how-to questions in Discussions.
+  - name: Documentation
+    url: http://www.wwivbbs.org
+    about: The WWIV website and documentation.
