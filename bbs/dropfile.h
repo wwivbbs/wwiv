@@ -90,10 +90,10 @@ void CreatePCBoardSysDropFile();
  */
 std::string create_chain_file();
 
-/** Where to download NetFoss. It isn't bundled with WWIV (#1664). */
-inline constexpr char kNetFossUrl[] = "https://pcmicro.com/netfoss/";
-
-/** True if NetFoss (netfoss.com) is installed in `netfoss_dir`. */
+/**
+ * True if NetFoss (netfoss.com) is installed in `netfoss_dir`. NetFoss isn't
+ * bundled with WWIV (#1664); see kNetFossZipUrl in sdk/chains.h.
+ */
 bool netfoss_installed(const std::filesystem::path& netfoss_dir);
 
 /**

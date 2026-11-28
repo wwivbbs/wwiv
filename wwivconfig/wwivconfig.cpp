@@ -33,6 +33,7 @@
 #include "localui/stdio_win.h"
 #include "localui/ui_win.h"
 #include "localui/wwiv_curses.h"
+#include "sdk/chains.h"
 #include "sdk/config.h"
 #include "sdk/config430.h"
 #include "sdk/filenames.h"
@@ -322,6 +323,17 @@ int WWIVConfigApplication::Main(int argc, char** argv) const {
     if (!new_init(window, bbsdir, true)) {
       return 2;
     }
+#ifdef _WIN32
+    if (!forced_initialize) {
+      // NetFoss isn't bundled with WWIV any more (#1664), so tell the sysop
+      // where to get it before the install output is cleared.
+      messagebox(window, {"NetFoss isn't included with WWIV.",
+                          "To run DOS doors with NetFoss, download NETF125.ZIP",
+                          "and unzip it into the netfoss directory in your BBS",
+                          "directory. For the link and how to set it up, see:",
+                          wwiv::sdk::kNetFossDocsUrl});
+    }
+#endif
   }
 
   auto legacy_4xx_mode = cmdline.barg("4xx");

@@ -36,6 +36,7 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/format.h"
+#include "sdk/chains.h"
 #include <algorithm>
 #include <chrono>
 #include <atomic>
@@ -561,8 +562,8 @@ int exec_cmdline(wwiv::bbs::CommandLine& cmdline, int flags) {
         bout.remoteIO()->close(true);
         need_reopen_remoteio = true;
       } else {
-        ssm(1) << "NetFoss is not installed in " << a()->netfoss_dir().string()
-               << ". Download it from " << kNetFossUrl << " and unzip it there.";
+        ssm(1) << "NetFoss is not installed in " << a()->netfoss_dir().string() << ". See "
+               << wwiv::sdk::kNetFossDocsUrl;
         LOG(ERROR) << "Failed to create NF.BAT for command: " << working_cmdline;
         bout.nl(2);
         bout.pl("|#6Please tell the SysOp to install NetFoss properly.");
