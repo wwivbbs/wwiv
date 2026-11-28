@@ -491,8 +491,11 @@ namespace {
 class ImportDir {
 public:
   ImportDir() {
+    // Named after the running test, so tests run in parallel by ctest (each
+    // its own process) never share a directory.
+    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
     root_ = std::filesystem::temp_directory_path() /
-            ("wwivbasic_import_" + std::to_string(reinterpret_cast<std::uintptr_t>(this)));
+            (std::string("wwivbasic_import_") + info->test_suite_name() + "_" + info->name());
     std::filesystem::create_directories(root_ / "scripts" / "sub");
     write("scripts/lib.bas", "def greet()\n  return \"hi\"\nenddef\n");
     write("scripts/sub/inner.bas", "def inner()\n  return \"in\"\nenddef\n");

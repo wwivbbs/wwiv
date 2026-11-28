@@ -75,7 +75,8 @@
     {
       "name": "test-base",
       "hidden": true,
-      "output": { "outputOnFailure": true }
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 8 }
     },
     { "name": "windows-x86-debug",   "inherits": "test-base", "configurePreset": "windows-x86-debug" },
     { "name": "windows-x86-release", "inherits": "test-base", "configurePreset": "windows-x86-release" },

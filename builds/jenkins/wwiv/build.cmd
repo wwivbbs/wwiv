@@ -56,7 +56,7 @@ cmake --build . --config Release || exit /b
 @echo =============================================================================
 @echo                           **** RUNNING TESTS ****
 @echo =============================================================================
-ctest --no-compress-output --output-on-failure -T Test 
+ctest -j8 --no-compress-output --output-on-failure -T Test 
 
 echo * Creating release Archive: %WWIV_RELEASE_ARCHIVE_FILE%
 cpack -G ZIP || exit /b 
