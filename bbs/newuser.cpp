@@ -110,11 +110,15 @@ void input_dataphone() {
   bool ok = true;
   do {
     bout.nl();
+    // Use the current data phone when set, otherwise the voice phone, so the
+    // hint, the Input1 default, and the empty-string fallback all agree.
+    const auto data_phone = a()->user()->data_phone();
+    const auto default_phone = data_phone.empty() ? a()->user()->voice_phone() : data_phone;
     bout.outstr("|#3Enter your DATA phone no. in the form:\r\n");
-    bout.print("|#3 ###-###-#### - Press Enter to use [{}].\r\n|#2:", a()->user()->voice_phone());
-    auto data_phone_number = bin.input_phonenumber(a()->user()->data_phone(), 12);
+    bout.print("|#3 ###-###-#### - Press Enter to use [{}].\r\n|#2:", default_phone);
+    auto data_phone_number = bin.input_phonenumber(default_phone, 12);
     if (data_phone_number[0] == '\0') {
-      data_phone_number = a()->user()->voice_phone();
+      data_phone_number = default_phone;
     }
     ok = valid_phone(data_phone_number);
 
