@@ -58,6 +58,7 @@ add_library(
   netsup.cpp
   newuser.cpp
   normupld.cpp
+  personal_info.cpp
   save_qscan.cpp
   readmail.cpp
   read_message.cpp
@@ -232,6 +233,7 @@ if (WWIV_BUILD_TESTS)
       msgbase1_test.cpp
       netsup_test.cpp
       pause_test.cpp
+      personal_info_test.cpp
       printfile_test.cpp
       quote_test.cpp
       qwk_test.cpp

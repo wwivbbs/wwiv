@@ -22,11 +22,17 @@
 
 #include <string>
 
+namespace wwiv::common {
+class Context;
+}
+
 void input_phone();
 void input_dataphone();
 void input_name();
 void input_realname();
 bool valid_phone(const std::string& phoneNumber);
+/** Same as valid_phone(phoneNumber), using the config and user from ctx. */
+bool valid_phone(wwiv::common::Context& ctx, const std::string& phoneNumber);
 /** Returns true if name has at least a first and a last name. */
 bool containsFirstAndLastName(const std::string& name);
 void input_street();
