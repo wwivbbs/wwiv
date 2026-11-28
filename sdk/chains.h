@@ -46,13 +46,11 @@ enum class chain_exec_mode_t : uint8_t {
 enum class chain_exec_dir_t : uint8_t { bbs = 0, temp };
 
 // NetFoss isn't bundled with WWIV (antivirus programs flag it, #1664), and
-// pcmicro.com, its home, is offline. kNetFossZipUrl is NETF125.ZIP as it was
-// in the WWIV source tree before it was removed, pinned to that commit so
-// the link keeps working. kNetFossDocsUrl is short enough for an 80 column
-// screen and says how to install it.
+// pcmicro.com, its home, is offline. kNetFossZipUrl is the copy of
+// NETF125.ZIP kept in the WWIV source tree (doors/netfoss, which isn't
+// packaged). kNetFossDocsUrl says how to install it.
 inline constexpr char kNetFossZipUrl[] =
-    "https://github.com/wwivbbs/wwiv/raw/507c7dd43b09479b1b3e526eeab79330688fc953/"
-    "install/platform/win32/NETF125.ZIP";
+    "https://github.com/wwivbbs/wwiv/raw/main/doors/netfoss/NETF125.ZIP";
 inline constexpr char kNetFossDocsUrl[] = "https://docs.wwivbbs.org/en/latest/chains/nf/";
 
 chain_exec_mode_t& operator++(chain_exec_mode_t&);

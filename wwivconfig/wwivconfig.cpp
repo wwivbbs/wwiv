@@ -327,10 +327,11 @@ int WWIVConfigApplication::Main(int argc, char** argv) const {
     if (!forced_initialize) {
       // NetFoss isn't bundled with WWIV any more (#1664), so tell the sysop
       // where to get it before the install output is cleared.
-      messagebox(window, {"NetFoss isn't included with WWIV.",
-                          "To run DOS doors with NetFoss, download NETF125.ZIP",
+      messagebox(window, {"NetFoss isn't included with WWIV. To run DOS doors with",
+                          "NetFoss, download:",
+                          wwiv::sdk::kNetFossZipUrl,
                           "and unzip it into the netfoss directory in your BBS",
-                          "directory. For the link and how to set it up, see:",
+                          "directory. For how to set it up, see:",
                           wwiv::sdk::kNetFossDocsUrl});
     }
 #endif

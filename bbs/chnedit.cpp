@@ -186,7 +186,8 @@ static void modify_chain(ssize_t chain_num) {
     if (c.exec_mode == chain_exec_mode_t::netfoss && !netfoss_installed(a()->netfoss_dir())) {
       // NetFoss isn't bundled with WWIV (#1664), so point the sysop at it.
       bout.print("|#6   NetFoss isn't installed in {}\r\n", a()->netfoss_dir().string());
-      bout.print("|#6   See {} to install it.\r\n", kNetFossDocsUrl);
+      bout.print("|#6   Download {}\r\n", kNetFossZipUrl);
+      bout.print("|#6   and unzip it there. See {}\r\n", kNetFossDocsUrl);
     }
     const auto launch_from = YesNoStringList(c.dir == chain_exec_dir_t::temp, "Temp/Node Directory",
                                              "BBS Root Directory");
