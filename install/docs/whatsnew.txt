@@ -26,6 +26,10 @@ What's New in WWIV 5.10.0 (2026)
   /etc/systemd/system/wwivd.service (or merge in wwivd.service.new) and
   run "systemctl daemon-reload". Without it systemd signals every node
   itself, which still logs callers off but doesn't wait for wwivd.
+! Linux: when started as root, wwivd now exits if it can't switch to the
+  user named by --wwiv_user (or WWIV_USER, default "wwiv"), instead of
+  logging an error and running as root. It also takes on that user's
+  groups. If you run wwivd as root, make sure that user exists.
 * wwivd: SIGHUP reloads only the network callout and beginday settings.
   Restart wwivd for any other change in wwivd.json.
 * cryptlib (used for SSH) updated from 3.4.5 to 3.4.9.6. It's now a git

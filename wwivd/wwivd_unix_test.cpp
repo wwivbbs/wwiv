@@ -16,8 +16,8 @@
 /*    language governing permissions and limitations under the License.   */
 /*                                                                        */
 /**************************************************************************/
-#include "core/net.h"
 #include "core/file.h"
+#include "core/net.h"
 #include "core/strings.h"
 #include "core/test/file_helper.h"
 #include "core/textfile.h"
@@ -30,8 +30,13 @@
 #include "gtest/gtest.h"
 #include <cerrno>
 #include <fcntl.h>
+#include <functional>
+#include <grp.h>
+#include <pwd.h>
 #include <string>
 #include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -110,6 +115,70 @@ TEST(ExecCommandAndWaitTest, MissingWorkingDirFails) {
   const wwivd_config_t wc{};
   EXPECT_FALSE(ExecCommandAndWait(wc, nodes, "true", "[test] ", 1, SocketHandle{},
                                   helper.TempDir() / "missing"));
+}
+
+TEST(SwitchToNonRootUserTest, NotRoot_IsANoOp) {
+  if (geteuid() == 0) {
+    GTEST_SKIP() << "Running as root";
+  }
+  const auto uid = getuid();
+  EXPECT_TRUE(SwitchToNonRootUser("no-such-wwiv-user"));
+  EXPECT_EQ(uid, getuid());
+}
+
+// These change users for good, so they run in a child process. They only
+// run as root (e.g. sudo _build/linux-debug/wwivd/wwivd_tests).
+static int RunInChild(const std::function<int()>& fn) {
+  const auto pid = fork();
+  if (pid == 0) {
+    _exit(fn());
+  }
+  int status = 0;
+  EXPECT_EQ(pid, waitpid(pid, &status, 0));
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+TEST(SwitchToNonRootUserTest, Root_UnknownUserFails) {
+  if (geteuid() != 0) {
+    GTEST_SKIP() << "Needs root";
+  }
+  const auto child = [] {
+    if (SwitchToNonRootUser("no-such-wwiv-user")) {
+      return 1;
+    }
+    return geteuid() == 0 ? 0 : 2;
+  };
+  EXPECT_EQ(0, RunInChild(child));
+}
+
+TEST(SwitchToNonRootUserTest, Root_SwitchesForGood) {
+  if (geteuid() != 0) {
+    GTEST_SKIP() << "Needs root";
+  }
+  const auto* pw = getpwnam("nobody");
+  if (pw == nullptr) {
+    GTEST_SKIP() << "No 'nobody' user";
+  }
+  const auto uid = pw->pw_uid;
+  const auto gid = pw->pw_gid;
+  const auto child = [=] {
+    if (!SwitchToNonRootUser("nobody")) {
+      return 1;
+    }
+    if (getuid() != uid || geteuid() != uid || getgid() != gid || getegid() != gid) {
+      return 2;
+    }
+    // Root's groups are gone.
+    gid_t groups[256];
+    const auto n = getgroups(256, groups);
+    for (int i = 0; i < n; i++) {
+      if (groups[i] == 0) {
+        return 3;
+      }
+    }
+    return setuid(0) == 0 ? 4 : 0;
+  };
+  EXPECT_EQ(0, RunInChild(child));
 }
 
 #endif // __linux__
