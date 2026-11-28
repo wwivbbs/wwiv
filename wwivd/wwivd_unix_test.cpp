@@ -35,6 +35,7 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstring>
 #include <fcntl.h>
 #include <functional>
 #include <grp.h>
@@ -139,11 +140,18 @@ TEST(SwitchToNonRootUserTest, NotRoot_IsANoOp) {
 // run as root (e.g. sudo _build/linux-debug/wwivd/wwivd_tests).
 static int RunInChild(const std::function<int()>& fn) {
   const auto pid = fork();
+  if (pid == -1) {
+    ADD_FAILURE() << "fork failed: " << std::strerror(errno);
+    return -1;
+  }
   if (pid == 0) {
     _exit(fn());
   }
   int status = 0;
-  EXPECT_EQ(pid, waitpid(pid, &status, 0));
+  if (waitpid(pid, &status, 0) != pid) {
+    ADD_FAILURE() << "waitpid failed: " << std::strerror(errno);
+    return -1;
+  }
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
