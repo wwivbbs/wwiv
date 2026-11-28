@@ -83,9 +83,7 @@ void BeforeStartServer() {
   std::cerr << "set signal handlers" << std::endl;
 }
 
-void SwitchToNonRootUser(const std::string&) {
-}
-
+bool SwitchToNonRootUser(const std::string&) { return true; }
 
 bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,

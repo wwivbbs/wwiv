@@ -35,16 +35,16 @@ Done and tested on Linux. The Windows parts (`wwivd_win.cpp`, `core/pipe_win32.c
 - [x] `BadIp::Block` writes the `unordered_set` while other threads call `IsBlocked`, with no lock. Use a `std::shared_mutex`.
 - [x] `BlockingHandler` iterates `AutoBlocker::auto_blocked()` without holding `mu_`. Return a snapshot copy under the lock. (`blocked()`, `escalate_block()` and `Save()` take the lock too.)
 - [x] `Color()` keeps its state in a `static` that every connection thread shares. (It was also reset to 0 instead of the color just sent, so bold was never turned off.)
-- [ ] Unix:
+- [x] Unix:
   - [x] `signal(SIGCHLD, SIG_IGN)` auto-reaps children, so `waitpid` returns `ECHILD` and the logged exit code is always 0.
   - [x] `bbs_pid` is a non-atomic global overwritten by every spawn, so SIGINT goes to the last process started. (Removed: SIGINT now shuts wwivd down like SIGTERM.)
   - [x] The signal handler uses `std::cerr`.
   - [x] `sigaction(SIGKILL)` always fails, and every failure message says "SIGINT".
-- [ ] `SwitchToNonRootUser`: treat a failed `setuid`/`setgid` as fatal when running as root, and call `initgroups`.
+- [x] `SwitchToNonRootUser`: treat a failed `setuid`/`setgid` as fatal when running as root, and call `initgroups`. (It also fails when the user doesn't exist, and checks that root can't be regained.)
 - [x] Beginday re-runs every 5 seconds forever if the command fails to update `status.dat`. (`BeginDayRetry` tries the same day again at most once an hour, and logs a warning when `status.dat` wasn't updated.)
-- [ ] Verify both `SetBlockingMode` helpers:
-  - On Windows, `core/net.cpp` sets `FIONBIO=1`, which is *non-blocking*.
-  - The anonymous-namespace copy in `socket_connection.cpp` always sets `O_NONBLOCK` on Unix.
+- [x] Verify both `SetBlockingMode` helpers. Both were wrong, and together they handed every Windows socket-mode child a non-blocking socket:
+  - On Windows, `core/net.cpp` set `FIONBIO=1`, which is *non-blocking*.
+  - The anonymous-namespace copy in `socket_connection.cpp` (and `bbs/exec_socket.cpp`) always set `O_NONBLOCK` on Unix, so `RESET_TO_BLOCKING` didn't.
 
 ## Phase 4: correctness bugs
 
