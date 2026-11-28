@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in WWIV doesn't work the way it should
+labels: ["bug", "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please search existing issues first.
+        For setup or how-to questions, Discussions is usually a better place.
+  - type: input
+    id: version
+    attributes:
+      label: WWIV version or build
+      placeholder: e.g. 5.9.0.4123
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux
+        - OS/2
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Your best guess is fine.
+      options:
+        - BBS (menus, messages, email, chains, logon)
+        - WWIVnet networking
+        - FidoNet/FTN, BinkP
+        - wwivd (telnet/SSH server)
+        - wwivconfig
+        - wwivutil
+        - Full-screen editor
+        - QWK
+        - File areas and transfers
+        - BASIC scripts
+        - Building or installing
+        - Not sure
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Log on as ...
+        2. Go to ...
+        3. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: From the BBS, wwivd, or network logs. Remove anything private, such as passwords or IP addresses.
+      render: text
