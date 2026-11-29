@@ -199,7 +199,8 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
 
   node_manager.set_pid(node_number, pi.dwProcessId);
   if (sessions) {
-    sessions->add_child(pi.hProcess);
+    sessions->add_child(pi.hProcess,
+                        DescribeChild(static_cast<int>(pi.dwProcessId), node_number, cmd));
   }
 
   // Wait until child process exits.

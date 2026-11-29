@@ -181,4 +181,21 @@ TEST(SwitchToNonRootUserTest, Root_SwitchesForGood) {
   EXPECT_EQ(0, RunInChild(child));
 }
 
+// A child never gets wwivd's terminal as stdin (when wwivd runs in one,
+// bbs -e would be stopped as a background job trying to use it).
+TEST(ExecCommandAndWaitTest, StdinIsDevNull) {
+  test::FileHelper helper;
+  const Config config(helper.TempDir(), config_t{});
+  NodeManager nodes(config, ConnectionType::TELNET);
+  const auto out = helper.TempDir() / "stdin.txt";
+
+  const wwivd_config_t wc{};
+  EXPECT_TRUE(ExecCommandAndWait(wc, nodes,
+                                 fmt::format("readlink /proc/$$/fd/0 > '{}'", out.string()),
+                                 "[test] ", 1, SocketHandle{}));
+  TextFile tf(out, "rt");
+  ASSERT_TRUE(tf.IsOpen());
+  EXPECT_EQ("/dev/null\n", tf.ReadFileIntoString());
+}
+
 #endif // __linux__

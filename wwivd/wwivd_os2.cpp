@@ -156,7 +156,7 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
   PID pidOut = child_pid;
   node_manager.set_pid(node_number, child_pid);
   if (sessions) {
-    sessions->add_child(child_pid);
+    sessions->add_child(child_pid, DescribeChild(child_pid, node_number, cmd));
   }
 
   if(APIRET rc = DosWaitChild(DCWA_PROCESS, DCWW_WAIT, &code, &pidOut, child_pid); rc != NO_ERROR) {
