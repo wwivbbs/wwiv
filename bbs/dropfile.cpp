@@ -28,6 +28,7 @@
 #include "core/textfile.h"
 #include "core/version.h"
 #include "fmt/printf.h"
+#include "sdk/chains.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/status.h"
@@ -497,10 +498,15 @@ std::string nf_path(const std::string& cmd) {
   return path.string();
 }
 
-std::optional<std::string> create_netfoss_bat() {
+bool netfoss_installed(const std::filesystem::path& netfoss_dir) {
+  return File::Exists(FilePath(netfoss_dir, "netfoss.com"));
+}
 
-  if (!File::Exists(a()->netfoss_dir())) {
-    LOG(ERROR) << "NetFoss not installed into NETFOSS_DIR: " << a()->netfoss_dir().string();
+std::optional<std::string> create_netfoss_bat() {
+  if (!netfoss_installed(a()->netfoss_dir())) {
+    LOG(ERROR) << "NetFoss is not installed in NETFOSS_DIR (" << a()->netfoss_dir().string()
+               << "). WWIV doesn't include NetFoss; download " << kNetFossZipUrl
+               << " and unzip it there. See " << kNetFossDocsUrl;
     return std::nullopt;
   }
   const auto& tempdir = a()->sess().dirs().temp_directory();

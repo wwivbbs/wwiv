@@ -130,3 +130,14 @@ TEST_F(DropFileTest, Door32Sys_UsesPlatformLineEndings) {
   EXPECT_EQ(std::string::npos, contents.find('\r'));
 }
 #endif
+
+// NetFoss isn't bundled (#1664); it counts as installed only once netfoss.com
+// is in the directory, not just because the directory exists.
+TEST_F(DropFileTest, NetFossInstalled) {
+  ASSERT_TRUE(helper.files().Mkdir("netfoss"));
+  const auto dir = helper.files().Dir("netfoss");
+  EXPECT_FALSE(netfoss_installed(dir));
+  EXPECT_FALSE(netfoss_installed(helper.files().Dir("nosuchdir")));
+  helper.files().CreateTempFile("netfoss/netfoss.com", "");
+  EXPECT_TRUE(netfoss_installed(dir));
+}
