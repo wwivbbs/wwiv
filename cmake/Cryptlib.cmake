@@ -62,7 +62,11 @@ else()
       # (so PATH isn't frozen at configure time) and then runs make.
       set(_cryptlib_wrapper "${CMAKE_BINARY_DIR}/cryptlib-make.sh")
       file(WRITE "${_cryptlib_wrapper}"
-           "#!/bin/sh\nPATH=\"${_cryptlib_ccache_dir}:$PATH\"\nexport PATH\nexec \"$@\"\n")
+           "#!/bin/sh\nPATH=\"${_cryptlib_ccache_dir}:$PATH\"\nexport PATH\n"
+           "echo \"DEBUG cryptlib start $(date +%T.%N) nproc=$(nproc) $(make --version | head -1) args: $*\" >&2\n"
+           "(while sleep 1; do echo \"DEBUG $(date +%T) compilers=$(pgrep -c -x 'clang|gcc|cc|cc1|clang-[0-9]*') load=$(cut -d' ' -f1 /proc/loadavg)\" >&2; done) &\n"
+           "sampler=$!\n\"$@\"\nrc=$?\nkill $sampler\n"
+           "echo \"DEBUG cryptlib end $(date +%T.%N) rc=$rc\" >&2\nexit $rc\n")
       set(_cryptlib_make sh "${_cryptlib_wrapper}" ${_cryptlib_make})
       message(STATUS "Cryptlib: building with ${_cryptlib_jobs} jobs through ccache")
     endif()
