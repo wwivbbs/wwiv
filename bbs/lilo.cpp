@@ -431,11 +431,14 @@ static void FixUserLinesAndColors() {
   if (a()->user()->GetNumExtended() > a()->max_extend_lines) {
     a()->user()->SetNumExtended(a()->max_extend_lines);
   }
-  // Reset colors that are unusable (all of 0-7 zero, or 8/9 zero).
-  a()->user()->fix_zeroed_colors(a()->newuser_colors, a()->newuser_bwcolors);
+  // Reset any color slot that is zero (black on black).
+  const auto colors_fixed =
+      a()->user()->fix_zeroed_colors(a()->newuser_colors, a()->newuser_bwcolors);
 
-  // Query screen size if mismatch.
-  if (detect_screensize()) {
+  // Query screen size if mismatch. Also persist repaired colors now so a
+  // dropped connection does not lose the fix.
+  const auto size_changed = detect_screensize();
+  if (size_changed || colors_fixed) {
     a()->WriteCurrentUser();
   }
 }
