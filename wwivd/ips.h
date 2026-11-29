@@ -80,7 +80,7 @@ public:
   bool Save();
 
   /** A copy, since connection threads keep changing it. */
-  [[nodiscard]] std::map<std::string, std::set<time_t>> recent_sessions() const;
+  [[nodiscard]] std::map<std::string, std::multiset<time_t>> recent_sessions() const;
   /** A copy, since connection threads keep changing it. */
   [[nodiscard]] std::map<std::string, auto_blocked_entry_t> auto_blocked() const;
 
@@ -95,7 +95,7 @@ private:
   std::shared_ptr<BadIp> bip_;
   sdk::wwivd_blocking_t b_;
   std::filesystem::path datadir_;
-  std::map<std::string, std::set<time_t>> sessions_;
+  std::map<std::string, std::multiset<time_t>> sessions_;
   std::map<std::string, auto_blocked_entry_t> auto_blocked_;
   Clock& clock_;
   // Lock order: mu_, then BadIp's lock (escalate_block_locked calls

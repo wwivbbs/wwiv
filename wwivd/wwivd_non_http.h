@@ -44,6 +44,14 @@ std::string CreateCommandLine(const std::string& tmpl, std::map<char, std::strin
  */
 std::string Color(int c, bool ansi, int& current);
 
+/**
+ * The BBS on the matrix logon menu for key (any case), or nullopt. A BBS
+ * that requires ANSI isn't shown to callers without ANSI, so its key
+ * doesn't select it for them either.
+ */
+[[nodiscard]] std::optional<sdk::wwivd_matrix_entry_t>
+MatrixEntryForKey(const std::vector<sdk::wwivd_matrix_entry_t>& bbses, char key, bool ansi);
+
 class ConnectionHandler {
 public:
   enum class BlockedConnectionAction { ALLOW, DENY };

@@ -169,12 +169,13 @@ static void one_callout_loop(const Config& config, const wwivd_config_t& c,
   VLOG(1) << "do_wwivd_callouts: one_callout_loop: ";
   const Networks networks(config);
   const auto& nets = networks.networks();
-  auto network_number = 0;
   for (const auto& net : nets) {
+    // @T is the network's place among all networks (what --net expects),
+    // including the internet and news ones that aren't called out on.
     if (net.type == network_type_t::wwivnet) {
-      one_net_wwivnet_callout(net, c, nodes, network_number++, sessions);
+      one_net_wwivnet_callout(net, c, nodes, net.network_number(), sessions);
     } else if (net.type == network_type_t::ftn) {
-      one_net_ftn_callout(config, net, c, nodes, network_number++, sessions);
+      one_net_ftn_callout(config, net, c, nodes, net.network_number(), sessions);
     }
   }
 }

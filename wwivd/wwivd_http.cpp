@@ -384,6 +384,21 @@ void BlockingHandler(ConnectionData* data, const httplib::Request&, httplib::Res
   res.set_content(response.dump(4), MIME_TYPE_JSON);
 }
 
+struct laston_entry_t {
+  int64_t caller_num{0};
+  std::string username;
+  std::string time;
+  std::string date;
+  std::string city;
+  std::string state;
+  std::string country;
+  std::string speed;
+  int ontoday{0};
+  std::string language;
+};
+
+static std::vector<laston_entry_t> ParseLastOnFile(const std::filesystem::path& filename);
+
 void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Response& res) {
   static std::mutex mu;
   std::lock_guard<std::mutex> lock(mu);
@@ -406,24 +421,15 @@ void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Respon
     feedback_waiting = sysop->email_waiting();
   }
 
-  // Get last user from instances
+  // The BBS adds each logon to the end of laston.txt (except the sysop's
+  // local ones), so its last line is the last caller.
   std::string last_user = "Nobody";
-  Instances instances(*data->config);
-  if (instances) {
-    // Find the instance with the highest user_number that's valid
-    int max_user_num = 0;
-    for (const auto& inst : instances) {
-      const auto user_num = inst.user_number();
-      if (user_num > 0 && user_num < data->config->max_users() && user_num > max_user_num) {
-        max_user_num = user_num;
-      }
-    }
-    if (max_user_num > 0) {
-      Names names(*data->config);
-      last_user = names.UserName(max_user_num);
-    }
+  if (const auto callers = ParseLastOnFile(FilePath(data->config->gfilesdir(), LASTON_TXT));
+      !callers.empty() && !callers.back().username.empty()) {
+    last_user = callers.back().username;
   }
 
+  Instances instances(*data->config);
   // Get chat status (sysop available) - check if sysop (user 1) is online
   std::string chat_status = "Not Available";
   if (instances) {
@@ -476,19 +482,6 @@ void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Respon
 
   res.set_content(response.dump(4), MIME_TYPE_JSON);
 }
-
-struct laston_entry_t {
-  int64_t caller_num{0};
-  std::string username;
-  std::string time;
-  std::string date;
-  std::string city;
-  std::string state;
-  std::string country;
-  std::string speed;
-  int ontoday{0};
-  std::string language;
-};
 
 void to_json(nlohmann::json& j, const laston_entry_t& e) {
   j = nlohmann::json{

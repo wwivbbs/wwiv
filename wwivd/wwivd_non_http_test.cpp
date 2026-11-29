@@ -199,10 +199,15 @@ TEST(AutoBlock, Escalate_All) {
 
   clock.tick(241s);
   blocker.Connection("1.1.1.1");
-  blocker.Connection("1.1.1.1");
   EXPECT_FALSE(blocker.blocked("1.1.1.1"));
   // blocked permanently yet.
   EXPECT_TRUE(bip->IsBlocked("1.1.1.1"));
+
+  // Once it's blocked for good, more connections are refused without
+  // starting a new auto-block.
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.blocked("1.1.1.1"));
+  EXPECT_FALSE(blocker.auto_blocked().contains("1.1.1.1"));
 }
 
 TEST(AutoBlock, ShouldNotBlock) {
@@ -220,6 +225,24 @@ TEST(AutoBlock, ShouldNotBlock) {
   clock.tick(2s);
   blocker.Connection("1.1.1.1");
   EXPECT_FALSE(bip->IsBlocked("1.1.1.1"));
+}
+
+// Connections in the same second each count toward auto_bl_sessions.
+TEST(AutoBlock, BurstInOneSecond) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.auto_bl_seconds = 10;
+  b.auto_bl_sessions = 3;
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.blocked("1.1.1.1"));
+  EXPECT_FALSE(blocker.blocked("2.2.2.2"));
 }
 
 // Connection threads update the AutoBlocker while /blocking reads it.
@@ -286,4 +309,26 @@ TEST(ColorTest, CallersDontShareState) {
   auto second = 7;
   const auto expected = Color(14, true, first);
   EXPECT_EQ(expected, Color(14, true, second));
+}
+
+static wwivd_matrix_entry_t matrix_entry(char key, const std::string& name, bool require_ansi) {
+  wwivd_matrix_entry_t e{};
+  e.key = key;
+  e.name = name;
+  e.require_ansi = require_ansi;
+  return e;
+}
+
+TEST(MatrixEntryForKeyTest, MatchesEitherCase) {
+  const std::vector bbses{matrix_entry('A', "alpha", false), matrix_entry('b', "beta", false)};
+  EXPECT_EQ("alpha", MatrixEntryForKey(bbses, 'a', false)->name);
+  EXPECT_EQ("beta", MatrixEntryForKey(bbses, 'B', false)->name);
+  EXPECT_FALSE(MatrixEntryForKey(bbses, 'C', true));
+}
+
+TEST(MatrixEntryForKeyTest, AnsiOnlyBbsNeedsAnsi) {
+  const std::vector bbses{matrix_entry('A', "alpha", false), matrix_entry('G', "graphics", true)};
+  EXPECT_FALSE(MatrixEntryForKey(bbses, 'G', false));
+  EXPECT_EQ("graphics", MatrixEntryForKey(bbses, 'G', true)->name);
+  EXPECT_EQ("alpha", MatrixEntryForKey(bbses, 'A', false)->name);
 }

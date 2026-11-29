@@ -420,6 +420,20 @@ ConnectionHandler::ConnectionHandler(ConnectionData d, accepted_socket_t a)
 }
 
 // ReSharper disable once CppMemberFunctionMayBeConst
+std::optional<wwivd_matrix_entry_t>
+MatrixEntryForKey(const std::vector<wwivd_matrix_entry_t>& bbses, char key, bool ansi) {
+  const auto upper = [](char ch) { return std::toupper(static_cast<unsigned char>(ch)); };
+  for (const auto& b : bbses) {
+    if (b.require_ansi && !ansi) {
+      continue;
+    }
+    if (upper(b.key) == upper(key)) {
+      return b;
+    }
+  }
+  return std::nullopt;
+}
+
 std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd_config_t& c) {
 
   SocketConnection conn(sock_.get(), SocketConnection::ExitMode::LEAVE_SOCKET_OPEN);
@@ -465,12 +479,9 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
       continue;
     }
     const auto key = key_str.front();
-
-    for (const auto& b : c.bbses) {
-      if (std::toupper(b.key) == std::toupper(key)) {
-        conn.send_line("\r\n", d);
-        return b;
-      }
+    if (auto b = MatrixEntryForKey(c.bbses, key, ansi)) {
+      conn.send_line("\r\n", d);
+      return b;
     }
     // Hangup
     if (key == '!') {

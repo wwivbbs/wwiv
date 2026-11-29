@@ -153,6 +153,7 @@ void AutoBlocker::escalate_block_locked(const std::string& ip) {
     LOG(INFO) << "escalate_block: permanent block; count: " << item.count;
     // We've run out of auto-blocks.  Replace this with the permanent one.
     auto_blocked_.erase(ip);
+    sessions_.erase(ip);
     bip_->Block(ip);
   }
   save_locked();
@@ -174,6 +175,12 @@ bool AutoBlocker::Connection(const std::string& ip) {
   if (blocked_locked(ip)) {
     // We have an auto-block and we're still blocked.
     LOG(INFO) << "Still in auto-block for ip: " << ip;
+    return false;
+  }
+  if (bip_ && bip_->IsBlocked(ip)) {
+    // Blocked for good, so don't start counting it again (which would
+    // start a new, short auto-block).
+    LOG(INFO) << "Already in badip.txt: " << ip;
     return false;
   }
 
@@ -225,7 +232,7 @@ bool AutoBlocker::save_locked() {
   return file.Save();
 }
 
-std::map<std::string, std::set<time_t>> AutoBlocker::recent_sessions() const {
+std::map<std::string, std::multiset<time_t>> AutoBlocker::recent_sessions() const {
   std::lock_guard lock(mu_);
   return sessions_;
 }
