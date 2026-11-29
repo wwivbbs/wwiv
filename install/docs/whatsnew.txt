@@ -34,7 +34,8 @@ What's New in WWIV 5.10.0 (2026)
   the same second (a burst used to count as one and was never blocked).
   An address that has moved to badip.txt no longer starts a new auto-block,
   and a single connection after a quiet spell is no longer blocked when
-  "# connects needed to block" is 1 (it now acts as 2). With badip.txt
+  "# connects needed to block" is 1 (it now acts as 2, and wwivconfig
+  won't set it below 2). With badip.txt
   turned off, an address that uses up every block step stays auto-blocked
   for good instead of being let back in; remove it from
   wwivd.autoblock.json to unblock it.
