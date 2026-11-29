@@ -41,7 +41,9 @@ jobs:
             compiler_cache: ccache
           - os: windows-2022
             preset: windows-x86-debug
-            compiler_cache: sccache
+            # ccache, not sccache: sccache runs the MSVC preprocessor on every
+            # cache hit, while ccache's direct mode skips it.
+            compiler_cache: ccache
     runs-on: ${{ matrix.os }}
     env:
       # Only pushes to main save caches; see "Cache safety" above.
@@ -84,7 +86,7 @@ jobs:
         with:
           arch: x86
 
-      # Installs ccache (Linux) or sccache (Windows) and restores its cache.
+      # Installs ccache and restores its cache.
       # CMake picks it up automatically (see cmake/BuildSpeed.cmake).
       - name: Set up compiler cache
         uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
