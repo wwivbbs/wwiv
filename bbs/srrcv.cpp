@@ -164,6 +164,12 @@ void xymodem_receive(const std::string& file_name, bool* received, bool use_crc)
   char b[1025], x[81], ch;
   unsigned char bln;
 
+  // Blocks are binary: in text mode the caller's NUL bytes are dropped and
+  // nearly every block fails its CRC.
+  const auto saved_mode = bout.remoteIO()->binary_mode();
+  bout.remoteIO()->set_binary_mode(true);
+  auto at_exit = finally([=] { bout.remoteIO()->set_binary_mode(saved_mode); });
+
   File::Remove(file_name);
   bool ok = true;
   bool lastcan = false;

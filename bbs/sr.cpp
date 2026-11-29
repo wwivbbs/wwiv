@@ -373,7 +373,7 @@ void transfer_file(int num, const std::filesystem::path& path, bool* xferred, do
     if (bSend) {
       xymodem_send(path, xferred, percent, false, false, false);
     } else {
-      xymodem_receive(path.filename().string(), xferred, false);
+      xymodem_receive(path.string(), xferred, false);
     }
     break;
   case protocol_driver_t::xmodem_crc:
@@ -381,7 +381,7 @@ void transfer_file(int num, const std::filesystem::path& path, bool* xferred, do
     if (bSend) {
       xymodem_send(path, xferred, percent, true, p->internal == protocol_driver_t::ymodem, false);
     } else {
-      xymodem_receive(path.filename().string(), xferred, true);
+      xymodem_receive(path.string(), xferred, true);
     }
     break;
   case protocol_driver_t::zmodem:
