@@ -100,6 +100,46 @@ void User::FixUp() {
 
 void User::ZeroUserData() { memset(&data, 0, sizeof(userrec)); }
 
+bool User::has_zero_colors() const {
+  for (int i = 0; i <= 7; i++) {
+    if (raw_color(i) != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool User::has_zero_bwcolors() const {
+  for (int i = 0; i <= 7; i++) {
+    if (bwcolor(i) != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool User::fix_zeroed_colors(const std::vector<uint8_t>& newuser_colors,
+                             const std::vector<uint8_t>& newuser_bwcolors) {
+  auto changed = false;
+  if (has_zero_colors()) {
+    for (int i = 0; i <= 9; i++) {
+      color(i, newuser_colors[i]);
+    }
+    changed = true;
+  } else if (raw_color(8) == 0 || raw_color(9) == 0) {
+    color(8, newuser_colors[8]);
+    color(9, newuser_colors[9]);
+    changed = true;
+  }
+  if (has_zero_bwcolors()) {
+    for (int i = 0; i <= 9; i++) {
+      bwcolor(i, newuser_bwcolors[i]);
+    }
+    changed = true;
+  }
+  return changed;
+}
+
 bool User::guest_user() const {
   return iequals(name(), "GUEST");
 }

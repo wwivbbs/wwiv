@@ -17,6 +17,9 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+* Logon resets a user's colors to the new-user defaults if slots 0-7
+  are all zero (black on black). The existing guard for colors 8 and 9
+  is unchanged. This can happen in a converted or hand-edited user file.
 + Users can now view and change their real name, address, phone numbers and
   callsign from Defaults with the new O) Personal info item. It shows only
   the items that aren't Unused in wwivconfig's New User Registration

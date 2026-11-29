@@ -431,10 +431,8 @@ static void FixUserLinesAndColors() {
   if (a()->user()->GetNumExtended() > a()->max_extend_lines) {
     a()->user()->SetNumExtended(a()->max_extend_lines);
   }
-  if (a()->user()->raw_color(8) == 0 || a()->user()->raw_color(9) == 0) {
-    a()->user()->color(8, a()->newuser_colors[8]);
-    a()->user()->color(9, a()->newuser_colors[9]);
-  }
+  // Reset colors that are unusable (all of 0-7 zero, or 8/9 zero).
+  a()->user()->fix_zeroed_colors(a()->newuser_colors, a()->newuser_bwcolors);
 
   // Query screen size if mismatch.
   if (detect_screensize()) {

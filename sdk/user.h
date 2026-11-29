@@ -635,6 +635,28 @@ class User final {
     data.bwcolors[nColor] = static_cast<uint8_t>(n);
   }
 
+  /**
+   * Returns true if color slots 0-7 are all zero (black on black).
+   * A converted or hand-edited user file can end up this way, which
+   * makes ANSI color prompts and text invisible.
+   */
+  [[nodiscard]] bool has_zero_colors() const;
+
+  /**
+   * Returns true if b&w color slots 0-7 are all zero.
+   */
+  [[nodiscard]] bool has_zero_bwcolors() const;
+
+  /**
+   * Resets unusable color settings to the new-user defaults.
+   * If slots 0-7 are all zero, resets colors 0-9. Otherwise, if color
+   * 8 or 9 is zero, resets those two (the existing logon guard).
+   * The same 0-7 check is applied independently to the b&w colors.
+   * Returns true if any color was changed.
+   */
+  bool fix_zeroed_colors(const std::vector<uint8_t>& newuser_colors,
+                         const std::vector<uint8_t>& newuser_bwcolors);
+
   [[nodiscard]] int votes(int vote_num) const {
     return data.votes[vote_num];
   }
