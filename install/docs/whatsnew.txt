@@ -41,6 +41,10 @@ What's New in WWIV 5.10.0 (2026)
   New installs get sample screens in the classic style, with a colored dot
   per second. To add them to an existing BBS, unzip gfiles.zip with -n
   (or copy the wwivd_mailer* files into gfiles).
+* wwivd: "Matrix Filename" in wwivconfig works now. It wasn't saved, and
+  wwivd never showed it. gfiles/NAME.ans (to ANSI callers) or NAME.msg is
+  shown before the matrix logon menu, which appears when more than one
+  BBS is set up.
 * wwivd: the ANSI check before the matrix logon menu no longer always
   waits 3 seconds, and isn't fooled by a telnet client's own bytes.
 ! wwivd now hangs up every caller when it stops (SIGTERM, Ctrl-C, or

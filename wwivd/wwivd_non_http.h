@@ -65,6 +65,14 @@ bool DetectAnsi(core::SocketConnection& conn, bool announce,
 /** A screen file ready to send: cut at the SAUCE marker (^Z), and LF as CRLF. */
 [[nodiscard]] std::string ScreenText(const std::string& contents);
 
+/**
+ * The screen gfiles_dir/NAME.ans for ANSI callers (if there is one), else
+ * NAME.msg, ready to send (see ScreenText). Empty if name is, or neither
+ * file is there.
+ */
+[[nodiscard]] std::string LoadScreen(const std::filesystem::path& gfiles_dir,
+                                     const std::string& name, bool ansi);
+
 /** The fake mailer's screens, read from gfiles. Empty means none. */
 struct mailer_screens_t {
   /** Shown in place of the built-in prompt. */
@@ -89,6 +97,15 @@ struct mailer_screens_t {
  */
 bool RunMailerPrompt(core::SocketConnection& conn, const sdk::wwivd_blocking_t& b, bool ansi,
                      const mailer_screens_t& screens);
+
+/**
+ * Shows screen (the matrix_filename screen, if any), then the matrix logon
+ * menu of bbses, and returns the one the caller picks. nullopt if they quit
+ * or don't pick one in three tries.
+ */
+std::optional<sdk::wwivd_matrix_entry_t>
+RunMatrixMenu(core::SocketConnection& conn, const std::vector<sdk::wwivd_matrix_entry_t>& bbses,
+              bool ansi, const std::string& screen);
 
 class ConnectionHandler {
 public:

@@ -116,6 +116,7 @@ void serialize(Archive & ar, wwivd_config_t &a) {
   SERIALIZE(a, beginday_cmd);
   SERIALIZE(a, http_address);
   SERIALIZE(a, http_port);
+  SERIALIZE(a, matrix_filename);
   SERIALIZE(a, bbses);
   SERIALIZE(a, launch_minimized);
   SERIALIZE(a, blocking);

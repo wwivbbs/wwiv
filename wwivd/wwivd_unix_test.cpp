@@ -40,6 +40,7 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -307,6 +308,37 @@ TEST(DetectAnsiTest, NoAnswer) {
   EXPECT_FALSE(DetectAnsi(*caller.conn, false, std::chrono::milliseconds(300)));
   // The question is blanked in case the terminal printed it.
   EXPECT_EQ("\x1b[6n\r      \r", caller.screen());
+}
+
+namespace {
+std::vector<wwivd_matrix_entry_t> two_bbses() {
+  wwivd_matrix_entry_t a{};
+  a.key = 'A';
+  a.name = "Alpha";
+  wwivd_matrix_entry_t b{};
+  b.key = 'B';
+  b.name = "Beta";
+  return {a, b};
+}
+} // namespace
+
+// The matrix_filename screen comes before the menu.
+TEST(RunMatrixMenuTest, ScreenThenMenu) {
+  caller_t caller;
+  caller.type("b");
+  const auto picked = RunMatrixMenu(*caller.conn, two_bbses(), false, "WELCOME\r\n");
+  ASSERT_TRUE(picked);
+  EXPECT_EQ("Beta", picked->name);
+  const auto s = caller.screen();
+  EXPECT_EQ(0u, s.find("WELCOME\r\nMatrix Logon Menu")) << s;
+  EXPECT_NE(std::string::npos, s.find("B) Beta"));
+}
+
+TEST(RunMatrixMenuTest, NoScreen) {
+  caller_t caller;
+  caller.type("!");
+  EXPECT_FALSE(RunMatrixMenu(*caller.conn, two_bbses(), false, ""));
+  EXPECT_EQ(0u, caller.screen().find("Matrix Logon Menu"));
 }
 
 #endif // __linux__

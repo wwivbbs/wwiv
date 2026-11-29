@@ -458,9 +458,10 @@ static std::string read_screen(const std::filesystem::path& path) {
   return ScreenText(s);
 }
 
-// NAME.ans for ANSI callers (if there is one), else NAME.msg.
-static std::string read_ans_or_msg(const std::filesystem::path& dir, const std::string& name,
-                                   bool ansi) {
+std::string LoadScreen(const std::filesystem::path& dir, const std::string& name, bool ansi) {
+  if (name.empty()) {
+    return {};
+  }
   if (ansi) {
     if (auto s = read_screen(dir / StrCat(name, ".ans")); !s.empty()) {
       return s;
@@ -478,8 +479,8 @@ mailer_screens_t LoadMailerScreens(const std::filesystem::path& gfiles_dir,
   if (name.empty()) {
     return screens;
   }
-  screens.prompt = read_ans_or_msg(gfiles_dir, name, ansi);
-  screens.expired = read_ans_or_msg(gfiles_dir, StrCat(name, "_expired"), ansi);
+  screens.prompt = LoadScreen(gfiles_dir, name, ansi);
+  screens.expired = LoadScreen(gfiles_dir, StrCat(name, "_expired"), ansi);
   if (ansi) {
     for (auto n = 1; n <= mailer_seconds(b); n++) {
       if (auto s = read_screen(gfiles_dir / StrCat(name, n, ".ans")); !s.empty()) {
@@ -602,24 +603,12 @@ MatrixEntryForKey(const std::vector<wwivd_matrix_entry_t>& bbses, char key, bool
   return std::nullopt;
 }
 
-// ReSharper disable once CppMemberFunctionMayBeConst
-std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd_config_t& c) {
-
-  SocketConnection conn(sock_.get(), SocketConnection::ExitMode::LEAVE_SOCKET_OPEN);
-  if (c.bbses.empty()) {
-    // This should be checked before calling this method.
-    throw std::runtime_error("c.bbses.empty()");
+std::optional<wwivd_matrix_entry_t> RunMatrixMenu(SocketConnection& conn,
+                                                  const std::vector<wwivd_matrix_entry_t>& bbses,
+                                                  bool ansi, const std::string& screen) {
+  if (!screen.empty()) {
+    conn.send(screen, 10s);
   }
-  if (c.bbses.size() == 1) {
-    // Only have 1 entry, that's the one to display.
-    return c.bbses.front();
-  }
-
-  // The fake mailer may have checked already; don't make the caller wait twice.
-  if (!ansi_) {
-    ansi_ = DetectAnsi(conn, true);
-  }
-  const auto ansi = *ansi_;
   // This caller's current color, starting from the terminal's default.
   auto curatr = 7;
   const auto color = [&](int c) { return Color(c, ansi, curatr); };
@@ -627,7 +616,7 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
   for (auto tries = 0; tries < 3; tries++) {
     conn.send_line(StrCat(color(10), "Matrix Logon Menu"), d);
     conn.send_line("\r\n", d);
-    for (const auto& b : c.bbses) {
+    for (const auto& b : bbses) {
       // Skip ones that require ANSI.
       if (b.require_ansi && !ansi) {
         continue;
@@ -652,7 +641,7 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
       continue;
     }
     const auto key = key_str.front();
-    if (auto b = MatrixEntryForKey(c.bbses, key, ansi)) {
+    if (auto b = MatrixEntryForKey(bbses, key, ansi)) {
       conn.send_line("\r\n", d);
       return b;
     }
@@ -666,6 +655,27 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
   return std::nullopt;
 }
 
+// ReSharper disable once CppMemberFunctionMayBeConst
+std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd_config_t& c) {
+
+  SocketConnection conn(sock_.get(), SocketConnection::ExitMode::LEAVE_SOCKET_OPEN);
+  if (c.bbses.empty()) {
+    // This should be checked before calling this method.
+    throw std::runtime_error("c.bbses.empty()");
+  }
+  if (c.bbses.size() == 1) {
+    // Only have 1 entry, that's the one to display.
+    return c.bbses.front();
+  }
+
+  // The fake mailer may have checked already; don't make the caller wait twice.
+  if (!ansi_) {
+    ansi_ = DetectAnsi(conn, true);
+  }
+  const auto ansi = *ansi_;
+  return RunMatrixMenu(conn, c.bbses, ansi,
+                       LoadScreen(data.config->gfilesdir(), c.matrix_filename, ansi));
+}
 
 // Can throw
 // ReSharper disable once CppMemberFunctionMayBeConst

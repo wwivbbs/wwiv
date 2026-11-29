@@ -20,8 +20,9 @@
 #include "core/fake_clock.h"
 #include "core/file.h"
 #include "core/strings.h"
-#include "core/textfile.h"
 #include "core/test/file_helper.h"
+#include "core/textfile.h"
+#include "sdk/config.h"
 #include "sdk/wwivd_config.h"
 #include "wwivd/wwivd_non_http.h"
 
@@ -489,4 +490,34 @@ TEST(LoadMailerScreensTest, NoFiles) {
   EXPECT_TRUE(s.prompt.empty());
   EXPECT_TRUE(s.frames.empty());
   EXPECT_TRUE(s.expired.empty());
+}
+
+TEST(LoadScreenTest, AnsOrMsg) {
+  wwiv::core::test::FileHelper helper;
+  helper.CreateTempFile("matrix.ans", "ANSI\n");
+  helper.CreateTempFile("matrix.msg", "TEXT\n");
+  helper.CreateTempFile("textonly.msg", "ONLY TEXT");
+  EXPECT_EQ("ANSI\r\n", LoadScreen(helper.TempDir(), "matrix", true));
+  EXPECT_EQ("TEXT\r\n", LoadScreen(helper.TempDir(), "matrix", false));
+  // No .ans, so ANSI callers get the .msg.
+  EXPECT_EQ("ONLY TEXT", LoadScreen(helper.TempDir(), "textonly", true));
+  EXPECT_EQ("", LoadScreen(helper.TempDir(), "missing", true));
+  EXPECT_EQ("", LoadScreen(helper.TempDir(), "", true));
+}
+
+// matrix_filename (and the fake mailer settings) are saved and read back.
+TEST(WwivdConfigTest, SaveAndLoad) {
+  wwiv::core::test::FileHelper helper;
+  const Config config(helper.TempDir(), config_t{});
+  wwivd_config_t c{};
+  c.matrix_filename = "matrix";
+  c.blocking.mailer_filename = "mymailer";
+  c.blocking.mailer_seconds = 7;
+  ASSERT_TRUE(c.Save(config));
+
+  wwivd_config_t loaded{};
+  ASSERT_TRUE(loaded.Load(config));
+  EXPECT_EQ("matrix", loaded.matrix_filename);
+  EXPECT_EQ("mymailer", loaded.blocking.mailer_filename);
+  EXPECT_EQ(7, loaded.blocking.mailer_seconds);
 }
