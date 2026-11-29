@@ -28,6 +28,7 @@
 #include <mutex>
 #include <set>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -52,6 +53,12 @@ using child_process_t = int;
 void HangupChild(child_process_t child);
 /** Ends a child (and on Unix, its process group) now. */
 void KillChild(child_process_t child);
+
+/**
+ * How a child is named in the log: "pid 123, node #2: ./bbs ..." for a
+ * node, or "pid 123: ./bbs -e" for any other command.
+ */
+[[nodiscard]] std::string DescribeChild(int pid, int node_number, const std::string& cmd);
 
 class Sessions;
 
@@ -135,11 +142,12 @@ public:
   [[nodiscard]] WatchedSocket watch(core::SocketHandle sock);
 
   /**
-   * Registers a child that a session thread is waiting on. Returns false
-   * when stop() has begun, in which case the child has already been hung up
-   * (or killed). Call remove_child before reaping it.
+   * Registers a child that a session thread is waiting on. what (from
+   * DescribeChild) names it in the shutdown log. Returns false when stop()
+   * has begun, in which case the child has already been hung up (or
+   * killed). Call remove_child before reaping it.
    */
-  bool add_child(child_process_t child);
+  bool add_child(child_process_t child, std::string what);
   void remove_child(child_process_t child);
 
   /** True once stop() has begun. */
@@ -158,6 +166,11 @@ public:
   [[nodiscard]] std::size_t running() const;
   /** Number of registered children. */
   [[nodiscard]] std::size_t children() const;
+  /**
+   * Each registered child's description and how long it has been running,
+   * e.g. "pid 123: ./bbs -e (running 12s)".
+   */
+  [[nodiscard]] std::vector<std::string> describe_children() const;
 
 private:
   friend class WatchedSocket;
@@ -166,18 +179,26 @@ private:
     std::jthread thread;
     bool done{false};
   };
+  struct child_t {
+    child_process_t process;
+    std::string what;
+    std::chrono::steady_clock::time_point started;
+  };
 
   void unwatch(SOCKET sock) noexcept;
   void finished(thread_t& t);
   /** Joins and drops threads that have finished. Called with mu_ held. */
   void prune_locked();
+  /** Logs each child's description. Called with mu_ held. */
+  void log_children_locked() const;
+  [[nodiscard]] std::vector<std::string> describe_children_locked() const;
 
   const std::chrono::milliseconds grace_;
   mutable std::mutex mu_;
   std::condition_variable finished_cv_;
   phase_t phase_{phase_t::running};
   std::set<SOCKET> sockets_;
-  std::vector<child_process_t> children_;
+  std::vector<child_t> children_;
   std::list<thread_t> threads_;
 };
 

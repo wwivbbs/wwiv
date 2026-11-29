@@ -17,6 +17,25 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++ wwivd: the fake mailer prompt can show your own screens (#1656). Set
+  them up in wwivconfig under wwivd, "Mailer Settings":
+  - "Check for ANSI?" (on by default) detects ANSI first, without
+    printing anything. A caller without ANSI waits up to 3 seconds more
+    for the prompt.
+  - gfiles/wwivd_mailer.ans is shown to ANSI callers in place of the
+    built-in prompt (wwivd_mailer.msg to others, or if there's no .ans).
+  - The countdown is dots (as before) or the seconds left, drawn at a
+    column and row you choose, with the cursor hidden.
+  - wwivd_mailer<N>.ans, if present, is shown with N seconds left in
+    place of the countdown, so you can animate it.
+  - wwivd_mailer_expired.ans/.msg is shown when time runs out.
+  - The time to press ESC twice can be 1 to 60 seconds (10 as before).
+  The screens are sent as they are: ANSI codes work, pipe/MCI codes don't.
+  New installs get sample screens in the classic style, with a colored dot
+  per second. To add them to an existing BBS, unzip gfiles.zip with -n
+  (or copy the wwivd_mailer* files into gfiles).
+* wwivd: the ANSI check before the matrix logon menu no longer always
+  waits 3 seconds, and isn't fooled by a telnet client's own bytes.
 ! wwivd now hangs up every caller when it stops (SIGTERM, Ctrl-C, or
   systemctl stop) and waits up to 10 seconds for each node to log its
   caller off, then kills any node still running. On Linux the BBS treats
@@ -30,6 +49,22 @@ What's New in WWIV 5.10.0 (2026)
   user named by --wwiv_user (or WWIV_USER, default "wwiv"), instead of
   logging an error and running as root. It also takes on that user's
   groups. If you run wwivd as root, make sure that user exists.
+* wwivd: the auto-blocker now counts every connection, even several in
+  the same second (a burst used to count as one and was never blocked).
+  An address that has moved to badip.txt no longer starts a new auto-block,
+  and a single connection after a quiet spell is no longer blocked when
+  "# connects needed to block" is 1 (it now acts as 2, and wwivconfig
+  won't set it below 2). With badip.txt
+  turned off, an address that uses up every block step stays auto-blocked
+  for good instead of being let back in; remove it from
+  wwivd.autoblock.json to unblock it.
+* wwivd: @T in the network callout command is now the network's real
+  number. It was wrong when an internet or news network came earlier in
+  the network list.
+* wwivd: on the matrix logon menu, callers without ANSI can no longer pick
+  a BBS that requires ANSI by typing its (hidden) key.
+* wwivd: "last_user" in the /sysop HTTP endpoint is now the last caller
+  from laston.txt, instead of the highest user number on any node.
 * wwivd: SIGHUP reloads only the network callout and beginday settings.
   Restart wwivd for any other change in wwivd.json.
 * cryptlib (used for SSH) updated from 3.4.5 to 3.4.9.6. It's now a git
@@ -37,6 +72,15 @@ What's New in WWIV 5.10.0 (2026)
 ! Linux: the SSH server now offers aes128-ctr/aes256-ctr, so current
   OpenSSH clients connect without enabling legacy CBC ciphers (-c aes128-cbc).
   Windows still uses cryptlib's prebuilt DLL, which only offers CBC.
+! Windows: NetFoss is no longer included with WWIV, since antivirus
+  programs often flag it as malware (a false positive). If you use
+  NetFoss doors, download NETF125.ZIP from the WWIV source tree (its
+  home, pcmicro.com, is offline):
+  https://github.com/wwivbbs/wwiv/raw/main/doors/netfoss/NETF125.ZIP
+  and unzip it into NETFOSS_DIR (default: netfoss in your BBS directory).
+  Existing installs keep their netfoss directory. The installer, the
+  chain editor and the sysop log say where to get it when it's missing.
+  See https://docs.wwivbbs.org/en/latest/chains/nf/ (#1664)
 + New chain exec mode "WWIVFOSS (Socket Port)" for DOS doors run under
   WWIVFOSS -E (https://github.com/wwivbbs/wwivfoss), e.g. in QEMU. Like
   "Listen Socket Port" (%Z is the port), but carrier and DTR travel in-band,

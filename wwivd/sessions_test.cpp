@@ -228,6 +228,26 @@ bool gone(pid_t pid) { return kill(pid, 0) == -1 && errno == ESRCH; }
 
 } // namespace
 
+TEST(DescribeChildTest, NodeAndCommand) {
+  EXPECT_EQ("pid 12, node #2: ./bbs -N2", DescribeChild(12, 2, "./bbs -N2"));
+  EXPECT_EQ("pid 34: ./bbs -e", DescribeChild(34, -1, "./bbs -e"));
+}
+
+// Shutdown names each child it's waiting on.
+TEST(SessionsTest, DescribesRunningChildren) {
+  Sessions sessions(10s);
+  std::atomic<bool> done{false};
+  start_child(sessions, "sleep 30", done);
+  const auto children = sessions.describe_children();
+  ASSERT_EQ(1u, children.size());
+  EXPECT_TRUE(children.front().starts_with("pid ")) << children.front();
+  EXPECT_NE(std::string::npos, children.front().find(", node #1: sleep 30 (running "))
+      << children.front();
+  sessions.stop();
+  EXPECT_TRUE(done);
+  EXPECT_TRUE(sessions.describe_children().empty());
+}
+
 // The hangup goes to the child's whole process group, so it reaches what
 // the child started too.
 TEST(SessionsTest, StopHangsUpChildren) {

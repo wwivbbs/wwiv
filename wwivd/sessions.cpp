@@ -21,6 +21,10 @@
 #include <algorithm>
 #include <condition_variable>
 #include <mutex>
+#include <string>
+#include <vector>
+
+#include "fmt/format.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -99,9 +103,16 @@ void Sessions::unwatch(SOCKET sock) noexcept {
   sockets_.erase(sock);
 }
 
-bool Sessions::add_child(child_process_t child) {
+std::string DescribeChild(int pid, int node_number, const std::string& cmd) {
+  if (node_number > 0) {
+    return fmt::format("pid {}, node #{}: {}", pid, node_number, cmd);
+  }
+  return fmt::format("pid {}: {}", pid, cmd);
+}
+
+bool Sessions::add_child(child_process_t child, std::string what) {
   std::lock_guard lock(mu_);
-  children_.push_back(child);
+  children_.push_back({child, std::move(what), std::chrono::steady_clock::now()});
   switch (phase_) {
   case phase_t::running:
     return true;
@@ -117,7 +128,8 @@ bool Sessions::add_child(child_process_t child) {
 
 void Sessions::remove_child(child_process_t child) {
   std::lock_guard lock(mu_);
-  if (const auto it = std::ranges::find(children_, child); it != children_.end()) {
+  if (const auto it = std::ranges::find(children_, child, &child_t::process);
+      it != children_.end()) {
     children_.erase(it);
   }
 }
@@ -147,11 +159,12 @@ void Sessions::stop() {
     phase_ = phase_t::hanging_up;
     LOG(INFO) << "Hanging up " << sockets_.size() << " connection(s) and " << children_.size()
               << " child process(es).";
+    log_children_locked();
     for (const auto s : sockets_) {
       shutdown_socket(s);
     }
-    for (const auto c : children_) {
-      HangupChild(c);
+    for (const auto& c : children_) {
+      HangupChild(c.process);
     }
     for (auto& t : threads_) {
       t.thread.request_stop();
@@ -163,8 +176,9 @@ void Sessions::stop() {
     if (!finished_cv_.wait_for(lock, grace_, all_done)) {
       phase_ = phase_t::killing;
       LOG(INFO) << "Killing " << children_.size() << " child process(es) still running.";
-      for (const auto c : children_) {
-        KillChild(c);
+      log_children_locked();
+      for (const auto& c : children_) {
+        KillChild(c.process);
       }
     }
   }
@@ -186,6 +200,27 @@ std::size_t Sessions::running() const {
 std::size_t Sessions::children() const {
   std::lock_guard lock(mu_);
   return children_.size();
+}
+
+std::vector<std::string> Sessions::describe_children() const {
+  std::lock_guard lock(mu_);
+  return describe_children_locked();
+}
+
+std::vector<std::string> Sessions::describe_children_locked() const {
+  const auto now = std::chrono::steady_clock::now();
+  std::vector<std::string> out;
+  for (const auto& c : children_) {
+    const auto secs = std::chrono::duration_cast<std::chrono::seconds>(now - c.started).count();
+    out.push_back(fmt::format("{} (running {}s)", c.what, secs));
+  }
+  return out;
+}
+
+void Sessions::log_children_locked() const {
+  for (const auto& d : describe_children_locked()) {
+    LOG(INFO) << "  " << d;
+  }
 }
 
 bool sleep_unless_stopped(const std::stop_token& st, std::chrono::milliseconds d) {

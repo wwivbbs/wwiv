@@ -32,6 +32,7 @@
 #include "sdk/config.h"
 #include "sdk/value/valueprovider.h"
 
+#include <algorithm>
 #include <functional>
 #include <limits>
 #include <stdexcept>
@@ -398,11 +399,17 @@ private:
   EditLineMode edit_line_mode_;
 };
 
-
+/**
+ * Edits a number in [minimum, maximum]. A value outside it, whether typed or
+ * already saved, is changed to the nearest end of the range when the field
+ * is edited.
+ */
 template <typename T, int MAXLEN = std::numeric_limits<T>::digits10>
 class NumberEditItem final : public EditItem<T*> {
 public:
-  explicit NumberEditItem(T* data) : EditItem<T*>(MAXLEN + 2, data) {}
+  explicit NumberEditItem(T* data, T minimum = std::numeric_limits<T>::lowest(),
+                          T maximum = std::numeric_limits<T>::max())
+      : EditItem<T*>(MAXLEN + 2, data), minimum_(minimum), maximum_(maximum) {}
   ~NumberEditItem() override = default;
   NumberEditItem() = delete;
   NumberEditItem(NumberEditItem const&) = delete;
@@ -412,9 +419,11 @@ public:
 
   EditlineResult Run(CursesWindow* window) override {
     window->GotoXY(this->x_, this->y_);
+    // A value saved before the range existed (or by hand) starts in range.
+    *this->data_ = std::clamp(*this->data_, minimum_, maximum_);
     auto s = std::to_string(*this->data_);
     auto return_code = editline(window, &s, MAXLEN + 1, EditLineMode::NUM_ONLY, "");
-    *this->data_ = wwiv::strings::to_number<T>(s);
+    *this->data_ = std::clamp(wwiv::strings::to_number<T>(s), minimum_, maximum_);
     return return_code;
   }
 
@@ -424,6 +433,10 @@ protected:
     const auto d = std::to_string(*this->data_);
     window->PutsXY(this->x_, this->y_, fmt::format("{:<{}}", d, this->width()));
   }
+
+private:
+  const T minimum_;
+  const T maximum_;
 };
 
 template <typename T> constexpr typename std::underlying_type<T>::type enum_to_int(T value) {

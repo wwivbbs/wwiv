@@ -34,6 +34,8 @@ using namespace wwiv::core;
 
 CEREAL_SPECIALIZE_FOR_ALL_ARCHIVES(wwiv::sdk::wwivd_data_mode_t,
                                    cereal::specialization::non_member_load_save_minimal);
+CEREAL_SPECIALIZE_FOR_ALL_ARCHIVES(wwiv::sdk::wwivd_mailer_countdown_t,
+                                   cereal::specialization::non_member_load_save_minimal);
 
 namespace cereal {
 
@@ -48,6 +50,16 @@ void load_minimal(Archive const&, wwiv::sdk::wwivd_data_mode_t& t, const std::st
       v, {"socket", "pipe"});
 }
 
+template <class Archive>
+std::string save_minimal(Archive const&, const wwiv::sdk::wwivd_mailer_countdown_t& t) {
+  return to_enum_string<wwiv::sdk::wwivd_mailer_countdown_t>(t, {"dots", "number"});
+}
+
+template <class Archive>
+void load_minimal(Archive const&, wwiv::sdk::wwivd_mailer_countdown_t& t, const std::string& v) {
+  t = from_enum_string<wwiv::sdk::wwivd_mailer_countdown_t>(v, {"dots", "number"});
+}
+
 } // namespace cereal
 
 namespace wwiv::sdk {
@@ -55,6 +67,12 @@ namespace wwiv::sdk {
 template <class Archive>
 void serialize(Archive& ar, wwivd_blocking_t &b) {
   SERIALIZE(b, mailer_mode);
+  SERIALIZE(b, mailer_check_ansi);
+  SERIALIZE(b, mailer_filename);
+  SERIALIZE(b, mailer_seconds);
+  SERIALIZE(b, mailer_countdown);
+  SERIALIZE(b, mailer_countdown_x);
+  SERIALIZE(b, mailer_countdown_y);
   SERIALIZE(b,use_badip_txt);
   SERIALIZE(b, use_goodip_txt);
   SERIALIZE(b, max_concurrent_sessions);

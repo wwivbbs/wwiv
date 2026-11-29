@@ -191,6 +191,14 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
   posix_spawn_file_actions_init(&actions);
   auto destroy_actions = finally([&actions] { posix_spawn_file_actions_destroy(&actions); });
 
+  // Not wwivd's stdin. When wwivd runs in a terminal, the child is a
+  // background job there (its own process group), and the kernel stops one
+  // that changes the terminal's settings. bbs -e opens its local curses
+  // screen when stdin is a terminal, so it stopped before doing anything.
+  if (sock.get() != STDIN_FILENO) {
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+  }
+
   std::string sh{"sh"};
   std::string dc{"-c"};
   std::string cmdstr{cmd};
@@ -234,8 +242,10 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
     return false;
   }
   node_manager.set_pid(node_number, child_pid);
+  const auto what = DescribeChild(child_pid, node_number, cmd);
+  LOG(INFO) << pid << "Started " << what;
   if (sessions) {
-    sessions->add_child(child_pid);
+    sessions->add_child(child_pid, what);
   }
   VLOG(2) << pid << "before waitpid";
   // Wait without reaping, so the pid can't be reused until the child is no
@@ -274,9 +284,9 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
   std::ostringstream errs;
   errs << pid;
   if (node_number > 0) {
-    errs << "Node #" << node_number;
+    errs << "Node #" << node_number << " (pid " << child_pid << ")";
   } else {
-    errs << "cmd: " << cmd;
+    errs << "cmd: " << cmd << " (pid " << child_pid << ")";
   }
   const auto err = errs.str();
   if (WIFEXITED(status)) {

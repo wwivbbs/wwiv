@@ -19,6 +19,7 @@
 #define INCLUDED_BBS_DROPFILE_H
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 
@@ -89,6 +90,16 @@ void CreatePCBoardSysDropFile();
  */
 std::string create_chain_file();
 
+/**
+ * True if NetFoss (netfoss.com) is installed in `netfoss_dir`. NetFoss isn't
+ * bundled with WWIV (#1664); see kNetFossZipUrl in sdk/chains.h.
+ */
+bool netfoss_installed(const std::filesystem::path& netfoss_dir);
+
+/**
+ * Writes NF.BAT, which loads NetFoss, runs the door and unloads NetFoss.
+ * Returns nullopt (and logs where to get NetFoss) if it isn't installed.
+ */
 std::optional<std::string> create_netfoss_bat();
 
 #endif
