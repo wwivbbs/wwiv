@@ -82,7 +82,35 @@ static void blocked_country_subdialog(const Config&, wwivd_blocking_t& b_, Curse
   } while (!done);
 }
 
-// Base item of an editable value, this class does not use templates.
+static void edit_mailer(const Config&, wwivd_blocking_t& b, CursesWindow*) {
+  const std::vector<std::pair<wwivd_mailer_countdown_t, std::string>> countdowns = {
+      {wwivd_mailer_countdown_t::dots, "Dots"}, {wwivd_mailer_countdown_t::number, "Number"}};
+  EditItems items{};
+  int y = 1;
+  items.add(new Label("Check for ANSI?"), new BooleanEditItem(&b.mailer_check_ansi),
+            "Detect ANSI first (needed to show .ans screens and a positioned countdown).", 1, y);
+  y++;
+  items.add(new Label("Screen file:"),
+            new StringEditItem<std::string&>(20, b.mailer_filename, EditLineMode::ALL),
+            "GFILES name, no extension: NAME.ans/.msg, NAME<N>.ans, NAME_expired.ans/.msg", 1, y);
+  y++;
+  items.add(new Label("Seconds to wait:"), new NumberEditItem<int>(&b.mailer_seconds, 1, 60),
+            "Seconds the caller has to press ESC twice (1-60).", 1, y);
+  y++;
+  items.add(new Label("Countdown:"),
+            new ToggleEditItem<wwivd_mailer_countdown_t>(countdowns, &b.mailer_countdown),
+            "Show a dot each second, or the seconds left.", 1, y);
+  y++;
+  items.add(new Label("Countdown column:"), new NumberEditItem<int>(&b.mailer_countdown_x, 0, 255),
+            "Column (from 1) for the number for ANSI callers; 0 = after the prompt.", 1, y);
+  items.add(new Label("Row:"), new NumberEditItem<int>(&b.mailer_countdown_y, 0, 255),
+            "Row (from 1) for the number for ANSI callers; 0 = after the prompt.", 3, y);
+
+  items.add_aligned_width_column(1);
+  items.relayout_items_and_labels();
+  items.Run("Fake Mailer Settings");
+}
+
 static void edit_blocking(const Config& config, wwivd_blocking_t& b, CursesWindow*) {
   EditItems items{};
   int y = 1;
@@ -341,6 +369,9 @@ void wwivd_ui(const Config& config) {
   y++;
   items.add(new Label("Fake Mailer?"), new BooleanEditItem(&c.blocking.mailer_mode), 
     "Emulate legacy FTN mailer with a 'Press <ESC> for BBS' prompt as a captcha.", 1, y);
+  items.add(new Label("Mailer Settings:"),
+            new SubDialogFunction<wwivd_blocking_t>(config, c.blocking, edit_mailer),
+            "Fake mailer screens, countdown and time to wait.", 3, y);
   y++;
   items.add(new Label("Max Concurrent:"),
             new NumberEditItem<int>(&c.blocking.max_concurrent_sessions), 

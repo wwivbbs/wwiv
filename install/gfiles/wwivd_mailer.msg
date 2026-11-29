@@ -1,0 +1,3 @@
+CONNECT 2400
+WWIV - Server
+Press <ESC> twice for the BBS... 

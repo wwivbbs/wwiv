@@ -61,7 +61,7 @@ Done and tested on Linux. The Windows parts (`wwivd_win.cpp`, `core/pipe_win32.c
   - `DeleteAllSemaphores` removes `nodeinuse.N` at startup without checking. Check the pid recorded in the semaphore file instead: `kill(pid,0)` plus `/proc/<pid>/comm` on Unix, `OpenProcess` on Windows.
   - Add a watchdog that kills a child that is still running a grace period after its socket closed.
   - Keep the Windows process handle rather than the pid.
-- [ ] **#1656: ANSI before the mailer prompt.** Run `check_ansi()` once before `DoMailerMode`. Show `gfiles/wwivd_mailer.{ans,msg}` if present, with an optional countdown at a sysop-chosen X/Y.
+- [x] **#1656: ANSI before the mailer prompt.** Run `check_ansi()` once before `DoMailerMode`. Show `gfiles/wwivd_mailer.{ans,msg}` if present, with an optional countdown at a sysop-chosen X/Y. (Also per-second frames, an expired screen, and the time to wait, all set in wwivconfig's "Fake Mailer Settings".)
 - [ ] **#1577: country blocking.**
   - Remove the hard-coded nerd.dk hack.
   - Add a `CountryLookup` interface with DNS and CSV implementations (ip2location, ipapi.is, MaxMind lite).
