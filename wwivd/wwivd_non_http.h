@@ -37,6 +37,12 @@ std::string to_string(const wwiv::sdk::wwivd_matrix_entry_t& e);
 std::string to_string(const std::vector<wwiv::sdk::wwivd_matrix_entry_t>& elements);
 std::filesystem::path node_file(const wwiv::sdk::Config& config, ConnectionType ct,
                                 int node_number);
+/**
+ * Removes the nodeinuse files left by an earlier wwivd, except for nodes
+ * whose process is still running (wwivd was killed, but the BBS wasn't):
+ * nodes keeps those until they exit.
+ */
+void CheckNodeSemaphores(const wwiv::sdk::Config& config, NodeManager& nodes);
 std::string CreateCommandLine(const std::string& tmpl, std::map<char, std::string> params);
 /**
  * Returns the ANSI sequence to change from color current to c (or nothing

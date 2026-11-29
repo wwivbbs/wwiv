@@ -6,6 +6,7 @@ set(WWIVD_SOURCES
 	ips.cpp
 	nets.cpp
     node_manager.cpp
+    node_process.cpp
     sessions.cpp
     signals.cpp
     wwivd_http.cpp
@@ -37,6 +38,7 @@ if (WWIV_BUILD_TESTS)
 
   set(test_sources
     nets_test.cpp
+    node_process_test.cpp
     sessions_test.cpp
     wwivd_http_test.cpp
     wwivd_non_http_test.cpp

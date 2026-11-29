@@ -70,21 +70,6 @@ using namespace wwiv::os;
 
 namespace wwiv::wwivd {
 
-static bool DeleteAllSemaphores(const Config& config, int start_node, int end_node) {
-  // Delete telnet/SSH node semaphore files.
-  for (auto i = start_node; i <= end_node; i++) {
-    if (const auto fn = node_file(config, ConnectionType::TELNET, i); File::Exists(fn)) {
-      File::Remove(fn);
-    }
-  }
-
-  if (const auto binkp_file = node_file(config, ConnectionType::BINKP, 0); File::Exists(binkp_file)) {
-    File::Remove(binkp_file);
-  }
-
-  return true;
-}
-
 /**
  *  This program is the manager of the nodes for the WWIV BBS software
  *  on UNIX platforms.
@@ -118,9 +103,7 @@ int Main(CommandLine& cmdline) {
 
   // Add node for each BBS.
   for (const auto& n : nodes) {
-    if (!DeleteAllSemaphores(config, n.second->start_node(), n.second->end_node())) {
-      LOG(ERROR) << "Unable to clear semaphores.";
-    }
+    CheckNodeSemaphores(config, *n.second);
   }
 
   const auto concurrent_connections =
