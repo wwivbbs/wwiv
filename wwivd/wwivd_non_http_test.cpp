@@ -203,6 +203,12 @@ TEST(AutoBlock, Escalate_All) {
   EXPECT_FALSE(blocker.blocked("1.1.1.1"));
   // blocked permanently yet.
   EXPECT_TRUE(bip->IsBlocked("1.1.1.1"));
+
+  // Once it's blocked for good, more connections are refused without
+  // starting a new auto-block.
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.blocked("1.1.1.1"));
+  EXPECT_FALSE(blocker.auto_blocked().contains("1.1.1.1"));
 }
 
 TEST(AutoBlock, ShouldNotBlock) {
@@ -216,10 +222,120 @@ TEST(AutoBlock, ShouldNotBlock) {
   auto bip = std::make_shared<BadIp>(fn, clock);
   AutoBlocker blocker(bip, b, helper.TempDir(), clock);
   EXPECT_FALSE(bip->IsBlocked("1.1.1.1"));
-  blocker.Connection("1.1.1.1");
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
   clock.tick(2s);
-  blocker.Connection("1.1.1.1");
+  // The first connection has aged out, so this one is on its own.
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.blocked("1.1.1.1"));
   EXPECT_FALSE(bip->IsBlocked("1.1.1.1"));
+}
+
+// Addresses with no recent connections are forgotten.
+TEST(AutoBlock, ForgetsQuietAddresses) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.auto_bl_seconds = 10;
+  b.auto_bl_sessions = 3;
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.Connection("2.2.2.2"));
+  EXPECT_EQ(2u, blocker.recent_sessions().size());
+
+  clock.tick(11s);
+  EXPECT_TRUE(blocker.Connection("3.3.3.3"));
+  const auto recent = blocker.recent_sessions();
+  ASSERT_EQ(1u, recent.size());
+  EXPECT_TRUE(recent.contains("3.3.3.3"));
+}
+
+// Connections in the same second each count toward auto_bl_sessions.
+TEST(AutoBlock, BurstInOneSecond) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.auto_bl_seconds = 10;
+  b.auto_bl_sessions = 3;
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.blocked("1.1.1.1"));
+  EXPECT_FALSE(blocker.blocked("2.2.2.2"));
+}
+
+// With badip.txt turned off, an address listed there isn't refused.
+TEST(AutoBlock, IgnoresBadIpTxtWhenItsOff) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.use_badip_txt = false;
+  b.auto_bl_seconds = 10;
+  b.auto_bl_sessions = 3;
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "1.1.1.1\r\n");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  ASSERT_TRUE(bip->IsBlocked("1.1.1.1"));
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+
+  b.use_badip_txt = true;
+  AutoBlocker blocker_on(bip, b, helper.TempDir(), clock);
+  EXPECT_FALSE(blocker_on.Connection("1.1.1.1"));
+}
+
+// With badip.txt off, using up every block step leaves the address blocked
+// for good in the auto-block list, even across a restart.
+TEST(AutoBlock, PermanentWhenBadIpTxtOff) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.use_badip_txt = false;
+  b.auto_bl_seconds = 2;
+  b.auto_bl_sessions = 2;
+  b.block_duration = {"1m", "1m", "1m", "1m"};
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  for (int i = 0; i < 5; i++) {
+    EXPECT_TRUE(blocker.Connection("1.1.1.1")) << i;
+    EXPECT_FALSE(blocker.Connection("1.1.1.1")) << i;
+    clock.tick(61s);
+  }
+  EXPECT_EQ(0, blocker.auto_blocked().at("1.1.1.1").expiration);
+  clock.tick(std::chrono::hours(24 * 400));
+  EXPECT_TRUE(blocker.blocked("1.1.1.1"));
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+
+  AutoBlocker reloaded(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(reloaded.blocked("1.1.1.1"));
+}
+
+// The connections that led to a block don't count again once it ends.
+TEST(AutoBlock, BlockClearsConnections) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.auto_bl_seconds = 600;
+  b.auto_bl_sessions = 3;
+  b.block_duration = {"1m", "1h", "1d", "30d"};
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+  clock.tick(61s);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_EQ(1, blocker.auto_blocked().at("1.1.1.1").count);
 }
 
 // Connection threads update the AutoBlocker while /blocking reads it.
@@ -286,4 +402,26 @@ TEST(ColorTest, CallersDontShareState) {
   auto second = 7;
   const auto expected = Color(14, true, first);
   EXPECT_EQ(expected, Color(14, true, second));
+}
+
+static wwivd_matrix_entry_t matrix_entry(char key, const std::string& name, bool require_ansi) {
+  wwivd_matrix_entry_t e{};
+  e.key = key;
+  e.name = name;
+  e.require_ansi = require_ansi;
+  return e;
+}
+
+TEST(MatrixEntryForKeyTest, MatchesEitherCase) {
+  const std::vector bbses{matrix_entry('A', "alpha", false), matrix_entry('b', "beta", false)};
+  EXPECT_EQ("alpha", MatrixEntryForKey(bbses, 'a', false)->name);
+  EXPECT_EQ("beta", MatrixEntryForKey(bbses, 'B', false)->name);
+  EXPECT_FALSE(MatrixEntryForKey(bbses, 'C', true));
+}
+
+TEST(MatrixEntryForKeyTest, AnsiOnlyBbsNeedsAnsi) {
+  const std::vector bbses{matrix_entry('A', "alpha", false), matrix_entry('G', "graphics", true)};
+  EXPECT_FALSE(MatrixEntryForKey(bbses, 'G', false));
+  EXPECT_EQ("graphics", MatrixEntryForKey(bbses, 'G', true)->name);
+  EXPECT_EQ("alpha", MatrixEntryForKey(bbses, 'A', false)->name);
 }

@@ -38,6 +38,7 @@ if (WWIV_BUILD_TESTS)
   set(test_sources
     nets_test.cpp
     sessions_test.cpp
+    wwivd_http_test.cpp
     wwivd_non_http_test.cpp
   )
   if (UNIX)

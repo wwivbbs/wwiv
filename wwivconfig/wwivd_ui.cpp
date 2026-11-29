@@ -111,11 +111,12 @@ static void edit_blocking(const Config& config, wwivd_blocking_t& b, CursesWindo
   items.add(new Label("Enable Auto Blocking?"), new BooleanEditItem(&b.auto_blocklist), 
     "Enable auto-blocking rules", 1, y);
   y++;
+  // wwivd never blocks a lone connection, so 1 would act as 2.
   items.add(new Label("# connects needed to block:"),
-            new NumberEditItem<int>(&b.auto_bl_sessions), 
-    "Auto-block X connection within Y seconds", 1, y);
+            new NumberEditItem<int>(&b.auto_bl_sessions, 2),
+            "Auto-block X connections (at least 2) within Y seconds", 1, y);
   items.add(new Label("Within seconds:"), new NumberEditItem<int>(&b.auto_bl_seconds),
-            "Auto-block X connection within Y seconds", 3, y);
+            "Auto-block X connections within Y seconds", 3, y);
   y++;
   if (b.block_duration.empty()) {
     b.block_duration.emplace_back("15m");

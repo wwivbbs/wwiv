@@ -95,8 +95,12 @@ static void one_net_ftn_callout(const Config& config, const Network& net, const 
   // 3. We should look for outbound files to other addresses we don't
   // know about and then figure out how to contact them (since their
   // address is in the nodelist_.
-  static std::map<int, std::map<fido::FidoAddress, time_t>> last_contact;
-  auto& current_last_contact = last_contact[network_number];
+  // Keyed by UUID, not number: the network list is re-read on every pass,
+  // and a network's number changes if networks.json is reordered. The UUID
+  // also survives a rename. Networks loaded from networks.dat may have none.
+  static std::map<std::string, std::map<fido::FidoAddress, time_t>> last_contact;
+  auto& current_last_contact =
+      last_contact[net.uuid.empty() ? StrCat("name:", net.name) : net.uuid.to_string()];
 
   for (const auto& [address, node_config] : callout.node_configs_map()) {
     if (sessions.stopping()) {
@@ -169,12 +173,13 @@ static void one_callout_loop(const Config& config, const wwivd_config_t& c,
   VLOG(1) << "do_wwivd_callouts: one_callout_loop: ";
   const Networks networks(config);
   const auto& nets = networks.networks();
-  auto network_number = 0;
   for (const auto& net : nets) {
+    // @T is the network's place among all networks (what --net expects),
+    // including the internet and news ones that aren't called out on.
     if (net.type == network_type_t::wwivnet) {
-      one_net_wwivnet_callout(net, c, nodes, network_number++, sessions);
+      one_net_wwivnet_callout(net, c, nodes, net.network_number(), sessions);
     } else if (net.type == network_type_t::ftn) {
-      one_net_ftn_callout(config, net, c, nodes, network_number++, sessions);
+      one_net_ftn_callout(config, net, c, nodes, net.network_number(), sessions);
     }
   }
 }
