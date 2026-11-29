@@ -44,7 +44,8 @@ What's New in WWIV 5.10.0 (2026)
 * wwivd: "Matrix Filename" in wwivconfig works now. It wasn't saved, and
   wwivd never showed it. gfiles/NAME.ans (to ANSI callers) or NAME.msg is
   shown before the matrix logon menu, which appears when more than one
-  BBS is set up.
+  BBS is set up. wwivd sends a .msg (for this and the fake mailer) as
+  plain text, without its heart or pipe color codes; put color in the .ans.
 * wwivd: the ANSI check before the matrix logon menu no longer always
   waits 3 seconds, and isn't fooled by a telnet client's own bytes.
 ! wwivd now hangs up every caller when it stops (SIGTERM, Ctrl-C, or

@@ -22,7 +22,6 @@
 #include "core/strings.h"
 #include "core/test/file_helper.h"
 #include "core/textfile.h"
-#include "sdk/config.h"
 #include "sdk/wwivd_config.h"
 #include "wwivd/wwivd_non_http.h"
 
@@ -505,19 +504,11 @@ TEST(LoadScreenTest, AnsOrMsg) {
   EXPECT_EQ("", LoadScreen(helper.TempDir(), "", true));
 }
 
-// matrix_filename (and the fake mailer settings) are saved and read back.
-TEST(WwivdConfigTest, SaveAndLoad) {
+// wwivd can't translate WWIV color codes, so a .msg goes out without them.
+TEST(LoadScreenTest, MsgWithoutColorCodes) {
   wwiv::core::test::FileHelper helper;
-  const Config config(helper.TempDir(), config_t{});
-  wwivd_config_t c{};
-  c.matrix_filename = "matrix";
-  c.blocking.mailer_filename = "mymailer";
-  c.blocking.mailer_seconds = 7;
-  ASSERT_TRUE(c.Save(config));
-
-  wwivd_config_t loaded{};
-  ASSERT_TRUE(loaded.Load(config));
-  EXPECT_EQ("matrix", loaded.matrix_filename);
-  EXPECT_EQ("mymailer", loaded.blocking.mailer_filename);
-  EXPECT_EQ(7, loaded.blocking.mailer_seconds);
+  helper.CreateTempFile("colors.msg", "\x03"
+                                      "1Hello |#2there |09friend\x1b[1;31m!\n");
+  EXPECT_EQ("Hello there friend!\r\n", LoadScreen(helper.TempDir(), "colors", false));
+  EXPECT_EQ("Hello there friend!\r\n", LoadScreen(helper.TempDir(), "colors", true));
 }

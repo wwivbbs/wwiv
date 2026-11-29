@@ -408,7 +408,8 @@ void wwivd_ui(const Config& config) {
   items.add(
       new Label("Matrix Filename:"),
       new StringEditItem<std::string&>(12, c.matrix_filename, EditLineMode::ALL),
-      "Filename to display without extension before matrix bbs menu.", 1, y);
+      "GFILES name, no extension: NAME.ans (color) or NAME.msg (plain text), before the menu.", 1,
+      y);
   y++;
   items.add(new Label("Matrix Settings:"),
             new SubDialogFunction<wwivd_config_t>(config, c, matrix_subdialog),

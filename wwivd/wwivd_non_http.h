@@ -67,8 +67,8 @@ bool DetectAnsi(core::SocketConnection& conn, bool announce,
 
 /**
  * The screen gfiles_dir/NAME.ans for ANSI callers (if there is one), else
- * NAME.msg, ready to send (see ScreenText). Empty if name is, or neither
- * file is there.
+ * NAME.msg with its color codes (heart, pipe and ANSI) removed, ready to
+ * send (see ScreenText). Empty if name is, or neither file is there.
  */
 [[nodiscard]] std::string LoadScreen(const std::filesystem::path& gfiles_dir,
                                      const std::string& name, bool ansi);

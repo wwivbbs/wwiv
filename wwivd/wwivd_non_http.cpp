@@ -467,7 +467,9 @@ std::string LoadScreen(const std::filesystem::path& dir, const std::string& name
       return s;
     }
   }
-  return read_screen(dir / StrCat(name, ".msg"));
+  // A .msg is text, but may carry WWIV heart (^C) or pipe (|#1, |09) color
+  // codes, which wwivd can't translate: send it without them.
+  return stripcolors(read_screen(dir / StrCat(name, ".msg")));
 }
 
 static int mailer_seconds(const wwivd_blocking_t& b) { return std::clamp(b.mailer_seconds, 1, 60); }
@@ -608,6 +610,10 @@ std::optional<wwivd_matrix_entry_t> RunMatrixMenu(SocketConnection& conn,
                                                   bool ansi, const std::string& screen) {
   if (!screen.empty()) {
     conn.send(screen, 10s);
+    // Many screens don't end with a line break; the menu starts on its own line.
+    if (!screen.ends_with("\n")) {
+      conn.send("\r\n", 10s);
+    }
   }
   // This caller's current color, starting from the terminal's default.
   auto curatr = 7;

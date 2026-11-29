@@ -334,6 +334,14 @@ TEST(RunMatrixMenuTest, ScreenThenMenu) {
   EXPECT_NE(std::string::npos, s.find("B) Beta"));
 }
 
+// A screen without a final line break doesn't run into the menu header.
+TEST(RunMatrixMenuTest, ScreenWithoutLineBreak) {
+  caller_t caller;
+  caller.type("a");
+  EXPECT_TRUE(RunMatrixMenu(*caller.conn, two_bbses(), false, "ART"));
+  EXPECT_EQ(0u, caller.screen().find("ART\r\nMatrix Logon Menu"));
+}
+
 TEST(RunMatrixMenuTest, NoScreen) {
   caller_t caller;
   caller.type("!");
