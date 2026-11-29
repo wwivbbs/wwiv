@@ -62,11 +62,13 @@ else()
       # (so PATH isn't frozen at configure time) and then runs make.
       set(_cryptlib_wrapper "${CMAKE_BINARY_DIR}/cryptlib-make.sh")
       file(WRITE "${_cryptlib_wrapper}"
-           "#!/bin/sh\nPATH=\"${_cryptlib_ccache_dir}:$PATH\"\nexport PATH\n"
-           "echo \"DEBUG cryptlib start $(date +%T.%N) nproc=$(nproc) $(make --version | head -1) args: $*\" >&2\n"
-           "(while sleep 1; do echo \"DEBUG $(date +%T) compilers=$(pgrep -c -x 'clang|gcc|cc|cc1|clang-[0-9]*') load=$(cut -d' ' -f1 /proc/loadavg)\" >&2; done) &\n"
-           "sampler=$!\n\"$@\"\nrc=$?\nkill $sampler\n"
-           "echo \"DEBUG cryptlib end $(date +%T.%N) rc=$rc\" >&2\nexit $rc\n")
+           "#!/bin/sh\nOLDPATH=\"$PATH\"\nPATH=\"${_cryptlib_ccache_dir}:$PATH\"\nexport PATH\n"
+           "t() { date +%s.%N; }\n"
+           "s=$(t); \"$@\"; rc=$?; echo \"DEBUG A ccache-cold $* : $(awk \"BEGIN{print $(t) - $s}\")s rc=$rc\" >&2\n"
+           "make clean >/dev/null 2>&1; s=$(t); \"$@\" >/dev/null 2>&1; echo \"DEBUG B ccache-warm $* : $(awk \"BEGIN{print $(t) - $s}\")s\" >&2\n"
+           "make clean >/dev/null 2>&1; s=$(t); PATH=\"$OLDPATH\" \"$@\" >/dev/null 2>&1; echo \"DEBUG C nocache $* : $(awk \"BEGIN{print $(t) - $s}\")s\" >&2\n"
+           "make clean >/dev/null 2>&1; s=$(t); PATH=\"$OLDPATH\" \"$1\" \"$3\" >/dev/null 2>&1; rc=$?; echo \"DEBUG D nocache serial $1 $3 : $(awk \"BEGIN{print $(t) - $s}\")s rc=$rc\" >&2\n"
+           "exit $rc\n")
       set(_cryptlib_make sh "${_cryptlib_wrapper}" ${_cryptlib_make})
       message(STATUS "Cryptlib: building with ${_cryptlib_jobs} jobs through ccache")
     endif()
