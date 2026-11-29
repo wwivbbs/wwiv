@@ -177,9 +177,10 @@ bool AutoBlocker::Connection(const std::string& ip) {
     LOG(INFO) << "Still in auto-block for ip: " << ip;
     return false;
   }
-  if (bip_ && bip_->IsBlocked(ip)) {
+  if (b_.use_badip_txt && bip_ && bip_->IsBlocked(ip)) {
     // Blocked for good, so don't start counting it again (which would
-    // start a new, short auto-block).
+    // start a new, short auto-block). When the sysop has turned
+    // badip.txt off, it's not a block, so neither is this.
     LOG(INFO) << "Already in badip.txt: " << ip;
     return false;
   }

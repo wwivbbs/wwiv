@@ -421,8 +421,10 @@ void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Respon
     feedback_waiting = sysop->email_waiting();
   }
 
-  // The BBS adds each logon to the end of laston.txt (except the sysop's
-  // local ones), so its last line is the last caller.
+  // The BBS adds each logon to the end of laston.txt, so its last line is
+  // the last caller. Logons with SL 255 aren't recorded. The name and
+  // number are cut to 25 characters, so a long name may lose the end of
+  // its "#N".
   std::string last_user = "Nobody";
   if (const auto callers = ParseLastOnFile(FilePath(data->config->gfilesdir(), LASTON_TXT));
       !callers.empty() && !callers.back().username.empty()) {

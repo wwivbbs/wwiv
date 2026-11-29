@@ -245,6 +245,26 @@ TEST(AutoBlock, BurstInOneSecond) {
   EXPECT_FALSE(blocker.blocked("2.2.2.2"));
 }
 
+// With badip.txt turned off, an address listed there isn't refused.
+TEST(AutoBlock, IgnoresBadIpTxtWhenItsOff) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.use_badip_txt = false;
+  b.auto_bl_seconds = 10;
+  b.auto_bl_sessions = 3;
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "1.1.1.1\r\n");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  ASSERT_TRUE(bip->IsBlocked("1.1.1.1"));
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+
+  b.use_badip_txt = true;
+  AutoBlocker blocker_on(bip, b, helper.TempDir(), clock);
+  EXPECT_FALSE(blocker_on.Connection("1.1.1.1"));
+}
+
 // Connection threads update the AutoBlocker while /blocking reads it.
 TEST(AutoBlock, ConcurrentConnectionsAndReads) {
   wwivd_blocking_t b{};
