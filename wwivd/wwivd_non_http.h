@@ -123,6 +123,8 @@ private:
    */
   WatchedSocket sock_;
   int port_{0};
+  /** Whether the caller has ANSI, once it has been checked. */
+  std::optional<bool> ansi_;
 };
 
 } // namespace

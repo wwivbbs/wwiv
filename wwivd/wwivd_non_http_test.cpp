@@ -444,8 +444,11 @@ TEST(MailerCountdownTest, NumberAtPosition) {
   b.mailer_seconds = 10;
   b.mailer_countdown_x = 40;
   b.mailer_countdown_y = 12;
-  EXPECT_EQ("\x1b[12;40H 9", MailerCountdown(b, true, 9));
-  EXPECT_EQ("\x1b[12;40H10", MailerCountdown(b, true, 10));
+  // Saves the cursor (ESC 7), moves, draws, and restores it (ESC 8).
+  const std::string save{'\x1b', '7'};
+  const std::string restore{'\x1b', '8'};
+  EXPECT_EQ(StrCat(save, "\x1b[12;40H 9", restore), MailerCountdown(b, true, 9));
+  EXPECT_EQ(StrCat(save, "\x1b[12;40H10", restore), MailerCountdown(b, true, 10));
   // Without ANSI, or with no position, it's drawn in place.
   EXPECT_EQ(" 9\b\b", MailerCountdown(b, false, 9));
   b.mailer_countdown_x = 0;

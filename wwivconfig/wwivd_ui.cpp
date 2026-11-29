@@ -82,7 +82,6 @@ static void blocked_country_subdialog(const Config&, wwivd_blocking_t& b_, Curse
   } while (!done);
 }
 
-// Base item of an editable value, this class does not use templates.
 static void edit_mailer(const Config&, wwivd_blocking_t& b, CursesWindow*) {
   const std::vector<std::pair<wwivd_mailer_countdown_t, std::string>> countdowns = {
       {wwivd_mailer_countdown_t::dots, "Dots"}, {wwivd_mailer_countdown_t::number, "Number"}};

@@ -257,7 +257,9 @@ TEST(RunMailerPromptTest, TimesOutWithANumberAndTheExpiredScreen) {
   screens.expired = "BYE";
   EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, true, screens));
   const auto s = caller.screen();
-  EXPECT_EQ(0u, s.find("HELLO\x1b[?25l\x1b[3;5H1\x1b[?25h")) << s;
+  const std::string save{'\x1b', '7'};
+  const std::string restore{'\x1b', '8'};
+  EXPECT_EQ(0u, s.find(StrCat("HELLO\x1b[?25l", save, "\x1b[3;5H1", restore, "\x1b[?25h"))) << s;
   EXPECT_TRUE(s.ends_with("BYE")) << s;
   EXPECT_EQ(std::string::npos, s.find("Press <ESC>"));
 }
@@ -281,8 +283,13 @@ TEST(RunMailerPromptTest, HangUpEndsIt) {
   wwivd_blocking_t b{};
   b.mailer_seconds = 10;
   const auto start = std::chrono::steady_clock::now();
-  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, false, mailer_screens_t{}));
+  mailer_screens_t screens;
+  screens.prompt = "P";
+  screens.expired = "BYE";
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, false, screens));
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+  // Nothing is sent once the caller is gone (it would fail on a real hangup).
+  EXPECT_EQ("P.", caller.screen());
 }
 
 // The whole answer is read, even after a telnet client's own bytes, so no

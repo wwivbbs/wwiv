@@ -498,7 +498,12 @@ std::string MailerCountdown(const wwivd_blocking_t& b, bool ansi, int seconds_le
   const auto width = static_cast<int>(std::to_string(mailer_seconds(b)).size());
   const auto number = fmt::format("{:>{}}", seconds_left, width);
   if (ansi && b.mailer_countdown_x > 0 && b.mailer_countdown_y > 0) {
-    return fmt::format("\x1b[{};{}H{}", b.mailer_countdown_y, b.mailer_countdown_x, number);
+    // Save and restore the cursor, so what's drawn next (the expired screen,
+    // or the matrix menu) carries on from where the prompt left it.
+    static constexpr char kSaveCursor[] = {'\x1b', '7', '\0'};
+    static constexpr char kRestoreCursor[] = {'\x1b', '8', '\0'};
+    return fmt::format("{}\x1b[{};{}H{}{}", kSaveCursor, b.mailer_countdown_y, b.mailer_countdown_x,
+                       number, kRestoreCursor);
   }
   // Back up over it, so the next one is drawn in the same place.
   return StrCat(number, std::string(width, '\b'));
@@ -541,10 +546,12 @@ bool RunMailerPrompt(SocketConnection& conn, const wwivd_blocking_t& b, bool ans
       }
     }
     // Wait until the next number is due (or a key comes).
-    const auto next = end - seconds(left - 1);
-    const auto wait = duration_cast<milliseconds>(next - now);
+    const auto wait = duration_cast<milliseconds>(end - seconds(left - 1) - now);
+    // receive_upto times itself with system_clock, so judge an early return
+    // by it too: a clock step forward then reads as a timeout, not a hangup.
+    const auto due = system_clock::now() + wait;
     const auto keys = conn.receive_upto(1, wait);
-    if (keys.empty() && steady_clock::now() + 50ms < next) {
+    if (keys.empty() && system_clock::now() + 50ms < due) {
       // receive_upto only returns early with nothing when the caller is gone.
       hung_up = true;
       break;
@@ -608,7 +615,11 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
     return c.bbses.front();
   }
 
-  const auto ansi = DetectAnsi(conn, true);
+  // The fake mailer may have checked already; don't make the caller wait twice.
+  if (!ansi_) {
+    ansi_ = DetectAnsi(conn, true);
+  }
+  const auto ansi = *ansi_;
   // This caller's current color, starting from the terminal's default.
   auto curatr = 7;
   const auto color = [&](int c) { return Color(c, ansi, curatr); };
@@ -764,7 +775,10 @@ ConnectionHandler::MailerModeResult ConnectionHandler::DoMailerMode() {
   SocketConnection conn(sock_.get(), SocketConnection::ExitMode::RESET_TO_BLOCKING);
   VLOG(1) << "In DoMailerMode.";
   const auto& b = data.c->blocking;
-  const auto ansi = b.mailer_check_ansi && DetectAnsi(conn, false);
+  if (b.mailer_check_ansi) {
+    ansi_ = DetectAnsi(conn, false);
+  }
+  const auto ansi = ansi_.value_or(false);
   const auto screens = LoadMailerScreens(data.config->gfilesdir(), b, ansi);
   return RunMailerPrompt(conn, b, ansi, screens) ? MailerModeResult::ALLOW : MailerModeResult::DENY;
 }
