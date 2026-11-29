@@ -21,6 +21,7 @@
 #include "bbs/bbs.h"
 #include "bbs/bbsutl.h"
 #include "bbs/bbsutl1.h"
+#include "bbs/dropfile.h"
 #include "bbs/finduser.h"
 #include "bbs/utility.h"
 #include "common/com.h"
@@ -182,6 +183,12 @@ static void modify_chain(ssize_t chain_num) {
     bout.print("|#9C) ACS          : |#2{}\r\n", c.acs);
     bout.print("|#9D) ANSI         : |#2{}\r\n", (c.ansi ? "|#2Required" : "|#5Optional"));
     bout.print("|#9E) Exec Mode    : |#2{}\r\n", chain_exec_mode_to_string(c.exec_mode));
+    if (c.exec_mode == chain_exec_mode_t::netfoss && !netfoss_installed(a()->netfoss_dir())) {
+      // NetFoss isn't bundled with WWIV (#1664), so point the sysop at it.
+      bout.print("|#6   NetFoss isn't installed in {}\r\n", a()->netfoss_dir().string());
+      bout.print("|#6   Download {}\r\n", kNetFossZipUrl);
+      bout.print("|#6   and unzip it there. See {}\r\n", kNetFossDocsUrl);
+    }
     const auto launch_from = YesNoStringList(c.dir == chain_exec_dir_t::temp, "Temp/Node Directory",
                                              "BBS Root Directory");
     if (c.exec_mode == chain_exec_mode_t::netfoss) {
