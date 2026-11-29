@@ -57,10 +57,11 @@ Done and tested on Linux. The Windows parts (`wwivd_win.cpp`, `core/pipe_win32.c
 
 ## Phase 5: issues and features
 
-- [ ] **#1640: node liveness.**
-  - `DeleteAllSemaphores` removes `nodeinuse.N` at startup without checking. Check the pid recorded in the semaphore file instead: `kill(pid,0)` plus `/proc/<pid>/comm` on Unix, `OpenProcess` on Windows.
-  - Add a watchdog that kills a child that is still running a grace period after its socket closed.
-  - Keep the Windows process handle rather than the pid.
+- [x] **#1640: node liveness.**
+  - [x] `DeleteAllSemaphores` removes `nodeinuse.N` at startup without checking. Check the pid recorded in the semaphore file instead: `kill(pid,0)` plus `/proc/<pid>/comm` on Unix, `OpenProcess` on Windows. (`CheckNodeSemaphores`: the file records the node's pid and start time, which tells a reused pid apart better than its name, since the child may be `sh` or the BBS. Its process group counts too. Windows deletes the file when wwivd exits, so there's nothing to check there.)
+  - [x] Add a watchdog that kills a child that is still running a grace period after its socket closed. (`HangupWatchdog`, 60 seconds, in pipe mode. In socket mode wwivd hands the socket over and can't see the hangup.)
+  - [x] Keep the Windows process handle rather than the pid. (`Sessions` has kept it since #1791; the watchdog gets it too.)
+  - [x] `/instances` (`update_nodes`) overwrote the flag `AcquireNode` used, so polling it could free a node in use. `NodeStatus::acquired` is separate now.
 - [x] **#1656: ANSI before the mailer prompt.** Run `check_ansi()` once before `DoMailerMode`. Show `gfiles/wwivd_mailer.{ans,msg}` if present, with an optional countdown at a sysop-chosen X/Y. (Also per-second frames, an expired screen, and the time to wait, all set in wwivconfig's "Fake Mailer Settings".)
 - [ ] **#1577: country blocking.**
   - Remove the hard-coded nerd.dk hack.

@@ -34,6 +34,14 @@ What's New in WWIV 5.10.0 (2026)
   New installs get sample screens in the classic style, with a colored dot
   per second. To add them to an existing BBS, unzip gfiles.zip with -n
   (or copy the wwivd_mailer* files into gfiles).
+* wwivd: when wwivd is killed (or crashes) while callers are on, it no
+  longer gives their nodes to new callers when it's restarted (#1640).
+  Each nodeinuse.N file now records the node's process, and a node is
+  left alone until that process (and anything it started) exits.
+* wwivd: polling the /instances HTTP endpoint could free a node that was
+  in use, so the next caller was put on it and waited a minute to fail.
++ wwivd (Windows, pipe mode): a node still running 60 seconds after its
+  caller hung up is ended.
 * wwivd: the ANSI check before the matrix logon menu no longer always
   waits 3 seconds, and isn't fooled by a telnet client's own bytes.
 ! wwivd now hangs up every caller when it stops (SIGTERM, Ctrl-C, or

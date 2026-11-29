@@ -16,11 +16,14 @@
 /*    language governing permissions and limitations under the License.   */
 /*                                                                        */
 /**************************************************************************/
+#include "wwivd/node_process.h"
 #include "wwivd/wwivd.h"
 
 #include <atomic>
 #include <cerrno>
+#include <charconv>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <string>
@@ -44,9 +47,10 @@
 #include "core/stl.h"
 #include "core/strings.h"
 #include "core/wwivport.h"
+#include "fmt/format.h"
 #include "sdk/config.h"
-#include "sdk/vardec.h"
 #include "sdk/filenames.h"
+#include "sdk/vardec.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
 #include "wwivd/signals.h"
@@ -109,6 +113,45 @@ void wwiv::wwivd::KillChild(child_process_t child) {
   if (kill(-child, SIGKILL) == -1 && errno != ESRCH) {
     kill(child, SIGKILL);
   }
+}
+
+std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int pid) {
+  if (pid <= 0 || (kill(pid, 0) == -1 && errno != EPERM)) {
+    return std::nullopt;
+  }
+#ifdef __linux__
+  // Field 22 of /proc/<pid>/stat is when it started, in clock ticks after
+  // boot. Count from the ')' that ends field 2, the command name, since the
+  // name itself can hold spaces and parentheses.
+  std::ifstream f(fmt::format("/proc/{}/stat", pid));
+  std::string stat;
+  std::getline(f, stat);
+  if (const auto close = stat.rfind(')'); close != std::string::npos) {
+    // Fields from 3 on.
+    const auto fields = SplitString(stat.substr(close + 1), " ", true);
+    std::uint64_t start{};
+    if (fields.size() > 19 &&
+        std::from_chars(fields[19].data(), fields[19].data() + fields[19].size(), start).ec ==
+            std::errc{}) {
+      return node_process_t{pid, start};
+    }
+  }
+#endif
+  return node_process_t{pid, 0};
+}
+
+bool wwiv::wwivd::NodeProcessRunning(const node_process_t& process) {
+  if (process.pid <= 0) {
+    return false;
+  }
+  if (const auto now = IdentifyProcess(process.pid)) {
+    // A different start time means the pid was reused. Then its process
+    // group is gone too: the pid couldn't be reused while the group lived.
+    return process.start_time == 0 || now->start_time == 0 || now->start_time == process.start_time;
+  }
+  // The shell can be gone while the BBS (or a door) it started runs on in
+  // its process group, whose id stays taken until the last of them exits.
+  return kill(-process.pid, 0) == 0 || errno == EPERM;
 }
 
 bool SwitchToNonRootUser(const std::string& wwiv_user) {
@@ -178,7 +221,8 @@ static std::string shell_quote(const std::string& s) {
 bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
-                        Sessions* sessions) {
+                        Sessions* sessions,
+                        const std::function<void(int, child_process_t)>& started) {
   // Its own process group, so a hangup reaches the BBS even when sh
   // doesn't exec it, and whatever it starts.
   posix_spawnattr_t attr;
@@ -247,6 +291,9 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
   if (sessions) {
     sessions->add_child(child_pid, what);
   }
+  if (started) {
+    started(child_pid, child_pid);
+  }
   VLOG(2) << pid << "before waitpid";
   // Wait without reaping, so the pid can't be reused until the child is no
   // longer registered for shutdown to signal.
@@ -302,4 +349,3 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
 
   return true;
 }
-

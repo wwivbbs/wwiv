@@ -134,6 +134,36 @@ void Sessions::remove_child(child_process_t child) {
   }
 }
 
+bool Sessions::kill_child(child_process_t child) {
+  std::lock_guard lock(mu_);
+  if (std::ranges::find(children_, child, &child_t::process) == children_.end()) {
+    return false;
+  }
+  KillChild(child);
+  return true;
+}
+
+void HangupWatchdog::started(child_process_t child) {
+  std::lock_guard lock(mu_);
+  child_ = child;
+}
+
+void HangupWatchdog::exited() {
+  {
+    std::lock_guard lock(mu_);
+    exited_ = true;
+  }
+  cv_.notify_all();
+}
+
+bool HangupWatchdog::caller_gone() {
+  std::unique_lock lock(mu_);
+  if (cv_.wait_for(lock, grace_, [this] { return exited_; }) || !child_ || !sessions_) {
+    return false;
+  }
+  return sessions_->kill_child(*child_);
+}
+
 bool Sessions::stopping() const {
   std::lock_guard lock(mu_);
   return phase_ != phase_t::running;

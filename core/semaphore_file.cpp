@@ -18,12 +18,13 @@
 /**************************************************************************/
 #include "core/semaphore_file.h"
 
-#include "stl.h"
 #include "core/file.h"
 #include "core/log.h"
 #include "core/os.h"
 #include "fmt/format.h"
+#include "stl.h"
 #include <cerrno>
+#include <cstdio>
 #include <fcntl.h>
 #include <string>
 #include <utility>
@@ -98,6 +99,21 @@ SemaphoreFile SemaphoreFile::try_acquire(const std::filesystem::path& filepath,
 SemaphoreFile SemaphoreFile::acquire(const std::filesystem::path& filepath,
                                      const std::string& text) {
   return try_acquire(filepath, text, std::chrono::duration<double>::max());
+}
+
+bool SemaphoreFile::rewrite(const std::string& text) {
+  // Through fd_: on Windows the file is opened for delete on close, so it
+  // can't be opened again by name.
+#ifdef _WIN32
+  if (_lseek(fd_, 0, SEEK_SET) == -1 || _chsize(fd_, 0) != 0) {
+    return false;
+  }
+#else
+  if (lseek(fd_, 0, SEEK_SET) == -1 || ftruncate(fd_, 0) != 0) {
+    return false;
+  }
+#endif
+  return write(fd_, text.c_str(), wwiv::stl::size_int(text)) == wwiv::stl::ssize(text);
 }
 
 SemaphoreFile::SemaphoreFile(std::filesystem::path path, int fd)

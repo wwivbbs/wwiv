@@ -21,6 +21,7 @@
 #include "core/semaphore_file.h"
 #include "core/strings.h"
 #include "core/test/file_helper.h"
+#include "core/textfile.h"
 #include "gtest/gtest.h"
 #include <chrono>
 #include <string>
@@ -85,4 +86,16 @@ TEST(SemaphoreFileTest, OldFile) {
   LOG(INFO) << "fd: " << ok.fd() << "; fn: " << fn;
 
   EXPECT_TRUE(File::Exists(fn)) << fn;
+}
+
+TEST(SemaphoreFileTest, Rewrite) {
+  const wwiv::core::test::FileHelper file;
+  auto sem = SemaphoreFile::try_acquire(FilePath(file.TempDir(), "x.sem"), "a longer first text",
+                                        std::chrono::milliseconds(100));
+  EXPECT_TRUE(sem.rewrite("short"));
+#ifndef _WIN32
+  // Windows won't open it again by name while it's held.
+  TextFile tf(sem.path(), "rt");
+  EXPECT_EQ("short", tf.ReadFileIntoString());
+#endif
 }

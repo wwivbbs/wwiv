@@ -26,6 +26,7 @@
 #include <exception>
 #include <list>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stop_token>
 #include <string>
@@ -149,6 +150,12 @@ public:
    */
   bool add_child(child_process_t child, std::string what);
   void remove_child(child_process_t child);
+  /**
+   * Ends child now (as KillChild does) if it's still registered. Since
+   * remove_child comes before the child is reaped (and its handle closed),
+   * this never signals a process that has gone. Returns whether it did.
+   */
+  bool kill_child(child_process_t child);
 
   /** True once stop() has begun. */
   [[nodiscard]] bool stopping() const;
@@ -200,6 +207,38 @@ private:
   std::set<SOCKET> sockets_;
   std::vector<child_t> children_;
   std::list<thread_t> threads_;
+};
+
+/**
+ * Ends a node's process if it's still running a grace period after its
+ * caller hung up, so a BBS or door that missed the hangup doesn't keep the
+ * node. Only usable where wwivd still has the caller's connection and sees
+ * the hangup (pipe mode).
+ *
+ * The thread waiting on the child calls started() and exited(); the one
+ * relaying the connection calls caller_gone() when it ends.
+ */
+class HangupWatchdog final {
+public:
+  HangupWatchdog(Sessions* sessions, std::chrono::milliseconds grace)
+      : sessions_(sessions), grace_(grace) {}
+
+  void started(child_process_t child);
+  /** The child has exited. Safe to call more than once. */
+  void exited();
+  /**
+   * Waits up to the grace period for the child to exit, then ends it.
+   * Returns true if it had to.
+   */
+  bool caller_gone();
+
+private:
+  Sessions* sessions_;
+  const std::chrono::milliseconds grace_;
+  std::mutex mu_;
+  std::condition_variable cv_;
+  std::optional<child_process_t> child_;
+  bool exited_{false};
 };
 
 /** Sleeps for d, or until st is stopped. Returns false if it was stopped. */

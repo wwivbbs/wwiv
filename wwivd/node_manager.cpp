@@ -21,13 +21,17 @@
 #include "sdk/instance.h"
 #include "sdk/wwivd_config.h"
 
+#include "core/file.h"
 #include "core/log.h"
 #include "core/stl.h"
+#include "fmt/format.h"
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 
+using wwiv::core::File;
 using wwiv::stl::contains;
 
 namespace wwiv::wwivd {
@@ -163,24 +167,56 @@ void NodeManager::clear_node(int node) {
   n.node = node;
   n.type = type_;
   n.connected = false;
+  n.acquired = false;
+  n.leftover.reset();
   n.description = "Waiting for Call";
+}
+
+void NodeManager::AdoptLeftoverNode(int node, const node_process_t& process,
+                                    const std::filesystem::path& sem_file) {
+  std::lock_guard<std::mutex> lock(mu_);
+  auto& n = status_for_unlocked(node);
+  n.node = node;
+  n.type = type_;
+  n.acquired = true;
+  n.connected = true;
+  n.pid = process.pid;
+  n.leftover = process;
+  n.leftover_file = sem_file;
+  n.description = fmt::format("In use by pid {} (started before wwivd)", process.pid);
+}
+
+void NodeManager::free_finished_leftovers_locked() {
+  for (auto& [num, n] : nodes_) {
+    if (!n.leftover || NodeProcessRunning(*n.leftover)) {
+      continue;
+    }
+    LOG(INFO) << name_ << " node #" << num << ": pid " << n.leftover->pid
+              << " (started before wwivd) has exited; the node is free.";
+    if (File::Exists(n.leftover_file) && !File::Remove(n.leftover_file, true)) {
+      LOG(WARNING) << "Unable to remove " << n.leftover_file;
+    }
+    n.leftover.reset();
+    n.acquired = false;
+    n.connected = false;
+    n.pid = 0;
+    n.type = type_;
+    n.description = "Waiting For Call";
+  }
 }
 
 int NodeManager::nodes_used() const {
   std::lock_guard<std::mutex> lock(mu_);
-  auto count = 0;
-  for (const auto& e : nodes_) {
-    if (e.second.connected) {
-      count++;
-    }
-  }
-  return count;
+  return static_cast<int>(
+      std::ranges::count_if(nodes_, [](const auto& e) { return e.second.acquired; }));
 }
 
 bool NodeManager::AcquireNode(int& node, const std::string& peer) {
   std::lock_guard<std::mutex> lock(mu_);
+  free_finished_leftovers_locked();
   for (auto& e : nodes_) {
-    if (!e.second.connected) {
+    if (!e.second.acquired) {
+      e.second.acquired = true;
       e.second.connected = true;
       e.second.type = type_;
       e.second.peer = peer;
@@ -202,9 +238,10 @@ bool NodeManager::ReleaseNode(int node) {
     return false;
   }
   auto& n = nodes_.at(node);
-  if (!n.connected) {
+  if (!n.acquired) {
     return false;
   }
+  n.acquired = false;
   n.connected = false;
   n.type = type_;
   n.description = "Waiting For Call";

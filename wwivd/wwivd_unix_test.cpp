@@ -26,12 +26,14 @@
 #include "sdk/config.h"
 #include "sdk/wwivd_config.h"
 #include "wwivd/node_manager.h"
+#include "wwivd/node_process.h"
 #include "wwivd/wwivd.h"
 #include "wwivd/wwivd_non_http.h"
 
 #include "gtest/gtest.h"
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <fcntl.h>
 #include <functional>
 #include <grp.h>
@@ -39,6 +41,7 @@
 #include <string>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 using namespace wwiv::core;
@@ -307,6 +310,163 @@ TEST(DetectAnsiTest, NoAnswer) {
   EXPECT_FALSE(DetectAnsi(*caller.conn, false, std::chrono::milliseconds(300)));
   // The question is blanked in case the terminal printed it.
   EXPECT_EQ("\x1b[6n\r      \r", caller.screen());
+}
+
+namespace {
+
+// Starts `sleep 30` as the leader of its own process group, as wwivd starts
+// a node.
+pid_t start_sleeper() {
+  const auto pid = fork();
+  if (pid == 0) {
+    setpgid(0, 0);
+    execlp("sleep", "sleep", "30", nullptr);
+    _exit(127);
+  }
+  setpgid(pid, pid);
+  return pid;
+}
+
+void stop(pid_t pid) {
+  kill(-pid, SIGKILL);
+  waitpid(pid, nullptr, 0);
+}
+
+bool eventually(const std::function<bool()>& f) {
+  for (auto i = 0; i < 100; i++) {
+    if (f()) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  return f();
+}
+
+} // namespace
+
+TEST(NodeProcessTest, IdentifiesItself) {
+  const auto me = IdentifyProcess(getpid());
+  ASSERT_TRUE(me);
+  EXPECT_EQ(getpid(), me->pid);
+  EXPECT_NE(0u, me->start_time);
+  EXPECT_EQ(me->start_time, IdentifyProcess(getpid())->start_time);
+  EXPECT_TRUE(NodeProcessRunning(*me));
+}
+
+TEST(NodeProcessTest, RunningThenGone) {
+  const auto pid = start_sleeper();
+  const auto p = IdentifyProcess(pid);
+  ASSERT_TRUE(p);
+  EXPECT_TRUE(NodeProcessRunning(*p));
+  stop(pid);
+  EXPECT_FALSE(IdentifyProcess(pid));
+  EXPECT_FALSE(NodeProcessRunning(*p));
+}
+
+// The same pid with another start time is a different process.
+TEST(NodeProcessTest, ReusedPid) {
+  auto me = *IdentifyProcess(getpid());
+  me.start_time += 1;
+  EXPECT_FALSE(NodeProcessRunning(me));
+}
+
+// The shell (the group's leader) can exit while what it started runs on.
+TEST(NodeProcessTest, GroupOutlivesItsLeader) {
+  int fds[2];
+  ASSERT_EQ(0, pipe(fds));
+  const auto leader = fork();
+  if (leader == 0) {
+    setpgid(0, 0);
+    if (const auto bbs = fork(); bbs == 0) {
+      execlp("sleep", "sleep", "30", nullptr);
+      _exit(127);
+    } else {
+      (void)!write(fds[1], &bbs, sizeof bbs);
+    }
+    _exit(0);
+  }
+  setpgid(leader, leader);
+  pid_t bbs = -1;
+  ASSERT_EQ(static_cast<ssize_t>(sizeof bbs), read(fds[0], &bbs, sizeof bbs));
+  close(fds[0]);
+  close(fds[1]);
+  waitpid(leader, nullptr, 0);
+
+  const node_process_t p{leader, 0};
+  EXPECT_FALSE(IdentifyProcess(leader));
+  EXPECT_TRUE(NodeProcessRunning(p));
+  kill(-leader, SIGKILL);
+  EXPECT_TRUE(eventually([&] { return !NodeProcessRunning(p); }));
+}
+
+TEST(ExecCommandAndWaitTest, ReportsTheChildsPid) {
+  test::FileHelper helper;
+  const Config config(helper.TempDir(), config_t{});
+  NodeManager nodes(config, ConnectionType::TELNET);
+  const auto out = helper.TempDir() / "pid.txt";
+  int started_pid = 0;
+  const wwivd_config_t wc{};
+  EXPECT_TRUE(ExecCommandAndWait(wc, nodes, fmt::format("echo $$ > '{}'", out.string()), "[test] ",
+                                 1, SocketHandle{}, {}, nullptr,
+                                 [&](int pid, child_process_t) { started_pid = pid; }));
+  TextFile tf(out, "rt");
+  ASSERT_TRUE(tf.IsOpen());
+  EXPECT_EQ(StrCat(started_pid, "\n"), tf.ReadFileIntoString());
+}
+
+// A node left running by an earlier wwivd isn't given out until it exits.
+TEST(NodeManagerTest, LeftoverNodeIsKeptUntilItExits) {
+  test::FileHelper helper;
+  const Config config(helper.TempDir(), config_t{});
+  NodeManager nodes(config, ConnectionType::TELNET);
+  const auto sem = helper.CreateTempFile("nodeinuse.0", "x");
+  const auto pid = start_sleeper();
+  nodes.AdoptLeftoverNode(0, *IdentifyProcess(pid), sem);
+  EXPECT_EQ(1, nodes.nodes_used());
+
+  int node = -1;
+  EXPECT_FALSE(nodes.AcquireNode(node, "1.2.3.4"));
+  EXPECT_TRUE(File::Exists(sem));
+
+  stop(pid);
+  EXPECT_TRUE(nodes.AcquireNode(node, "1.2.3.4"));
+  EXPECT_EQ(0, node);
+  EXPECT_FALSE(File::Exists(sem));
+  EXPECT_FALSE(nodes.status_for_copy(0).leftover);
+}
+
+TEST(CheckNodeSemaphoresTest, KeepsOnlyRunningNodes) {
+  test::FileHelper helper;
+  const Config config(helper.TempDir(), config_t{});
+  wwivd_matrix_entry_t bbs{};
+  bbs.name = "TEST";
+  bbs.start_node = 1;
+  bbs.end_node = 3;
+  NodeManager nodes(config, bbs);
+
+  const auto running = start_sleeper();
+  const auto gone = start_sleeper();
+  const auto gone_process = *IdentifyProcess(gone);
+  stop(gone);
+  const auto write = [&](int node, const std::string& text) {
+    TextFile tf(node_file(config, ConnectionType::TELNET, node), "wt");
+    tf.Write(text);
+  };
+  write(1, NodeSemaphoreText("[1] ", "peer", *IdentifyProcess(running)));
+  write(2, NodeSemaphoreText("[1] ", "peer", gone_process));
+  write(3, "Created by pid: [1] \nremote peer: peer");
+
+  CheckNodeSemaphores(config, nodes);
+  EXPECT_TRUE(File::Exists(node_file(config, ConnectionType::TELNET, 1)));
+  EXPECT_FALSE(File::Exists(node_file(config, ConnectionType::TELNET, 2)));
+  EXPECT_FALSE(File::Exists(node_file(config, ConnectionType::TELNET, 3)));
+  EXPECT_EQ(1, nodes.nodes_used());
+  EXPECT_TRUE(nodes.status_for_copy(1).leftover);
+
+  int node = -1;
+  EXPECT_TRUE(nodes.AcquireNode(node, "1.2.3.4"));
+  EXPECT_EQ(2, node);
+  stop(running);
 }
 
 #endif // __linux__

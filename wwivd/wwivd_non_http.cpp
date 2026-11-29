@@ -33,10 +33,12 @@
 #include "sdk/config.h"
 #include "wwivd/connection_data.h"
 #include "wwivd/node_manager.h"
+#include "wwivd/node_process.h"
 #include "wwivd/wwivd.h"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -100,6 +102,31 @@ std::filesystem::path node_file(const Config& config, ConnectionType ct, int nod
     return FilePath(config.datadir(), "binkpinuse");
   }
   return FilePath(config.datadir(), StrCat("nodeinuse.", node_number));
+}
+
+void CheckNodeSemaphores(const Config& config, NodeManager& nodes) {
+  for (auto i = nodes.start_node(); i <= nodes.end_node(); i++) {
+    const auto fn = node_file(config, ConnectionType::TELNET, i);
+    if (!File::Exists(fn)) {
+      continue;
+    }
+    std::string text;
+    if (TextFile tf(fn, "rt"); tf.IsOpen()) {
+      text = tf.ReadFileIntoString();
+    }
+    if (const auto p = ParseNodeSemaphoreText(text); p && NodeProcessRunning(*p)) {
+      LOG(INFO) << "Node #" << i << " is still in use by pid " << p->pid
+                << ", started before this wwivd; leaving it until that exits.";
+      nodes.AdoptLeftoverNode(i, *p, fn);
+      continue;
+    }
+    File::Remove(fn);
+  }
+
+  if (const auto binkp_file = node_file(config, ConnectionType::BINKP, 0);
+      File::Exists(binkp_file)) {
+    File::Remove(binkp_file);
+  }
 }
 
 // HACK: Copied out of SocketConnection class
@@ -288,7 +315,8 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
 static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
                        const std::string& working_dir, const std::shared_ptr<NodeManager>& nodes,
                        int node_number, WatchedSocket sock, ConnectionType connection_type,
-                       const std::string& remote_peer, Sessions* sessions) {
+                       const std::string& remote_peer, Sessions* sessions,
+                       const std::function<void(int, child_process_t)>& started = {}) {
 
   const auto wwiv_pid = fmt::format("[{}] ", get_pid());
   nodes->set_node(node_number, connection_type, StrCat("Connected: ", remote_peer));
@@ -315,8 +343,11 @@ static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
   const auto cmd = CreateCommandLine(raw_cmd, params);
   // From here the child has the socket, and shutdown hangs it up instead.
   return ExecCommandAndWait(wc, *nodes, cmd, wwiv_pid, node_number, sock.release(), working_dir,
-                            sessions);
+                            sessions, started);
 }
+
+// How long a node may run on after its caller hangs up (pipe mode).
+static constexpr std::chrono::seconds kNodeHangupGrace{60};
 
 /** Launches bbs on node_number for the caller on sock, taking ownership of sock. */
 static bool launch_node(const Config& config, const wwivd_config_t& wc,
@@ -330,15 +361,23 @@ static bool launch_node(const Config& config, const wwivd_config_t& wc,
 
   const auto wwiv_pid = fmt::format("[{}] ", get_pid());
   VLOG(1) << wwiv_pid << ": launching node(" << node_number << ")";
-  const auto sem_text = fmt::format("Created by pid: {}\nremote peer: {}", wwiv_pid, remote_peer);
   const auto sem_path = node_file(config, connection_type, node_number);
 
   try {
-    const auto semaphore_file = SemaphoreFile::try_acquire(sem_path, sem_text, std::chrono::seconds(60));
+    auto semaphore_file = SemaphoreFile::try_acquire(
+        sem_path, NodeSemaphoreText(wwiv_pid, remote_peer, std::nullopt), std::chrono::seconds(60));
+    // Record the node's process, so a wwivd started while it still runs
+    // (after this one was killed) leaves the node to it.
+    const auto started = [&](int pid, child_process_t) {
+      const auto process = IdentifyProcess(pid).value_or(node_process_t{pid, 0});
+      if (!semaphore_file.rewrite(NodeSemaphoreText(wwiv_pid, remote_peer, process))) {
+        LOG(WARNING) << "Unable to record node #" << node_number << "'s pid in " << sem_path;
+      }
+    };
     if (bbs.data_mode != wwivd_data_mode_t::pipe) {
       // The child gets the caller's socket directly.
       return launch_cmd(wc, raw_cmd, working_dir, nodes, node_number, std::move(sock),
-                        connection_type, remote_peer, sessions);
+                        connection_type, remote_peer, sessions, started);
     }
 
     // Pipe mode: wwivd keeps the socket and relays it over named pipes; the
@@ -347,16 +386,32 @@ static bool launch_node(const Config& config, const wwivd_config_t& wc,
     Pipe data_pipe(node_number, false);
     Pipe control_pipe(node_number, true);
 #endif
+    // wwivd sees the caller hang up here (the relay ends), so it can end a
+    // BBS that missed it. Declared before the relay thread, which uses it.
+    HangupWatchdog watchdog(sessions, kNodeHangupGrace);
 #if defined(_WIN32) && defined(WWIV_USE_PIPES)
     VLOG(1) << "Spawning socket_pipe_loop. sock: " << sock.get();
     // Declared after the pipes so that it is joined before they are destroyed.
-    std::jthread pipes_thread(socket_pipe_loop, sock.get(), std::ref(data_pipe),
-                              std::ref(control_pipe));
+    std::jthread pipes_thread([&] {
+      socket_pipe_loop(sock.get(), data_pipe, control_pipe);
+      if (watchdog.caller_gone()) {
+        LOG(WARNING) << wwiv_pid << "Node #" << node_number << " was still running "
+                     << kNodeHangupGrace.count() << " seconds after the caller left; ended it.";
+      }
+    });
 #endif
+    // Also on an exception, before the relay thread is joined.
+    auto child_exited = finally([&] { watchdog.exited(); });
     // wwivd keeps reading the socket here, so shutdown hangs the caller up
     // by shutting it down, which ends the relay and closes the pipes.
-    auto result = launch_cmd(wc, raw_cmd, working_dir, nodes, node_number, WatchedSocket{},
-                             connection_type, remote_peer, sessions);
+    auto result =
+        launch_cmd(wc, raw_cmd, working_dir, nodes, node_number, WatchedSocket{}, connection_type,
+                   remote_peer, sessions, [&](int pid, child_process_t child) {
+                     started(pid, child);
+                     watchdog.started(child);
+                   });
+    // Now, since the relay is joined below.
+    watchdog.exited();
     VLOG(1) << "after launch_cmd";
 #if defined(WWIV_USE_PIPES)
 #if defined(__OS2__)

@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 /*                                                                        */
 /**************************************************************************/
+#include "wwivd/node_process.h"
 #include "wwivd/wwivd.h"
 
 #include "core/file.h"
@@ -110,10 +111,19 @@ void BeforeStartServer() {
 
 bool SwitchToNonRootUser(const std::string&) { return true; }
 
+// A node's nodeinuse.N file is opened for delete on close here, so it's gone
+// once the wwivd that made it has exited: there's never one to check.
+std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int) {
+  return std::nullopt;
+}
+
+bool wwiv::wwivd::NodeProcessRunning(const node_process_t&) { return false; }
+
 bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
-                        Sessions* sessions) {
+                        Sessions* sessions,
+                        const std::function<void(int, child_process_t)>& started) {
 
   LOG(INFO) << pid << "Invoking Command Line (Win32):" << cmd;
 
@@ -202,6 +212,9 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
     sessions->add_child(pi.hProcess,
                         DescribeChild(static_cast<int>(pi.dwProcessId), node_number, cmd));
   }
+  if (started) {
+    started(static_cast<int>(pi.dwProcessId), pi.hProcess);
+  }
 
   // Wait until child process exits.
   auto dwExitCode = WaitForSingleObject(pi.hProcess, INFINITE);
@@ -221,4 +234,3 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
   }
   return true;
 }
-

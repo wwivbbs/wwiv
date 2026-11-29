@@ -20,12 +20,15 @@
 
 #include "sdk/config.h"
 #include "sdk/instance.h"
+#include "wwivd/node_process.h"
 #include <ctime>
+#include <filesystem>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
-#include <vector>
 #include <unordered_map>
+#include <vector>
 
 namespace wwiv::sdk {
   struct wwivd_matrix_entry_t;
@@ -48,11 +51,20 @@ struct NodeStatus {
   ConnectionType type = ConnectionType::UNKNOWN;
   int node = 0;
   std::string peer;
-  time_t connection_time;
+  time_t connection_time{0};
   std::string description;
-  int pid;
+  int pid{0};
+  /** Whether the BBS shows a caller on this node (for display). */
   bool connected = false;
+  /** Whether wwivd has given this node out, so it isn't free for a new caller. */
+  bool acquired = false;
   int user_number = 0;
+  /**
+   * A node's process left running by an earlier wwivd (and its nodeinuse
+   * file), which keeps the node until it exits.
+   */
+  std::optional<node_process_t> leftover;
+  std::filesystem::path leftover_file;
 };
 
 class NodeManager final {
@@ -90,7 +102,18 @@ public:
 
   [[nodiscard]] int nodes_used() const;
 
+  /**
+   * Gives out a free node. A node left running by an earlier wwivd is freed
+   * (and its nodeinuse file removed) first, once its process has exited.
+   */
   bool AcquireNode(int& node, const std::string& peer);
+
+  /**
+   * Keeps node for process, left running by an earlier wwivd, until it
+   * exits. sem_file is its nodeinuse file, removed when it's freed.
+   */
+  void AdoptLeftoverNode(int node, const node_process_t& process,
+                         const std::filesystem::path& sem_file);
 
   bool ReleaseNode(int node);
 
@@ -106,6 +129,9 @@ private:
   int end_ = 0;
   bool wwiv_bbs_{ false };
   std::map<int, NodeStatus> nodes_;
+
+  /** Frees leftover nodes whose process has exited. Called with mu_ held. */
+  void free_finished_leftovers_locked();
 
   mutable std::mutex mu_;
 };
