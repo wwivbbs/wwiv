@@ -43,7 +43,6 @@ class Batch;
 class BbsMacroContext;
 struct arcrec;
 struct editorrec;
-struct newexternalrec;
 struct tagrec_t;
 struct usersubrec;
 
@@ -71,6 +70,7 @@ class Config;
 class Conferences;
 class Chains;
 class GFiles;
+struct protocol_t;
 class Instances;
 class Names;
 class Networks;
@@ -399,8 +399,10 @@ public:
   std::vector<editorrec> editors;
   std::unique_ptr<wwiv::sdk::Chains> chains;
 
-  std::vector<newexternalrec> externs;
-  std::vector<newexternalrec> over_intern;
+  // External protocols, and replacements for the internal Xmodem,
+  // Xmodem-CRC and Ymodem (always 3; see sdk::Protocols).
+  std::vector<wwiv::sdk::protocol_t> externs;
+  std::vector<wwiv::sdk::protocol_t> over_intern;
   std::vector<arcrec> arcs;
   // The current set of subs visible to the user in the current conference.
   // TODO(rusfan): Move into conf
@@ -438,10 +440,9 @@ private:
    * @param ms Modem Speed (may be a locked speed)
    */
   void GotCaller(int ms);
-  void read_nextern();
+  void read_protocols();
   void read_arcs();
   void read_editors();
-  void read_nintern();
   void read_networks();
   bool read_names();
   bool read_dirs();

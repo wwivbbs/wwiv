@@ -66,3 +66,23 @@ TEST(ChainsTest, ExecDir_Operator) {
   ASSERT_EQ(chain_exec_dir_t::temp, t++);
   ASSERT_EQ(chain_exec_dir_t::bbs, t);
 }
+
+TEST(ChainsTest, Binary_ExecFlagsAndRoundTrip) {
+  chain_t ch{};
+  ch.exec_mode = chain_exec_mode_t::sock_port;
+  EXPECT_FALSE(Chains::to_exec_flags(ch) & EFLAG_BINARY);
+  ch.binary = true;
+  EXPECT_TRUE(Chains::to_exec_flags(ch) & EFLAG_BINARY);
+  EXPECT_TRUE(Chains::to_ansir(ch) & ansir_binary);
+
+  wwiv::core::test::FileHelper helper;
+  {
+    Chains c(helper.TempDir());
+    ASSERT_TRUE(c.insert(0, ch));
+    ASSERT_TRUE(c.Save());
+  }
+  Chains c(helper.TempDir());
+  ASSERT_TRUE(c.Load());
+  ASSERT_EQ(1, c.size());
+  EXPECT_TRUE(c.at(0).binary);
+}

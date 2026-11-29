@@ -24,6 +24,7 @@
 #include "core/log.h"
 #include "core/net.h"
 #include "core/os.h"
+#include "core/scope_exit.h"
 #include "core/strings.h"
 #include "fmt/format.h"
 #include <cerrno>
@@ -279,6 +280,12 @@ template <typename F> static void drain_door_output(SOCKET sock, char* buf, size
 }
 
 pump_socket_result_t ExecSocket::pump_socket(EXEC_SOCKET_HANDLE hProcess, SOCKET sock, wwiv::common::RemoteIO& io) {
+  const auto saved_binary_mode = io.binary_mode();
+  if (binary_) {
+    io.set_binary_mode(true);
+  }
+  auto restore_binary_mode =
+      finally([&io, saved_binary_mode] { io.set_binary_mode(saved_binary_mode); });
   if (wwivfoss_) {
     return pump_socket_wwivfoss(hProcess, sock, io);
   }

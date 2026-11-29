@@ -84,6 +84,7 @@
 #include "sdk/menus/menu_set.h"
 #include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/net/networks.h"
+#include "sdk/protocols.h"
 #include <algorithm>
 #include <chrono>
 #include <iostream>

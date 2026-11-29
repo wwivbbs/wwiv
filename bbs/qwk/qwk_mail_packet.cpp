@@ -54,6 +54,7 @@
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 #include "sdk/ansi/makeansi.h"
+#include "sdk/protocols.h"
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -647,7 +648,7 @@ static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
   default: {
     const auto exit_code = extern_prot(protocol - WWIV_NUM_INTERNAL_PROTOCOLS, fn, 1);
     *abort = false;
-    if (exit_code == a()->externs[protocol - WWIV_NUM_INTERNAL_PROTOCOLS].ok1) {
+    if (exit_code == a()->externs[protocol - WWIV_NUM_INTERNAL_PROTOCOLS].ok_exit_code) {
       *sent = true;
     }
   } break;

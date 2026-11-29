@@ -25,6 +25,10 @@
 #include <string>
 #include <vector>
 
+namespace wwiv::sdk {
+struct protocol_t;
+}
+
 /**
  * One Batch Upload/Download entry.
  */
@@ -115,7 +119,8 @@ public:
 };
 
 void upload(int dn);
-void dszbatchdl(bool bHangupAfterDl, const std::string& command_line, const std::string& description);
+void dszbatchdl(bool bHangupAfterDl, const wwiv::sdk::protocol_t& prot,
+                const std::string& description);
 int batchdl(int mode);
 void didnt_upload(const BatchEntry& b);
 void ymbatchdl(bool bHangupAfterDl);

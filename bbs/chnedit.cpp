@@ -199,7 +199,7 @@ static void modify_chain(ssize_t chain_num) {
     bout.print("|#9G) Local only   : |#2{}\r\n", YesNoString(c.local_only));
     bout.print("|#9H) Multi user   : |#2{}\r\n", YesNoString(c.multi_user));
     bout.print("|#9I) Usage        : |#2{}\r\n", c.usage);
-    std::string allowed = "QABCDEFGHIKL[]";
+    std::string allowed = "QABCDEFGHIKLM[]";
     list_chain_sponsors(c.regby, 'J');
 #ifdef _WIN32
   if (c.exec_mode == chain_exec_mode_t::netfoss || c.exec_mode == chain_exec_mode_t::fossil) {
@@ -209,8 +209,9 @@ static void modify_chain(ssize_t chain_num) {
   }
 #endif
     bout.print("|#9L) Pause after  : |#2{}\r\n", YesNoString(c.pause));
+    bout.print("|#9M) Binary       : |#2{}\r\n", YesNoString(c.binary));
     bout.nl();
-    bout.outstr("|#7(|#2Q|#7=|#1Quit|#7) Which (|#1A|#7-|#1JL|#7,|#1[|#7=|#1Prev|#7,|#1]|#7=|#1Next|#7) : ");
+    bout.outstr("|#7(|#2Q|#7=|#1Quit|#7) Which (|#1A|#7-|#1M|#7,|#1[|#7=|#1Prev|#7,|#1]|#7=|#1Next|#7) : ");
     allowed.push_back('J');
     const auto ch = onek(allowed, true);
     switch (ch) {
@@ -311,6 +312,9 @@ static void modify_chain(ssize_t chain_num) {
     } break;
     case 'L': 
       c.pause = !c.pause;
+      break;
+    case 'M':
+      c.binary = !c.binary;
       break;
     
     }

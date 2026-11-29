@@ -36,6 +36,7 @@
 #include "core/scope_exit.h"
 #include "core/stl.h"
 #include "core/strings.h"
+#include "sdk/protocols.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
 #include "local_io/local_io.h"
@@ -53,6 +54,8 @@ using namespace wwiv::core;
 using namespace wwiv::local::io;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
+using wwiv::sdk::Protocols;
+using wwiv::sdk::protocol_t;
 
 unsigned char checksum = 0;
 
@@ -93,29 +96,17 @@ char gettimeout(long ds, bool *abort) {
 
 
 int extern_prot(int num, const std::filesystem::path& path, bool bSending) {
-  char s1[81];
-
+  const auto& prot = num < 0 ? a()->over_intern.at((-num) - 1) : a()->externs.at(num);
+  bout.nl();
   if (bSending) {
-    bout.nl();
     bout.outstr("-=> Beginning file transmission, Ctrl+X to abort.\r\n");
-    if (num < 0) {
-      strcpy(s1, a()->over_intern[(-num) - 1].sendfn);
-    } else {
-      strcpy(s1, a()->externs[num].sendfn);
-    }
   } else {
-    bout.nl();
     bout.outstr("-=> Ready to receive, Ctrl+X to abort.\r\n");
-    if (num < 0) {
-      strcpy(s1, a()->over_intern[(-num) - 1].receivefn);
-    } else {
-      strcpy(s1, a()->externs[num].receivefn);
-    }
   }
   // Use this since fdsz doesn't like 115200
   const auto xfer_speed = std::to_string(std::min<int>(a()->modem_speed_, 57600));
   const auto primary_port= fmt::format("{:d}", a()->primary_port());
-  wwiv::bbs::CommandLine cl(s1);
+  wwiv::bbs::CommandLine cl(bSending ? prot.send_command : prot.receive_command);
   cl.args(xfer_speed, primary_port, path.string(), xfer_speed);
   if (!cl.empty()) {
     a()->ClearTopScreenProtection();
@@ -125,7 +116,8 @@ int extern_prot(int num, const std::filesystem::path& path, bool bSending) {
     bout.localIO()->Puts(cl.cmdline());
     bout.localIO()->Puts("\r\n");
     if (a()->sess().incom()) {
-      return ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_PROT_SINGLE));
+      return ExecuteExternalProgram(
+          cl, Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_SINGLE)));
     }
   }
   return -5;
@@ -170,13 +162,13 @@ bool ok_prot(int num, xfertype xt) {
     case WWIV_INTERNAL_PROT_BATCH:
       if (xt == xfertype::xf_up) {
         for (const auto& e : a()->externs) {
-          if (e.receivebatchfn[0]) {
+          if (!e.receive_batch_command.empty()) {
             return true;
           }
         }
       } else if (xt == xfertype::xf_down) {
         for (const auto& e : a()->externs) {
-          if (e.sendbatchfn[0]) {
+          if (!e.send_batch_command.empty()) {
             return true;
           }
         }
@@ -189,23 +181,23 @@ bool ok_prot(int num, xfertype xt) {
       switch (xt) {
       case xfertype::xf_up:
       case xfertype::xf_up_temp:
-        if (a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].receivefn[0]) {
+        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].receive_command.empty()) {
           return true;
         }
         break;
       case xfertype::xf_down:
       case xfertype::xf_down_temp:
-        if (a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].sendfn[0]) {
+        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].send_command.empty()) {
           return true;
         }
         break;
       case xfertype::xf_up_batch:
-        if (a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].receivebatchfn[0]) {
+        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].receive_batch_command.empty()) {
           return true;
         }
         break;
       case xfertype::xf_down_batch:
-        if (a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].sendbatchfn[0]) {
+        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].send_batch_command.empty()) {
           return true;
         }
         break;
@@ -264,7 +256,7 @@ static char create_default_key(int i) {
 
 class AvailableProtocols {
 public:
-  AvailableProtocols(xfertype t, const std::vector<newexternalrec>& e, wwiv::sdk::User& user)
+  AvailableProtocols(xfertype t, const std::vector<protocol_t>& e, wwiv::sdk::User& user)
       : xt(t), externs(e), u(user) {
     if (ok_prot(u.default_protocol(), xt)) {
       default_protocol = u.default_protocol();
@@ -325,7 +317,7 @@ public:
   std::string allowed_keys{"Q?0"};
   std::vector<AvailableProtocol> prots;
   xfertype xt{xfertype::xf_none};
-  const std::vector<newexternalrec> &externs;
+  const std::vector<protocol_t> &externs;
   wwiv::sdk::User& u;
 };
 
@@ -399,11 +391,11 @@ void ascii_send(const std::filesystem::path& path, bool* sent, double* percent) 
 
 void maybe_internal(const std::filesystem::path& path, bool* xferred, double* percent, bool bSend,
                     int prot) {
-  if (!a()->over_intern.empty() 
-      && a()->over_intern[prot - 2].othr & othr_override_internal
-      && ((bSend && a()->over_intern[prot - 2].sendfn[0]) ||
-          (!bSend && a()->over_intern[prot - 2].receivefn[0]))) {
-    if (extern_prot(-(prot - 1), path, bSend) == a()->over_intern[prot - 2].ok1) {
+  // Only Xmodem, Xmodem-CRC and Ymodem can be overridden (not internal Zmodem).
+  if (const auto o = prot - 2; o >= 0 && o < size_int(a()->over_intern) &&
+                               ((bSend && !a()->over_intern[o].send_command.empty()) ||
+                                (!bSend && !a()->over_intern[o].receive_command.empty()))) {
+    if (extern_prot(-(prot - 1), path, bSend) == a()->over_intern[o].ok_exit_code) {
       *xferred = true;
     }
     return;
@@ -529,7 +521,7 @@ void send_file(const std::filesystem::path& path, bool* sent, bool* abort, const
     default:
       const int temp_prot = extern_prot(nProtocol - WWIV_NUM_INTERNAL_PROTOCOLS, path, true);
       *abort = false;
-      if (temp_prot == a()->externs[nProtocol - WWIV_NUM_INTERNAL_PROTOCOLS].ok1) {
+      if (temp_prot == a()->externs[nProtocol - WWIV_NUM_INTERNAL_PROTOCOLS].ok_exit_code) {
         *sent = true;
       }
       break;

@@ -53,6 +53,7 @@
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include "sdk/files/files.h"
+#include "sdk/protocols.h"
 #include <algorithm>
 #include <chrono>
 #include <iterator>
@@ -593,7 +594,8 @@ static std::filesystem::path make_dl_batch_list() {
   return list_filename;
 }
 
-static void run_cmd(const std::string& orig_commandline, const std::string& downlist, const std::string& uplist,
+static void run_cmd(const std::string& orig_commandline, uint32_t exec_flags,
+                    const std::string& downlist, const std::string& uplist,
                     const std::string& dl, bool bHangupAfterDl) {
   if (orig_commandline.empty()) {
     if (!downlist.empty()) {
@@ -618,7 +620,7 @@ static void run_cmd(const std::string& orig_commandline, const std::string& down
   bout.localIO()->Puts(message);
   if (a()->sess().incom()) {
     File::Remove(a()->dsz_logfile_name_, true);
-    ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_PROT_BATCH) | EFLAG_BATCH_DIR);
+    ExecuteExternalProgram(cl, exec_flags | EFLAG_BATCH_DIR);
     if (bHangupAfterDl) {
       bihangup();
     } else {
@@ -637,7 +639,7 @@ static void run_cmd(const std::string& orig_commandline, const std::string& down
 }
 
 
-void dszbatchdl(bool bHangupAfterDl, const std::string& command_line, const std::string& description) {
+void dszbatchdl(bool bHangupAfterDl, const protocol_t& prot, const std::string& description) {
   auto download_log_entry = fmt::format("{} BATCH Download: Files - {}, Time - ()", 
         description, a()->batch().size(), ctim(a()->batch().dl_time_in_secs()));
   if (bHangupAfterDl) {
@@ -650,12 +652,14 @@ void dszbatchdl(bool bHangupAfterDl, const std::string& command_line, const std:
 
   write_inst(INST_LOC_DOWNLOAD, a()->current_user_dir().subnum, INST_FLAGS_NONE);
   const auto list_filename = make_dl_batch_list();
-  run_cmd(command_line, list_filename.string(), "", download_log_entry, bHangupAfterDl);
+  run_cmd(prot.send_batch_command,
+          Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_BATCH)),
+          list_filename.string(), "", download_log_entry, bHangupAfterDl);
 }
 
-static void dszbatchul(bool bHangupAfterDl, char* command_line, const std::string& description) {
+static void dszbatchul(bool bHangupAfterDl, const protocol_t& prot) {
   auto download_log_entry =
-      fmt::format("{} BATCH Upload: Files - {}", description, a()->batch().size());
+      fmt::format("{} BATCH Upload: Files - {}", prot.description, a()->batch().size());
   if (bHangupAfterDl) {
     download_log_entry += ", HAD";
   }
@@ -668,7 +672,9 @@ static void dszbatchul(bool bHangupAfterDl, char* command_line, const std::strin
   const auto list_filename = make_ul_batch_list();
 
   const auto ti = std::chrono::system_clock::now();
-  run_cmd(command_line, "", list_filename, download_log_entry, bHangupAfterDl);
+  run_cmd(prot.receive_batch_command,
+          Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_BATCH)), "",
+          list_filename, download_log_entry, bHangupAfterDl);
   const auto time_used = std::chrono::system_clock::now() - ti;
   a()->user()->add_extratime(time_used);
 }
@@ -747,8 +753,7 @@ int batchdl(int mode) {
         bout.nl(2);
         int i = get_protocol(xfertype::xf_up_batch);
         if (i > 0) {
-          dszbatchul(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].receivebatchfn,
-                     a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].description);
+          dszbatchul(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS]);
           if (!hangup_after_dl) {
             bout.printf("Your ratio is now: %-6.3f\r\n", a()->user()->ratio());
           }
@@ -777,16 +782,16 @@ int batchdl(int mode) {
         int i = get_protocol(xfertype::xf_down_batch);
         if (i > 0) {
           if (i == WWIV_INTERNAL_PROT_YMODEM) {
-            if (!a()->over_intern.empty() && a()->over_intern[2].othr & othr_override_internal &&
-                a()->over_intern[2].sendbatchfn[0]) {
-              dszbatchdl(hangup_after_dl, a()->over_intern[2].sendbatchfn, prot_name(4));
+            if (const auto& o = a()->over_intern.at(Protocols::kOverrideYmodem);
+                !o.send_batch_command.empty()) {
+              dszbatchdl(hangup_after_dl, o, prot_name(4));
             } else {
               ymbatchdl(hangup_after_dl);
             }
           } else if (i == WWIV_INTERNAL_PROT_ZMODEM) {
             zmbatchdl(hangup_after_dl);
           } else {
-            dszbatchdl(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].sendbatchfn,
+            dszbatchdl(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS],
                        a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].description);
           }
           if (!hangup_after_dl) {

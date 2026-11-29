@@ -55,6 +55,7 @@
 #include "sdk/filenames.h"
 #include "sdk/files/diz.h"
 #include "sdk/files/files.h"
+#include "sdk/protocols.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -812,10 +813,9 @@ void download() {
   if (ip > 0) {
     switch (ip) {
     case WWIV_INTERNAL_PROT_YMODEM: {
-      if (!a()->over_intern.empty()
-          && a()->over_intern[2].othr & othr_override_internal
-          && a()->over_intern[2].sendbatchfn[0]) {
-        dszbatchdl(had, a()->over_intern[2].sendbatchfn, prot_name(WWIV_INTERNAL_PROT_YMODEM));
+      if (const auto& o = a()->over_intern.at(wwiv::sdk::Protocols::kOverrideYmodem);
+          !o.send_batch_command.empty()) {
+        dszbatchdl(had, o, prot_name(WWIV_INTERNAL_PROT_YMODEM));
       } else {
         ymbatchdl(had);
       }
@@ -826,7 +826,7 @@ void download() {
     }
     break;
     default: {
-      dszbatchdl(had, a()->externs[ip - WWIV_NUM_INTERNAL_PROTOCOLS].sendbatchfn,
+      dszbatchdl(had, a()->externs[ip - WWIV_NUM_INTERNAL_PROTOCOLS],
                  a()->externs[ip - WWIV_NUM_INTERNAL_PROTOCOLS].description);
     }
     }

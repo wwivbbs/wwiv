@@ -95,7 +95,9 @@ struct chain_t {
   bool local_only{false};
   bool multi_user{false};
   bool local_console_cp437{false};
-  
+  // Socket modes only: pass the caller's bytes through unchanged (NULs
+  // included), as file transfer programs such as FDSZ need.
+  bool binary{false};
 
   // who registered
   std::set<int16_t> regby;
