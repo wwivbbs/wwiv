@@ -80,27 +80,14 @@ static std::vector<std::pair<chain_exec_mode_t, std::string>> exec_modes(chain_e
   return modes;
 }
 
-// Edits the protocol at position index in the list.
-static void edit_prot(Protocols& protocols, int index) {
-  auto& list = protocols.protocols();
-  auto c = list.at(index);
-  // The fixed slots (ASCII ... Zmodem) keep their numbers: each is that
-  // built-in protocol, or an external program used in its place.
-  const auto fixed = index < Protocols::kNumFixed;
-  const auto builtin_name = fixed ? Protocols::builtin(index).description : std::string();
-
+// The form for an external program: protocols 7 and up, or a fixed slot
+// set to one. fixed_name names a fixed slot, whose description can't change.
+static void edit_external(protocol_t& c, const std::string& fixed_name) {
   auto y = 1;
   EditItems items{};
-  if (fixed) {
+  if (!fixed_name.empty()) {
     items.add(new Label("Protocol:"), 1, y);
-    items.add(new Label(fmt::format("{}. {}", Protocols::number_of(index), builtin_name)), 2, y)
-        ->set_right_justified(false);
-    y++;
-    const std::vector<std::pair<protocol_driver_t, std::string>> uses = {
-        {Protocols::fixed_driver(index), "Built-in"},
-        {protocol_driver_t::none, "External program (below)"}};
-    items.add(new Label("Uses:"), new ToggleEditItem<protocol_driver_t>(uses, &c.internal),
-              "Built-in, or the external program in the command lines below.", 1, y++);
+    items.add(new Label(fixed_name + " (external program)"), 2, y++)->set_right_justified(false);
   } else {
     items.add(new Label("Description:"), 1, y);
     items.add(new StringEditItem<std::string&>(45, c.description, EditLineMode::ALL), 2, y++);
@@ -136,10 +123,39 @@ An empty command line isn't offered. Batch protocols >MUST< support DSZLOG.)""""
             1, y);
   items.relayout_items_and_labels();
   items.Run("Protocol Configuration");
+}
 
-  if (fixed) {
-    c.description = builtin_name;
+// Edits the protocol at position index in the list.
+static void edit_prot(Protocols& protocols, int index) {
+  auto& list = protocols.protocols();
+  auto c = list.at(index);
+  if (index >= Protocols::kNumFixed) {
+    edit_external(c, "");
+    list.at(index) = c;
+    return;
   }
+
+  // A fixed slot (ASCII ... Zmodem) keeps its number: it's that built-in
+  // protocol, which has nothing to set, or an external program used in
+  // its place. Ask which first.
+  const auto builtin = Protocols::builtin(index);
+  const auto name = fmt::format("{}. {}", Protocols::number_of(index), builtin.description);
+  std::vector<ListBoxItem> choices{{"Built-in", 0, 0}, {"External program...", 0, 1}};
+  ListBox choose(curses_out->window(), name, choices);
+  choose.set_selected(c.internal == protocol_driver_t::none ? 1 : 0);
+  choose.set_help_items({{"Esc", "Cancel"}, {"Enter", "Select"}});
+  const auto result = choose.Run();
+  if (result.type != ListBoxResultType::SELECTION) {
+    return;
+  }
+  if (choices[result.selected].data() == 0) {
+    // Keep the program's settings, unused, in case it's switched back.
+    c.internal = Protocols::fixed_driver(index);
+  } else {
+    c.internal = protocol_driver_t::none;
+    edit_external(c, name);
+  }
+  c.description = builtin.description;
   list.at(index) = c;
 }
 
@@ -148,6 +164,8 @@ void extrn_prots(const std::filesystem::path& datadir) {
   auto& list = protocols.protocols();
 
   bool done = false;
+  // Stay on the protocol just edited when the list comes back.
+  auto selected = 0;
   do {
     curses_out->Cls(ACS_CKBOARD);
     std::vector<ListBoxItem> items;
@@ -159,11 +177,13 @@ void extrn_prots(const std::filesystem::path& datadir) {
     }
     CursesWindow* window(curses_out->window());
     ListBox list_box(window, "Select Protocol", items);
+    list_box.set_selected(std::min<int>(selected, size_int(items) - 1));
 
     list_box.selection_returns_hotkey(true);
     list_box.set_additional_hotkeys("DI");
     list_box.set_help_items({{"Esc", "Exit"}, {"Enter", "Edit"}, {"D", "Delete"}, {"I", "Insert"} });
     auto result = list_box.Run();
+    selected = result.selected;
     const auto num_external = ssize(list) - Protocols::kNumFixed;
 
     if (result.type == ListBoxResultType::HOTKEY) {
