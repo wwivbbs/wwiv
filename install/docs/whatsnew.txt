@@ -19,7 +19,9 @@ What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 + wwivd: the fake mailer prompt can show your own screens (#1656). Set
   them up in wwivconfig under wwivd, "Mailer Settings":
-  - "Check for ANSI?" detects ANSI first, without printing anything.
+  - "Check for ANSI?" (on by default) detects ANSI first, without
+    printing anything. A caller without ANSI waits up to 3 seconds more
+    for the prompt.
   - gfiles/wwivd_mailer.ans is shown to ANSI callers in place of the
     built-in prompt (wwivd_mailer.msg to others, or if there's no .ans).
   - The countdown is dots (as before) or the seconds left, drawn at a
@@ -29,6 +31,9 @@ What's New in WWIV 5.10.0 (2026)
   - wwivd_mailer_expired.ans/.msg is shown when time runs out.
   - The time to press ESC twice can be 1 to 60 seconds (10 as before).
   The screens are sent as they are: ANSI codes work, pipe/MCI codes don't.
+  New installs get sample screens in the classic style, with a colored dot
+  per second. To add them to an existing BBS, unzip gfiles.zip with -n
+  (or copy the wwivd_mailer* files into gfiles).
 * wwivd: the ANSI check before the matrix logon menu no longer always
   waits 3 seconds, and isn't fooled by a telnet client's own bytes.
 ! wwivd now hangs up every caller when it stops (SIGTERM, Ctrl-C, or

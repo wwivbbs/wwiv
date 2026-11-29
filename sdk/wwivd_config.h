@@ -31,8 +31,11 @@ enum class wwivd_mailer_countdown_t { dots, number };
 struct wwivd_blocking_t {
   /** Fake mailer: callers press ESC twice within mailer_seconds to reach the BBS. */
   bool mailer_mode = false;
-  /** Fake mailer: check for ANSI (silently) first, so ANSI screens can be shown. */
-  bool mailer_check_ansi = false;
+  /**
+   * Fake mailer: check for ANSI (silently) first, so ANSI screens can be
+   * shown. A caller without ANSI waits up to 3 seconds more for the prompt.
+   */
+  bool mailer_check_ansi = true;
   /**
    * Fake mailer: file under gfiles, without extension, shown in place of the
    * built-in prompt: NAME.ans to ANSI callers, else NAME.msg. NAME<N>.ans,
