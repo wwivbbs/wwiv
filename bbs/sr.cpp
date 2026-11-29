@@ -22,6 +22,7 @@
 #include "bbs/bbs.h"
 #include "bbs/crc.h"
 #include "bbs/execexternal.h"
+#include "bbs/received_files.h"
 #include "bbs/srrcv.h"
 #include "bbs/srsend.h"
 #include "bbs/stuffin.h"
@@ -574,7 +575,8 @@ void receive_file(const std::filesystem::path& path, int* received, const std::s
   default:
     if (prot > WWIV_NUM_INTERNAL_PROTOCOLS - 1 && a()->sess().incom()) {
       extern_prot(prot - WWIV_NUM_INTERNAL_PROTOCOLS, path, false);
-      *received = File::Exists(path);
+      // The program may have kept the name's case from the caller's side.
+      *received = wwiv::bbs::find_received_file(path);
     }
     break;
   }

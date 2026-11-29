@@ -24,6 +24,7 @@
 #include "bbs/execexternal.h"
 #include "bbs/instmsg.h"
 #include "bbs/make_abs_cmd.h"
+#include "bbs/received_files.h"
 #include "bbs/shortmsg.h"
 #include "bbs/sr.h"
 #include "bbs/srsend.h"
@@ -196,8 +197,11 @@ static void uploaded(const std::string& file_name, long cps) {
         }
         while (nRecNum != -1 && f.numbytes() != 0);
         if (nRecNum != -1 && f.numbytes() == 0) {
-          const auto source_filename = FilePath(a()->sess().dirs().batch_directory(), file_name);
-          const auto dest_filename = FilePath(a()->dirs()[b.dir()].path, file_name);
+          // file_name is aligned ("NAME    .EXT"); on disk it's unaligned.
+          const auto disk_name = files::FileName(file_name).unaligned_filename();
+          const auto source_filename =
+              FilePath(a()->sess().dirs().batch_directory(), disk_name);
+          const auto dest_filename = FilePath(a()->dirs()[b.dir()].path, disk_name);
           if (source_filename != dest_filename && File::Exists(source_filename)) {
             File::Rename(source_filename, dest_filename);
             File::Remove(source_filename);
@@ -248,7 +252,8 @@ static void uploaded(const std::string& file_name, long cps) {
     sysoplog(fmt::format("!!! Couldn't find \"{}\" in UL batch queue.", file_name));
     bout.print("Deleting - don't know what to do with file {}\r\n", file_name);
 
-    File::Remove(FilePath(a()->sess().dirs().batch_directory(), file_name));
+    File::Remove(FilePath(a()->sess().dirs().batch_directory(),
+                          files::FileName(file_name).unaligned_filename()));
   }
 }
 
@@ -621,6 +626,11 @@ static void run_cmd(const std::string& orig_commandline, uint32_t exec_flags,
   if (a()->sess().incom()) {
     File::Remove(a()->dsz_logfile_name_, true);
     ExecuteExternalProgram(cl, exec_flags | EFLAG_BATCH_DIR);
+    if (!uplist.empty()) {
+      // Before the DSZLOG is read: WWIV looks received files up by their
+      // lower case names.
+      wwiv::bbs::lowercase_received_files(a()->sess().dirs().batch_directory());
+    }
     if (bHangupAfterDl) {
       bihangup();
     } else {
