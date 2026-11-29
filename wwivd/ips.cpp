@@ -118,7 +118,7 @@ AutoBlocker::AutoBlocker(std::shared_ptr<BadIp> bip, wwivd_blocking_t b, std::fi
   // Cleanup the autoblock list.
   const auto now = clock_.Now().to_time_t();
   for (auto iter = std::begin(auto_blocked_); iter != std::end(auto_blocked_); ) {
-    if (iter->second.expiration < now) {
+    if (iter->second.expiration != 0 && iter->second.expiration < now) {
       LOG(INFO) << "Removing Entry from autoblock list: " << iter->first;
       iter = auto_blocked_.erase(iter);
       modified = true;
@@ -144,6 +144,9 @@ void AutoBlocker::escalate_block_locked(const std::string& ip) {
   auto& item = auto_blocked_[ip];
   const auto now = clock_.Now();
   ++item.count;
+  // Start counting afresh, so the connections that led to this block don't
+  // count again once it ends (auto_bl_seconds can be longer than a block).
+  sessions_.erase(ip);
   if (item.count <= size_int(b_.block_duration)) {
     const auto bt = parse_time_span(at(b_.block_duration, item.count - 1)).value_or(std::chrono::minutes(10));
     LOG(INFO) << "escalate_block: count: " << item.count << "; new blocked time: " << wwiv::core::to_string(bt);
@@ -151,10 +154,16 @@ void AutoBlocker::escalate_block_locked(const std::string& ip) {
     item.expiration = exp.to_time_t();
   } else {
     LOG(INFO) << "escalate_block: permanent block; count: " << item.count;
-    // We've run out of auto-blocks.  Replace this with the permanent one.
-    auto_blocked_.erase(ip);
-    sessions_.erase(ip);
+    // We've run out of auto-blocks. Make it permanent in badip.txt, which
+    // the sysop can edit to unblock it.
     bip_->Block(ip);
+    if (b_.use_badip_txt) {
+      auto_blocked_.erase(ip);
+    } else {
+      // badip.txt is turned off, so nothing would read it there: keep it
+      // auto-blocked for good instead.
+      item.expiration = 0;
+    }
   }
   save_locked();
 }
@@ -253,7 +262,7 @@ bool AutoBlocker::blocked(const std::string& ip) const {
 bool AutoBlocker::blocked_locked(const std::string& ip) const {
   const auto now = clock_.Now();
   if (const auto iter = auto_blocked_.find(ip); iter != std::end(auto_blocked_)) {
-    if (iter->second.expiration > now.to_time_t()) {
+    if (iter->second.expiration == 0 || iter->second.expiration > now.to_time_t()) {
       // We have an auto-block and we're still blocked.
       LOG(INFO) << "Still in auto-block for ip: " << ip;
       return true;

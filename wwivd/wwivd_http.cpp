@@ -52,6 +52,7 @@
 #include "sdk/usermanager.h"
 #include "wwivd/connection_data.h"
 #include "wwivd/node_manager.h"
+#include "wwivd/wwivd_http.h"
 
 namespace wwiv::wwivd {
 
@@ -384,21 +385,6 @@ void BlockingHandler(ConnectionData* data, const httplib::Request&, httplib::Res
   res.set_content(response.dump(4), MIME_TYPE_JSON);
 }
 
-struct laston_entry_t {
-  int64_t caller_num{0};
-  std::string username;
-  std::string time;
-  std::string date;
-  std::string city;
-  std::string state;
-  std::string country;
-  std::string speed;
-  int ontoday{0};
-  std::string language;
-};
-
-static std::vector<laston_entry_t> ParseLastOnFile(const std::filesystem::path& filename);
-
 void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Response& res) {
   static std::mutex mu;
   std::lock_guard<std::mutex> lock(mu);
@@ -426,9 +412,9 @@ void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Respon
   // number are cut to 25 characters, so a long name may lose the end of
   // its "#N".
   std::string last_user = "Nobody";
-  if (const auto callers = ParseLastOnFile(FilePath(data->config->gfilesdir(), LASTON_TXT));
-      !callers.empty() && !callers.back().username.empty()) {
-    last_user = callers.back().username;
+  if (const auto caller = LastCaller(FilePath(data->config->gfilesdir(), LASTON_TXT));
+      caller && !caller->username.empty()) {
+    last_user = caller->username;
   }
 
   Instances instances(*data->config);
@@ -532,83 +518,85 @@ static std::vector<std::string> SplitFixedWidth(const std::string& line, const s
   return fields;
 }
 
-static std::vector<laston_entry_t> ParseLastOnFile(const std::filesystem::path& filename) {
-  std::vector<laston_entry_t> entries;
-  if (!File::Exists(filename)) {
-    return entries;
+std::optional<laston_entry_t> ParseLastOnLine(const std::string& raw) {
+  auto line = stripcolors(raw);
+  StringTrim(&line);
+  // The BBS writes the caller number with %-6ld: at least 6 characters, more
+  // once it has 7 digits, then a space. The other fields have fixed widths.
+  const auto digits = line.find_first_not_of("0123456789");
+  if (digits == 0 || digits == std::string::npos) {
+    return std::nullopt;
   }
+  const auto rest_start = std::max<std::string::size_type>(digits, 6) + 1;
+  if (rest_start > line.size() || line[rest_start - 1] != ' ') {
+    return std::nullopt;
+  }
+  const auto rest = line.substr(rest_start);
 
+  const auto is_hh_mm = [](const std::string& t) {
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    return t.size() == 5 && digit(t[0]) && digit(t[1]) && t[2] == ':' && digit(t[3]) && digit(t[4]);
+  };
+  try {
+    laston_entry_t entry;
+    entry.caller_num = std::stoll(line.substr(0, digits));
+    // With city/state, the time (HH:MM) comes right after the name:
+    //   username(25) time(5) date(5) city(15) state(2) country(3) speed(8) ontoday(2)
+    // Without, the language does:
+    //   username(25) language(10) time(5) date(5) speed(20) ontoday(2)
+    if (const auto f = SplitFixedWidth(rest, {25, 5, 5, 15, 2, 3, 8, 2}); is_hh_mm(f[1])) {
+      entry.username = f[0];
+      entry.time = f[1];
+      entry.date = f[2];
+      entry.city = f[3];
+      entry.state = f[4];
+      entry.country = f[5];
+      entry.speed = f[6];
+      entry.ontoday = std::stoi(f[7]);
+      return entry;
+    }
+    const auto f = SplitFixedWidth(rest, {25, 10, 5, 5, 20, 2});
+    entry.username = f[0];
+    entry.language = f[1];
+    entry.time = f[2];
+    entry.date = f[3];
+    entry.speed = f[4];
+    entry.ontoday = std::stoi(f[5]);
+    return entry;
+  } catch (const std::exception&) {
+    return std::nullopt;
+  }
+}
+
+std::vector<laston_entry_t> ParseLastOnFile(const std::filesystem::path& filename) {
+  std::vector<laston_entry_t> entries;
   TextFile file(filename, "rt");
   if (!file.IsOpen()) {
     return entries;
   }
-
   std::string line;
   while (file.ReadLine(&line)) {
-    StringTrim(&line);
-    if (line.empty()) {
-      continue;
-    }
-
-    // Strip ANSI color codes
-    std::string clean_line = stripcolors(line);
-    StringTrim(&clean_line);
-    
-    if (clean_line.empty()) {
-      continue;
-    }
-
-    laston_entry_t entry;
-    
-    // Try to detect format by checking if we have enough fields
-    // Format with city/state: caller_num(6) username(25) time(5) date(5) city(15) state(2) country(3) speed(8) ontoday(2)
-    // Format without: caller_num(6) username(25) language(10) time(5) date(5) speed(20) ontoday(2)
-    
-    // Try format with city/state first (9 fields total)
-    std::vector<int> widths_with_city = {6, 25, 5, 5, 15, 2, 3, 8, 2};
-    auto fields_with_city = SplitFixedWidth(clean_line, widths_with_city);
-    
-    if (fields_with_city.size() >= 9 && !fields_with_city[4].empty() && !fields_with_city[5].empty()) {
-      // Format with city/state
-      try {
-        entry.caller_num = std::stoll(fields_with_city[0]);
-        entry.username = StringTrim(fields_with_city[1]);
-        entry.time = StringTrim(fields_with_city[2]);
-        entry.date = StringTrim(fields_with_city[3]);
-        entry.city = StringTrim(fields_with_city[4]);
-        entry.state = StringTrim(fields_with_city[5]);
-        entry.country = StringTrim(fields_with_city[6]);
-        entry.speed = StringTrim(fields_with_city[7]);
-        entry.ontoday = std::stoi(fields_with_city[8]);
-        entries.push_back(entry);
-        continue;
-      } catch (...) {
-        // Parse failed, try next format
-      }
-    }
-    
-    // Try format without city/state (7 fields total)
-    std::vector<int> widths_without_city = {6, 25, 10, 5, 5, 20, 2};
-    auto fields_without_city = SplitFixedWidth(clean_line, widths_without_city);
-    
-    if (fields_without_city.size() >= 7) {
-      try {
-        entry.caller_num = std::stoll(fields_without_city[0]);
-        entry.username = StringTrim(fields_without_city[1]);
-        entry.language = StringTrim(fields_without_city[2]);
-        entry.time = StringTrim(fields_without_city[3]);
-        entry.date = StringTrim(fields_without_city[4]);
-        entry.speed = StringTrim(fields_without_city[5]);
-        entry.ontoday = std::stoi(fields_without_city[6]);
-        entries.push_back(entry);
-        continue;
-      } catch (...) {
-        // Parse failed, skip this line
-      }
+    if (auto e = ParseLastOnLine(line)) {
+      entries.push_back(std::move(*e));
     }
   }
-
   return entries;
+}
+
+std::optional<laston_entry_t> LastCaller(const std::filesystem::path& filename) {
+  TextFile file(filename, "rt");
+  if (!file.IsOpen()) {
+    return std::nullopt;
+  }
+  const auto lines = file.ReadFileIntoVector();
+  for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+    if (!StringTrim(stripcolors(*it)).empty()) {
+      // Only the newest line: if it can't be parsed, an older one would
+      // name the wrong caller.
+      return ParseLastOnLine(*it);
+    }
+  }
+  return std::nullopt;
 }
 
 void LastOnHandler(ConnectionData* data, const httplib::Request&, httplib::Response& res) {

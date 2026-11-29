@@ -63,6 +63,10 @@ private:
 
 struct auto_blocked_entry_t {
   int count{0};
+  /**
+   * When the block ends. 0 means never: every block step has been used and
+   * badip.txt is turned off, so the block can't move there.
+   */
   time_t expiration{0};
 };
 

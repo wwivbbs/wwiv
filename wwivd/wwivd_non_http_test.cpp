@@ -290,6 +290,54 @@ TEST(AutoBlock, IgnoresBadIpTxtWhenItsOff) {
   EXPECT_FALSE(blocker_on.Connection("1.1.1.1"));
 }
 
+// With badip.txt off, using up every block step leaves the address blocked
+// for good in the auto-block list, even across a restart.
+TEST(AutoBlock, PermanentWhenBadIpTxtOff) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.use_badip_txt = false;
+  b.auto_bl_seconds = 2;
+  b.auto_bl_sessions = 2;
+  b.block_duration = {"1m", "1m", "1m", "1m"};
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  for (int i = 0; i < 5; i++) {
+    EXPECT_TRUE(blocker.Connection("1.1.1.1")) << i;
+    EXPECT_FALSE(blocker.Connection("1.1.1.1")) << i;
+    clock.tick(61s);
+  }
+  EXPECT_EQ(0, blocker.auto_blocked().at("1.1.1.1").expiration);
+  clock.tick(std::chrono::hours(24 * 400));
+  EXPECT_TRUE(blocker.blocked("1.1.1.1"));
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+
+  AutoBlocker reloaded(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(reloaded.blocked("1.1.1.1"));
+}
+
+// The connections that led to a block don't count again once it ends.
+TEST(AutoBlock, BlockClearsConnections) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.auto_bl_seconds = 600;
+  b.auto_bl_sessions = 3;
+  b.block_duration = {"1m", "1h", "1d", "30d"};
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.Connection("1.1.1.1"));
+  clock.tick(61s);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_EQ(1, blocker.auto_blocked().at("1.1.1.1").count);
+}
+
 // Connection threads update the AutoBlocker while /blocking reads it.
 TEST(AutoBlock, ConcurrentConnectionsAndReads) {
   wwivd_blocking_t b{};
