@@ -171,7 +171,10 @@ int Main(CommandLine& cmdline) {
     sockets.add(c.binkp_port, binkp_fn, "BINKP");
   }
 
-  SwitchToNonRootUser(wwiv_user);
+  if (!SwitchToNonRootUser(wwiv_user)) {
+    LOG(ERROR) << "Unable to stop running as root; exiting.";
+    return EXIT_FAILURE;
+  }
 
   // Do network callouts if enabled.
   auto& nodemgr = data.nodes->at("BINKP");

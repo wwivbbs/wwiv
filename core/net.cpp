@@ -285,8 +285,8 @@ bool SetBlockingMode(SOCKET sock) {
   }
 
 #ifdef _WIN32
-  u_long blocking = 1;
-  return ioctlsocket(sock, FIONBIO, &blocking) == NO_ERROR;
+  u_long nonblocking = 0;
+  return ioctlsocket(sock, FIONBIO, &nonblocking) == NO_ERROR;
 #else  // _WIN32
   int flags = fcntl(sock, F_GETFL, 0 /* ignored */);
   flags &= ~O_NONBLOCK;

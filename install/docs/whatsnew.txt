@@ -26,6 +26,10 @@ What's New in WWIV 5.10.0 (2026)
   /etc/systemd/system/wwivd.service (or merge in wwivd.service.new) and
   run "systemctl daemon-reload". Without it systemd signals every node
   itself, which still logs callers off but doesn't wait for wwivd.
+! Linux: when started as root, wwivd now exits if it can't switch to the
+  user named by --wwiv_user (or WWIV_USER, default "wwiv"), instead of
+  logging an error and running as root. It also takes on that user's
+  groups. If you run wwivd as root, make sure that user exists.
 * wwivd: the auto-blocker now counts every connection, even several in
   the same second (a burst used to count as one and was never blocked).
   An address that has moved to badip.txt no longer starts a new auto-block.
