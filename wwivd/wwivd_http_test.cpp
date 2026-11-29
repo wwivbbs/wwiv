@@ -32,6 +32,12 @@ std::string with_city(long caller, const std::string& name) {
                       name, "17:04", "11/28", "Seattle", "WA", "USA", "Telnet", 2);
 }
 
+std::string with_city(long caller, const std::string& name, const std::string& city,
+                      const std::string& state, const std::string& country, int ontoday) {
+  return fmt::sprintf("|#1%-6ld %-25.25s %-5.5s %-5.5s %-15.15s %-2.2s %-3.3s %-8.8s %2d", caller,
+                      name, "17:04", "11/28", city, state, country, "Telnet", ontoday);
+}
+
 std::string without_city(long caller, const std::string& name) {
   return fmt::sprintf("|#1%-6ld %-25.25s %-10.10s %-5.5s %-5.5s %-20.20s %2d", caller, name,
                       "English", "17:04", "11/28", "Telnet", 3);
@@ -74,6 +80,35 @@ TEST(ParseLastOnLineTest, SevenDigitCallerNumber) {
     EXPECT_EQ("Rushfan #1", e->username);
     EXPECT_EQ("17:04", e->time);
   }
+}
+
+// A blank column is still its full width: it isn't a separator.
+TEST(ParseLastOnLineTest, BlankCityStateCountry) {
+  const auto e = ParseLastOnLine(with_city(1234, "Rushfan #1", "", "", "", 2));
+  ASSERT_TRUE(e);
+  EXPECT_EQ("Rushfan #1", e->username);
+  EXPECT_EQ("17:04", e->time);
+  EXPECT_TRUE(e->city.empty());
+  EXPECT_TRUE(e->state.empty());
+  EXPECT_TRUE(e->country.empty());
+  EXPECT_EQ("Telnet", e->speed);
+  EXPECT_EQ(2, e->ontoday);
+}
+
+TEST(ParseLastOnLineTest, BlankStateOnly) {
+  const auto e = ParseLastOnLine(with_city(1234, "Rushfan #1", "London", "", "GBR", 1));
+  ASSERT_TRUE(e);
+  EXPECT_EQ("London", e->city);
+  EXPECT_TRUE(e->state.empty());
+  EXPECT_EQ("GBR", e->country);
+  EXPECT_EQ(1, e->ontoday);
+}
+
+// %2d is a minimum width too.
+TEST(ParseLastOnLineTest, ThreeDigitOnToday) {
+  const auto e = ParseLastOnLine(with_city(1234, "Rushfan #1", "Seattle", "WA", "USA", 123));
+  ASSERT_TRUE(e);
+  EXPECT_EQ(123, e->ontoday);
 }
 
 TEST(ParseLastOnLineTest, Garbage) {

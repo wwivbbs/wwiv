@@ -495,25 +495,22 @@ void to_json(nlohmann::json& j, const laston_entry_t& e) {
   }
 }
 
-static std::vector<std::string> SplitFixedWidth(const std::string& line, const std::vector<int>& widths) {
+// Splits line into columns of the given widths, each followed by one space,
+// as printf pads them. The last column has no fixed width, since %2d grows
+// past 2 characters. Each column is trimmed; a blank one stays in its place.
+static std::vector<std::string> SplitColumns(const std::string& line,
+                                             const std::vector<int>& widths) {
   std::vector<std::string> fields;
-  size_t pos = 0;
-  for (size_t i = 0; i < widths.size(); ++i) {
-    int width = widths[i];
-    if (pos >= line.length()) {
-      fields.push_back("");
-      continue;
-    }
-    // Extract field of specified width
-    std::string field = line.substr(pos, width);
-    // Trim trailing spaces
+  std::string::size_type pos = 0;
+  for (std::size_t i = 0; i < widths.size(); ++i) {
+    const auto last = i + 1 == widths.size();
+    auto field = pos < line.size()
+                     ? line.substr(pos, last ? std::string::npos
+                                             : static_cast<std::string::size_type>(widths[i]))
+                     : std::string{};
     StringTrim(&field);
-    fields.push_back(field);
-    pos += width;
-    // Skip any spaces between fields (there may be 1 or more spaces)
-    while (pos < line.length() && line[pos] == ' ') {
-      pos++;
-    }
+    fields.push_back(std::move(field));
+    pos += widths[i] + 1;
   }
   return fields;
 }
@@ -544,7 +541,7 @@ std::optional<laston_entry_t> ParseLastOnLine(const std::string& raw) {
     //   username(25) time(5) date(5) city(15) state(2) country(3) speed(8) ontoday(2)
     // Without, the language does:
     //   username(25) language(10) time(5) date(5) speed(20) ontoday(2)
-    if (const auto f = SplitFixedWidth(rest, {25, 5, 5, 15, 2, 3, 8, 2}); is_hh_mm(f[1])) {
+    if (const auto f = SplitColumns(rest, {25, 5, 5, 15, 2, 3, 8, 2}); is_hh_mm(f[1])) {
       entry.username = f[0];
       entry.time = f[1];
       entry.date = f[2];
@@ -555,7 +552,7 @@ std::optional<laston_entry_t> ParseLastOnLine(const std::string& raw) {
       entry.ontoday = std::stoi(f[7]);
       return entry;
     }
-    const auto f = SplitFixedWidth(rest, {25, 10, 5, 5, 20, 2});
+    const auto f = SplitColumns(rest, {25, 10, 5, 5, 20, 2});
     entry.username = f[0];
     entry.language = f[1];
     entry.time = f[2];
