@@ -93,3 +93,29 @@ TEST_F(NetworkFTest, DaysOld_Newer) {
 
   EXPECT_THAT(ftn_date_days_old(now_clock, fd), Le(0));
 }
+
+TEST_F(NetworkFTest, RemoveFidoAddr_WithAddress) {
+  EXPECT_EQ(remove_fido_addr("Digital Man (21:1/183)"), "Digital Man");
+  EXPECT_EQ(remove_fido_addr("Digital Man   (21:1/183)"), "Digital Man");
+}
+
+TEST_F(NetworkFTest, RemoveFidoAddr_NoSpaceBeforeAddress) {
+  EXPECT_EQ(remove_fido_addr("Digital Man(21:1/183)"), "Digital Man");
+}
+
+TEST_F(NetworkFTest, RemoveFidoAddr_WithUserNumber) {
+  EXPECT_EQ(remove_fido_addr("Digital Man #1"), "Digital Man");
+  EXPECT_EQ(remove_fido_addr("Digital Man  #1"), "Digital Man");
+}
+
+TEST_F(NetworkFTest, RemoveFidoAddr_PlainAndWhitespace) {
+  EXPECT_EQ(remove_fido_addr("Digital Man"), "Digital Man");
+  EXPECT_EQ(remove_fido_addr("Digital Man "), "Digital Man");
+  EXPECT_EQ(remove_fido_addr("  Digital Man  "), "Digital Man");
+}
+
+TEST_F(NetworkFTest, RemoveFidoAddr_EmptyAndAddressOnly) {
+  EXPECT_EQ(remove_fido_addr(""), "");
+  EXPECT_EQ(remove_fido_addr("(21:1/183)"), "");
+  EXPECT_EQ(remove_fido_addr(" (21:1/183)"), "");
+}

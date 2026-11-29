@@ -518,15 +518,17 @@ static bool iter_starts_with(const C& c, I& iter, const std::string& expected) {
 }
 
 
-static std::string remove_fido_addr(std::string to_user) {
+std::string remove_fido_addr(const std::string& to_user) {
   std::string to_user_new;
 
   for (auto i = 0; i < ssize(to_user); i++) {
-    if (to_user[i] == '(' || (to_user[i] == ' ' && to_user[i + 1] == '#')) {
+    if (to_user[i] == '(' ||
+        (to_user[i] == ' ' && i + 1 < ssize(to_user) && to_user[i + 1] == '#')) {
       break;
     }
     to_user_new += to_user[i];
   }
+  StringTrim(&to_user_new);
   return to_user_new;
 }
 
