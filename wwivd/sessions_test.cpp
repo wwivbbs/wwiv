@@ -248,6 +248,65 @@ TEST(SessionsTest, DescribesRunningChildren) {
   EXPECT_TRUE(sessions.describe_children().empty());
 }
 
+// Runs cmd as a node on a sessions thread, telling watchdog about it.
+static void start_watched(Sessions& sessions, HangupWatchdog& watchdog, const std::string& cmd,
+                          std::atomic<bool>& done, std::atomic<child_id_t>& child) {
+  ASSERT_TRUE(sessions.start([&sessions, &watchdog, cmd, &done, &child] {
+    wwiv::core::test::FileHelper helper;
+    const wwiv::sdk::Config config(helper.TempDir(), wwiv::sdk::config_t{});
+    NodeManager nodes(config, ConnectionType::TELNET);
+    const wwiv::sdk::wwivd_config_t wc{};
+    ExecCommandAndWait(wc, nodes, cmd, "[test] ", 1, SocketHandle{}, {}, &sessions,
+                       [&](int, child_id_t c) {
+                         child = c;
+                         watchdog.started(c);
+                       });
+    watchdog.exited();
+    done = true;
+  }));
+  ASSERT_TRUE(eventually([&] { return sessions.children() == 1; }));
+}
+
+// A later child with the same pid (or HANDLE value) gets a new id, so the
+// old id can't reach it.
+TEST(SessionsTest, ChildIdsAreNotReused) {
+  Sessions sessions(10s);
+  constexpr child_process_t kSameHandle = 999999;
+  const auto first = sessions.add_child(kSameHandle, "first");
+  sessions.remove_child(kSameHandle);
+  const auto second = sessions.add_child(kSameHandle, "second");
+  EXPECT_NE(0u, first);
+  EXPECT_NE(first, second);
+  EXPECT_FALSE(sessions.kill_child(first));
+  sessions.remove_child(kSameHandle);
+}
+
+// A node still running when its caller has been gone for the grace period
+// is ended.
+TEST(HangupWatchdogTest, EndsANodeThatMissedTheHangup) {
+  Sessions sessions(10s);
+  HangupWatchdog watchdog(&sessions, 200ms);
+  std::atomic<bool> done{false};
+  std::atomic<child_id_t> child{};
+  start_watched(sessions, watchdog, "sleep 30", done, child);
+  EXPECT_TRUE(watchdog.caller_gone());
+  EXPECT_TRUE(eventually([&] { return done.load(); }));
+  // It's gone, so there's nothing left to end.
+  EXPECT_FALSE(sessions.kill_child(child));
+}
+
+TEST(HangupWatchdogTest, LeavesANodeThatExitsInTime) {
+  Sessions sessions(10s);
+  HangupWatchdog watchdog(&sessions, 10s);
+  std::atomic<bool> done{false};
+  std::atomic<child_id_t> child{};
+  start_watched(sessions, watchdog, "sleep 0.3", done, child);
+  const auto start = steady_clock::now();
+  EXPECT_FALSE(watchdog.caller_gone());
+  EXPECT_LT(steady_clock::now() - start, 5s);
+  EXPECT_TRUE(eventually([&] { return done.load(); }));
+}
+
 // The hangup goes to the child's whole process group, so it reaches what
 // the child started too.
 TEST(SessionsTest, StopHangsUpChildren) {

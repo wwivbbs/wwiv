@@ -70,6 +70,9 @@ public:
 
   ~SemaphoreFile();
 
+  /** Replaces the file's text, through the handle this holds. */
+  bool rewrite(const std::string& text);
+
   [[nodiscard]] const std::filesystem::path& path() const { return path_; }
   [[nodiscard]] int fd() const { return fd_; }
 
