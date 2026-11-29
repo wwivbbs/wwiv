@@ -70,7 +70,7 @@ class Config;
 class Conferences;
 class Chains;
 class GFiles;
-struct protocol_t;
+class Protocols;
 class Instances;
 class Names;
 class Networks;
@@ -399,10 +399,8 @@ public:
   std::vector<editorrec> editors;
   std::unique_ptr<wwiv::sdk::Chains> chains;
 
-  // External protocols, and replacements for the internal Xmodem,
-  // Xmodem-CRC and Ymodem (always 3; see sdk::Protocols).
-  std::vector<wwiv::sdk::protocol_t> externs;
-  std::vector<wwiv::sdk::protocol_t> over_intern;
+  // The file transfer protocols, by number (see sdk::Protocols).
+  std::unique_ptr<wwiv::sdk::Protocols> protocols;
   std::vector<arcrec> arcs;
   // The current set of subs visible to the user in the current conference.
   // TODO(rusfan): Move into conf

@@ -56,6 +56,7 @@ using namespace wwiv::local::io;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
 using wwiv::sdk::Protocols;
+using wwiv::sdk::protocol_driver_t;
 using wwiv::sdk::protocol_t;
 
 unsigned char checksum = 0;
@@ -96,21 +97,9 @@ char gettimeout(long ds, bool *abort) {
 }
 
 
-const protocol_t& external_protocol(int num) {
-  return a()->externs.at(num - WWIV_NUM_INTERNAL_PROTOCOLS);
-}
+const protocol_t* protocol(int num) { return a()->protocols->by_number(num); }
 
-const protocol_t* internal_override(int num) {
-  // over_intern holds Xmodem, Xmodem-CRC and Ymodem, in that order.
-  const auto i = num - WWIV_INTERNAL_PROT_XMODEM;
-  if (num > WWIV_INTERNAL_PROT_YMODEM || i < 0 || i >= size_int(a()->over_intern)) {
-    return nullptr;
-  }
-  const auto& o = a()->over_intern.at(i);
-  return o.override_internal ? &o : nullptr;
-}
-
-bool run_external_protocol(const protocol_t& prot, const std::filesystem::path& path,
+static bool run_external_protocol(const protocol_t& prot, const std::filesystem::path& path,
                            bool bSending) {
   bout.nl();
   if (bSending) {
@@ -144,88 +133,51 @@ bool run_external_protocol(const protocol_t& prot, const std::filesystem::path& 
 }
 
 
+static bool has_command(const protocol_t& p, xfertype xt) {
+  switch (xt) {
+  case xfertype::xf_up:
+  case xfertype::xf_up_temp:
+    return !p.receive_command.empty();
+  case xfertype::xf_down:
+  case xfertype::xf_down_temp:
+    return !p.send_command.empty();
+  case xfertype::xf_up_batch:
+    return !p.receive_batch_command.empty();
+  case xfertype::xf_down_batch:
+    return !p.send_batch_command.empty();
+  case xfertype::xf_none:
+    break;
+  }
+  return false;
+}
+
 bool ok_prot(int num, xfertype xt) {
   if (xt == xfertype::xf_none) {
     return false;
   }
-
-  if (num > 0 && num < size_int(a()->externs) + WWIV_NUM_INTERNAL_PROTOCOLS) {
-    switch (num) {
-    case WWIV_INTERNAL_PROT_ASCII:
-      if (xt == xfertype::xf_down || xt == xfertype::xf_down_temp) {
-        return true;
-      }
-      break;
+  if (num == Protocols::kBatch) {
+    // Adds the file to the batch queue.
+    return xt == xfertype::xf_up || xt == xfertype::xf_down;
+  }
+  const auto* p = protocol(num);
+  if (!p) {
+    return false;
+  }
+  // What each built-in driver can do.
+  switch (p->internal) {
+  case protocol_driver_t::none:
+    return has_command(*p, xt);
+  case protocol_driver_t::ascii:
+    return xt == xfertype::xf_down || xt == xfertype::xf_down_temp;
+  case protocol_driver_t::xmodem:
     // Stop using the legacy XModem
-    case WWIV_INTERNAL_PROT_XMODEM:
-      return false;
-    case WWIV_INTERNAL_PROT_XMODEMCRC:
-    case WWIV_INTERNAL_PROT_YMODEM:
-    case WWIV_INTERNAL_PROT_ZMODEM:
-      if (xt != xfertype::xf_up_batch && xt != xfertype::xf_down_batch) {
-        return true;
-      }
-      if (num == WWIV_INTERNAL_PROT_YMODEM && xt == xfertype::xf_down_batch) {
-        return true;
-      }
-      if (num == WWIV_INTERNAL_PROT_ZMODEM && xt == xfertype::xf_down_batch) {
-        return true;
-      }
-      if (num == WWIV_INTERNAL_PROT_ZMODEM && xt == xfertype::xf_up_temp) {
-        return true;
-      }
-      if (num == WWIV_INTERNAL_PROT_ZMODEM && !a()->IsUseInternalZmodem()) {
-        // If AllowInternalZmodem is not true, don't allow it.
-        return false;
-      }
-      break;
-    case WWIV_INTERNAL_PROT_BATCH:
-      if (xt == xfertype::xf_up) {
-        for (const auto& e : a()->externs) {
-          if (!e.receive_batch_command.empty()) {
-            return true;
-          }
-        }
-      } else if (xt == xfertype::xf_down) {
-        for (const auto& e : a()->externs) {
-          if (!e.send_batch_command.empty()) {
-            return true;
-          }
-        }
-      }
-      if (xt == xfertype::xf_up || xt == xfertype::xf_down) {
-        return true;
-      }
-      break;
-    default:
-      switch (xt) {
-      case xfertype::xf_up:
-      case xfertype::xf_up_temp:
-        if (!external_protocol(num).receive_command.empty()) {
-          return true;
-        }
-        break;
-      case xfertype::xf_down:
-      case xfertype::xf_down_temp:
-        if (!external_protocol(num).send_command.empty()) {
-          return true;
-        }
-        break;
-      case xfertype::xf_up_batch:
-        if (!external_protocol(num).receive_batch_command.empty()) {
-          return true;
-        }
-        break;
-      case xfertype::xf_down_batch:
-        if (!external_protocol(num).send_batch_command.empty()) {
-          return true;
-        }
-        break;
-      case xfertype::xf_none:
-        break;
-      }
-      break;
-    }
+    return false;
+  case protocol_driver_t::xmodem_crc:
+    return xt != xfertype::xf_up_batch && xt != xfertype::xf_down_batch;
+  case protocol_driver_t::ymodem:
+  case protocol_driver_t::zmodem:
+    // Batch downloads too, but no batch uploads.
+    return xt != xfertype::xf_up_batch;
   }
   return false;
 }
@@ -236,27 +188,13 @@ static char prot_key(int num) {
 }
 
 std::string prot_name(int num) {
-  switch (num) {
-  case WWIV_INTERNAL_PROT_ASCII:
-    return "ASCII";
-  case WWIV_INTERNAL_PROT_XMODEM:
-    return "Xmodem";
-  case WWIV_INTERNAL_PROT_XMODEMCRC:
-    return "Xmodem-CRC";
-  case WWIV_INTERNAL_PROT_YMODEM:
-    return "Ymodem";
-  case WWIV_INTERNAL_PROT_BATCH:
+  if (num == Protocols::kBatch) {
     return "Batch";
-  case WWIV_INTERNAL_PROT_ZMODEM:
-    return "Zmodem (Internal)";
-  default:
-    if (num >= WWIV_NUM_INTERNAL_PROTOCOLS &&
-        num < (size_int(a()->externs) + WWIV_NUM_INTERNAL_PROTOCOLS)) {
-      return external_protocol(num).description;
-    }
-    return "-=>NONE<=-";
   }
-
+  if (const auto* p = protocol(num)) {
+    return p->description;
+  }
+  return "-=>NONE<=-";
 }
 
 struct AvailableProtocol {
@@ -276,13 +214,12 @@ static char create_default_key(int i) {
 
 class AvailableProtocols {
 public:
-  AvailableProtocols(xfertype t, const std::vector<protocol_t>& e, wwiv::sdk::User& user)
-      : xt(t), externs(e), u(user) {
+  AvailableProtocols(xfertype t, wwiv::sdk::User& user) : xt(t), u(user) {
     if (ok_prot(u.default_protocol(), xt)) {
       default_protocol = u.default_protocol();
     }
 
-    const auto maxprot = WWIV_NUM_INTERNAL_PROTOCOLS - 1 + size_int(a()->externs);
+    const auto maxprot = a()->protocols->max_number();
     std::set<char> override_keys;
     for (auto i = 1; i <= maxprot; i++) {
       if (!ok_prot(i, xt)) {
@@ -337,7 +274,6 @@ public:
   std::string allowed_keys{"Q?0"};
   std::vector<AvailableProtocol> prots;
   xfertype xt{xfertype::xf_none};
-  const std::vector<protocol_t> &externs;
   wwiv::sdk::User& u;
 };
 
@@ -354,7 +290,7 @@ bool show_protocols(const std::vector<AvailableProtocol>& prots) {
 }
 
 int get_protocol(xfertype xt) {
-  AvailableProtocols avail(xt, a()->externs, *a()->user());
+  AvailableProtocols avail(xt, *a()->user());
   show_protocols(avail.prots);
 
   while (true) {
@@ -409,50 +345,54 @@ void ascii_send(const std::filesystem::path& path, bool* sent, double* percent) 
   }
 }
 
-void maybe_internal(const std::filesystem::path& path, bool* xferred, double* percent, bool bSend,
-                    int prot) {
-  if (const auto* o = internal_override(prot);
-      o && !(bSend ? o->send_command : o->receive_command).empty()) {
-    *xferred = run_external_protocol(*o, path, bSend);
+void transfer_file(int num, const std::filesystem::path& path, bool* xferred, double* percent,
+                   bool bSend) {
+  const auto* p = protocol(num);
+  if (!p) {
+    return;
+  }
+  if (p->internal == protocol_driver_t::none) {
+    *xferred = run_external_protocol(*p, path, bSend);
     return;
   }
   if (!a()->sess().incom()) {
-    bout.print("Would use internal {}\r\n", prot_name(prot));
+    bout.print("Would use internal {}\r\n", p->description);
     return;
   }
-
-  if (bSend) {
-    switch (prot) {
-    case WWIV_INTERNAL_PROT_XMODEM:
+  double unused_percent = 0.0;
+  if (!percent) {
+    percent = &unused_percent;
+  }
+  switch (p->internal) {
+  case protocol_driver_t::ascii:
+    if (bSend) {
+      ascii_send(path, xferred, percent);
+    }
+    break;
+  case protocol_driver_t::xmodem:
+    if (bSend) {
       xymodem_send(path, xferred, percent, false, false, false);
-      break;
-    case WWIV_INTERNAL_PROT_XMODEMCRC:
-      xymodem_send(path, xferred, percent, true, false, false);
-      break;
-    case WWIV_INTERNAL_PROT_YMODEM:
-      xymodem_send(path, xferred, percent, true, true, false);
-      break;
-    case WWIV_INTERNAL_PROT_ZMODEM:
-      zmodem_send(path, xferred, percent);
-      break;
-    default: ;
-    }
-  } else {
-    switch (prot) {
-    case WWIV_INTERNAL_PROT_XMODEM:
+    } else {
       xymodem_receive(path.filename().string(), xferred, false);
-      break;
-    case WWIV_INTERNAL_PROT_XMODEMCRC:
-      [[fallthrough]];
-    case WWIV_INTERNAL_PROT_YMODEM:
-      xymodem_receive(path.filename().string(), xferred, true);
-      break;
-    case WWIV_INTERNAL_PROT_ZMODEM:
-      *xferred = zmodem_receive(path);
-      break;
-    default:
-      break;
     }
+    break;
+  case protocol_driver_t::xmodem_crc:
+  case protocol_driver_t::ymodem:
+    if (bSend) {
+      xymodem_send(path, xferred, percent, true, p->internal == protocol_driver_t::ymodem, false);
+    } else {
+      xymodem_receive(path.filename().string(), xferred, true);
+    }
+    break;
+  case protocol_driver_t::zmodem:
+    if (bSend) {
+      zmodem_send(path, xferred, percent);
+    } else {
+      *xferred = zmodem_receive(path);
+    }
+    break;
+  case protocol_driver_t::none:
+    break;
   }
 }
 
@@ -493,16 +433,7 @@ void send_file(const std::filesystem::path& path, bool* sent, bool* abort, const
     case 0:
       ok = true;
       break;
-    case WWIV_INTERNAL_PROT_ASCII:
-      ascii_send(path, sent, &percent);
-      break;
-    case WWIV_INTERNAL_PROT_XMODEM:
-    case WWIV_INTERNAL_PROT_XMODEMCRC:
-    case WWIV_INTERNAL_PROT_YMODEM:
-    case WWIV_INTERNAL_PROT_ZMODEM:
-      maybe_internal(path, sent, &percent, true, nProtocol);
-      break;
-    case WWIV_INTERNAL_PROT_BATCH:
+    case Protocols::kBatch:
       ok = true;
       if (a()->batch().size() >= a()->max_batch) {
         bout.nl();
@@ -535,10 +466,7 @@ void send_file(const std::filesystem::path& path, bool* sent, bool* abort, const
       }
       break;
     default:
-      *abort = false;
-      if (run_external_protocol(external_protocol(nProtocol), path, true)) {
-        *sent = true;
-      }
+      transfer_file(nProtocol, path, sent, &percent, true);
       break;
     }
   }
@@ -558,16 +486,7 @@ void receive_file(const std::filesystem::path& path, int* received, const std::s
   case -1:
     *received = 0;
     break;
-  case WWIV_INTERNAL_PROT_XMODEM:
-  case WWIV_INTERNAL_PROT_XMODEMCRC:
-  case WWIV_INTERNAL_PROT_YMODEM:
-  case WWIV_INTERNAL_PROT_ZMODEM: {
-    bool xferred;
-    maybe_internal(path, &xferred, nullptr, false, prot);
-    *received = xferred ? 1 : 0;
-  }
-  break;
-  case WWIV_INTERNAL_PROT_BATCH:
+  case Protocols::kBatch:
     if (dn != -1) {
       if (a()->batch().size() >= a()->max_batch) {
         bout.nl();
@@ -586,10 +505,10 @@ void receive_file(const std::filesystem::path& path, int* received, const std::s
       bout.outstr("Can't batch upload that.\r\n\n");
     }
     break;
-  default:
-    if (prot > WWIV_NUM_INTERNAL_PROTOCOLS - 1 && a()->sess().incom()) {
-      *received = run_external_protocol(external_protocol(prot), path, false);
-    }
-    break;
+  default: {
+    auto xferred = false;
+    transfer_file(prot, path, &xferred, nullptr, false);
+    *received = xferred ? 1 : 0;
+  } break;
   }
 }

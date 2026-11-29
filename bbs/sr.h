@@ -37,28 +37,19 @@ enum class xfertype {
 
 void calc_CRC(unsigned char b);
 char gettimeout(long ds, bool *abort);
-/**
- * Runs an external protocol (or an internal protocol's override) to send or
- * receive path. Returns whether it worked: for a send, the program's exit
- * code is the protocol's OK code; for a receive, the file is there (found
- * whatever case the program saved it in).
- */
-bool run_external_protocol(const wwiv::sdk::protocol_t& prot, const std::filesystem::path& path,
-                           bool sending);
-/** External protocol number num (WWIV_NUM_INTERNAL_PROTOCOLS and up). */
-const wwiv::sdk::protocol_t& external_protocol(int num);
-/**
- * The override for internal protocol num (Xmodem, Xmodem-CRC or Ymodem)
- * when one is turned on, else nullptr. Each of its command lines that's set
- * replaces the internal protocol for that kind of transfer.
- */
-const wwiv::sdk::protocol_t* internal_override(int num);
+/** Protocol number num, or nullptr (Batch, or no such protocol). */
+const wwiv::sdk::protocol_t* protocol(int num);
 bool ok_prot(int nProtocolNum, xfertype xt);
 std::string prot_name(int num);
 int  get_protocol(xfertype xt);
 void ascii_send(const std::filesystem::path& path, bool* sent, double* percent);
-void maybe_internal(const std::filesystem::path& path, bool* xferred, double* percent, bool bSend,
-                    int prot);
+/**
+ * Sends or receives path with protocol num: its built-in driver, or the
+ * program in its command lines. *xferred says whether it worked (for an
+ * external receive, whether the file arrived). percent may be nullptr.
+ */
+void transfer_file(int num, const std::filesystem::path& path, bool* xferred, double* percent,
+                   bool sending);
 void send_file(const std::filesystem::path& path, bool* sent, bool* abort,
                const std::string& sfn, int dn, long fs);
 void receive_file(const std::filesystem::path& path, int* received, const std::string& sfn, int dn);

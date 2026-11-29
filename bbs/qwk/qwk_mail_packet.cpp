@@ -634,23 +634,16 @@ static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
 
     break;
   case 0:
-  case WWIV_INTERNAL_PROT_ASCII:
+  case Protocols::kBatch:
     break;
-
-  case WWIV_INTERNAL_PROT_XMODEM:
-  case WWIV_INTERNAL_PROT_XMODEMCRC:
-  case WWIV_INTERNAL_PROT_YMODEM:
-  case WWIV_INTERNAL_PROT_ZMODEM: {
-    double percent = 0.0;
-    maybe_internal(fn, sent, &percent, true, protocol);
-  } break;
-
-  default: {
-    *abort = false;
-    if (run_external_protocol(external_protocol(protocol), fn, true)) {
-      *sent = true;
+  default:
+    // Not ASCII: a QWK packet is binary.
+    if (const auto* p = ::protocol(protocol);
+        p && p->internal != protocol_driver_t::ascii) {
+      double percent = 0.0;
+      transfer_file(protocol, fn, sent, &percent, true);
     }
-  } break;
+    break;
   }
 }
 

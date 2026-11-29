@@ -22,25 +22,33 @@
 // For chain_exec_mode_t, saved by name.
 #include "sdk/chains_cereal.h"
 #include "sdk/protocols.h"
+#include <cereal/specialize.hpp>
+
+CEREAL_SPECIALIZE_FOR_ALL_ARCHIVES(wwiv::sdk::protocol_driver_t,
+                                   cereal::specialization::non_member_load_save_minimal);
 
 namespace cereal {
 
+template <class Archive>
+std::string save_minimal(Archive const&, const wwiv::sdk::protocol_driver_t& t) {
+  return to_enum_string<wwiv::sdk::protocol_driver_t>(
+      t, {"none", "ascii", "xmodem", "xmodem_crc", "ymodem", "zmodem"});
+}
+template <class Archive>
+void load_minimal(Archive const&, wwiv::sdk::protocol_driver_t& t, const std::string& s) {
+  t = from_enum_string<wwiv::sdk::protocol_driver_t>(
+      s, {"none", "ascii", "xmodem", "xmodem_crc", "ymodem", "zmodem"});
+}
+
 template <class Archive> void serialize(Archive& ar, wwiv::sdk::protocol_t& n) {
   SERIALIZE(n, description);
+  SERIALIZE(n, internal);
   SERIALIZE(n, receive_command);
   SERIALIZE(n, send_command);
   SERIALIZE(n, receive_batch_command);
   SERIALIZE(n, send_batch_command);
   SERIALIZE(n, ok_exit_code);
   SERIALIZE(n, exec_mode);
-  SERIALIZE(n, override_internal);
-  SERIALIZE(n, error_correcting);
-  SERIALIZE(n, bimodem);
-}
-
-template <class Archive> void serialize(Archive& ar, wwiv::sdk::protocols_data_t& n) {
-  SERIALIZE(n, external);
-  SERIALIZE(n, internal_overrides);
 }
 
 } // namespace cereal

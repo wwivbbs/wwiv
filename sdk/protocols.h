@@ -26,70 +26,77 @@
 
 namespace wwiv::sdk {
 
+// The transfer code built into the BBS. Saved by name in protocols.json;
+// keep the list in protocols_cereal.h in sync.
+enum class protocol_driver_t : uint8_t { none = 0, ascii, xmodem, xmodem_crc, ymodem, zmodem };
+
 /**
- * An external file transfer protocol, or replacement command lines for one
- * of the internal Xmodem, Xmodem-CRC or Ymodem protocols.
+ * A file transfer protocol: one of the BBS's built-in drivers, or an
+ * external program run with the command lines.
  */
 struct protocol_t {
   std::string description;
+  // internal != none: the BBS's own driver, and the command lines are
+  // ignored. none: the program in the command lines.
+  protocol_driver_t internal{protocol_driver_t::none};
   // Command lines: %1 = com port speed, %2 = port number, %3 = file (or,
   // for batch, the list of files to send), %4 = modem speed, %5 = list of
-  // files to receive (batch uploads).
+  // files to receive (batch uploads). One left empty isn't offered.
   std::string receive_command;
   std::string send_command;
   std::string receive_batch_command;
   std::string send_batch_command;
-  // Exit code the program returns when the transfer worked.
+  // Exit code the program returns when a send worked.
   uint16_t ok_exit_code{0};
   // How the program reaches the caller. none uses the SPAWNOPT[PROT_SINGLE]
-  // and SPAWNOPT[PROT_BATCH] settings in wwiv.ini (the only choice before
-  // protocols.json); the socket modes run it like a chain in that mode
-  // (%Z is the socket), always in binary.
+  // and SPAWNOPT[PROT_BATCH] settings in wwiv.ini; the socket modes run it
+  // like a chain in that mode (%Z is the socket), always in binary.
   chain_exec_mode_t exec_mode{chain_exec_mode_t::none};
-  // internal_overrides only: use these command lines instead of the
-  // internal protocol (each one that's set).
-  bool override_internal{false};
-  // nextern.dat's other flags. WWIV doesn't use them; they're kept so
-  // saving doesn't lose them for older tools.
-  bool error_correcting{false};
-  bool bimodem{false};
-};
-
-/** All of a protocol_t's settings, as protocols.json saves them. */
-struct protocols_data_t {
-  std::vector<protocol_t> external;
-  // Replacements for the internal protocols, in this order. Only one with
-  // override_internal set is used, and then only its command lines that
-  // are set; the rest still use the internal protocol.
-  std::vector<protocol_t> internal_overrides;
 };
 
 /**
- * The BBS's file transfer protocols: protocols.json, or, before it exists,
- * the legacy nextern.dat and nintern.dat. Save writes all three, so tools
- * that only read the .dat files keep working.
+ * The BBS's file transfer protocols, in protocols.json.
+ *
+ * Users pick protocols by number, and save that number (their default, and
+ * QWK's), so the numbers are fixed: 1 ASCII, 2 Xmodem, 3 Xmodem-CRC,
+ * 4 Ymodem, 5 Batch (adds files to the batch queue; not a protocol_t), 6
+ * Zmodem, then the other protocols from 7. The list holds the first five
+ * kinds, in that order, then the rest. Each of the first five is either
+ * that built-in driver or an external program used in its place.
+ *
+ * Without protocols.json, the legacy nextern.dat and nintern.dat are read
+ * instead. Save writes protocols.json, and rewrites those two from it for
+ * older tools.
  */
 class Protocols final {
 public:
-  // Positions in internal_overrides().
-  static constexpr int kOverrideXmodem = 0;
-  static constexpr int kOverrideXmodemCrc = 1;
-  static constexpr int kOverrideYmodem = 2;
-  static constexpr int kNumInternalOverrides = 3;
+  // Number of the Batch choice, which isn't in the list.
+  static constexpr int kBatch = 5;
+  // The fixed slots at the front of the list, in order.
+  static constexpr int kNumFixed = 5;
+  // Number of the first protocol after the fixed ones.
+  static constexpr int kFirstExternal = 7;
   // nextern.dat only has room for this many (older tools read no more).
   static constexpr int kMaxLegacyExternal = 15;
 
   explicit Protocols(const std::filesystem::path& datadir);
-  Protocols() = default;
+  // Just the built-in protocols.
+  Protocols();
 
   [[nodiscard]] bool IsInitialized() const { return initialized_; }
-  [[nodiscard]] std::vector<protocol_t>& external() { return data_.external; }
-  [[nodiscard]] const std::vector<protocol_t>& external() const { return data_.external; }
-  // Always kNumInternalOverrides long.
-  [[nodiscard]] std::vector<protocol_t>& internal_overrides() { return data_.internal_overrides; }
-  [[nodiscard]] const std::vector<protocol_t>& internal_overrides() const {
-    return data_.internal_overrides;
-  }
+  [[nodiscard]] std::vector<protocol_t>& protocols() { return protocols_; }
+  [[nodiscard]] const std::vector<protocol_t>& protocols() const { return protocols_; }
+
+  /** The protocol with number num, or nullptr (Batch, or no such number). */
+  [[nodiscard]] const protocol_t* by_number(int num) const;
+  /** The highest protocol number. */
+  [[nodiscard]] int max_number() const;
+  /** The number of the protocol at position index in protocols(). */
+  [[nodiscard]] static int number_of(int index);
+  /** The built-in driver fixed slot i (0 to kNumFixed - 1) is for. */
+  [[nodiscard]] static protocol_driver_t fixed_driver(int i);
+  /** Fixed slot i using its built-in driver. */
+  [[nodiscard]] static protocol_t builtin(int i);
 
   bool Load();
   bool Save();
@@ -104,13 +111,14 @@ public:
 
 private:
   bool LoadFromJSON();
-  bool LoadFromDat();
+  void LoadFromDat();
   bool SaveToJSON();
   bool SaveToDat();
-  void ensure_internal_overrides();
+  // Puts the fixed slots back if a hand-edited file lost or moved them.
+  void ensure_fixed();
 
   std::filesystem::path datadir_;
-  protocols_data_t data_;
+  std::vector<protocol_t> protocols_;
   bool initialized_{false};
 };
 

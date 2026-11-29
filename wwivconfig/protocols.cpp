@@ -40,28 +40,9 @@ using namespace wwiv::local::ui;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
 using wwiv::sdk::chain_exec_mode_t;
+using wwiv::sdk::protocol_driver_t;
 using wwiv::sdk::protocol_t;
 using wwiv::sdk::Protocols;
-
-static std::string prot_name(const std::vector<protocol_t>& externs, int pn) {
-  switch (pn) {
-  case 1:
-    return "ASCII";
-  case 2:
-    return "Xmodem";
-  case 3:
-    return "Xmodem-CRC";
-  case 4:
-    return "Ymodem";
-  case 5:
-    return "Batch";
-  default:
-    if (pn > 5 && pn < ssize(externs) + 6) {
-      return externs[pn - 6].description;
-    }
-  }
-  return ">NONE<";
-}
 
 // Exec modes that make sense for a transfer program. Like chains, the DOS
 // interrupt and FOSSIL modes are Windows only; a protocol saved with one
@@ -99,62 +80,46 @@ static std::vector<std::pair<chain_exec_mode_t, std::string>> exec_modes(chain_e
   return modes;
 }
 
-static void edit_prot(Protocols& protocols, int n) {
-  if (n == 5) {
-    // This is the "Batch" protocol which has no override.
-    return;
-  }
-
-  auto& externs = protocols.external();
-  auto& over_intern = protocols.internal_overrides();
-  protocol_t c;
-  if (n >= 6) {
-    c = externs[n - 6];
-  } else {
-    c = over_intern[n - 2];
-    c.description = prot_name(externs, n);
-  }
+// Edits the protocol at position index in the list.
+static void edit_prot(Protocols& protocols, int index) {
+  auto& list = protocols.protocols();
+  auto c = list.at(index);
+  // The fixed slots (ASCII ... Zmodem) keep their numbers: each is that
+  // built-in protocol, or an external program used in its place.
+  const auto fixed = index < Protocols::kNumFixed;
+  const auto builtin_name = fixed ? Protocols::builtin(index).description : std::string();
 
   auto y = 1;
   EditItems items{};
-  items.add(new Label("Description:"), 1, y);
-  if (n >= 4) {
-    items.add(new StringEditItem<std::string&>(45, c.description, EditLineMode::ALL), 2, 1);
+  if (fixed) {
+    items.add(new Label("Protocol:"), 1, y);
+    items.add(new Label(fmt::format("{}. {}", Protocols::number_of(index), builtin_name)), 2, y)
+        ->set_right_justified(false);
+    y++;
+    const std::vector<std::pair<protocol_driver_t, std::string>> uses = {
+        {Protocols::fixed_driver(index), "Built-in"},
+        {protocol_driver_t::none, "External program (below)"}};
+    items.add(new Label("Uses:"), new ToggleEditItem<protocol_driver_t>(uses, &c.internal),
+              "Built-in, or the external program in the command lines below.", 1, y++);
   } else {
-    items.add(new Label(c.description), 2, 1)->set_right_justified(false);
+    items.add(new Label("Description:"), 1, y);
+    items.add(new StringEditItem<std::string&>(45, c.description, EditLineMode::ALL), 2, y++);
   }
-  y++;
   items.add(new Label("Xfer OK code:"), new NumberEditItem<uint16_t>(&c.ok_exit_code), 1, y++);
-  items.add(new Label("Exec mode:"), new ToggleEditItem<chain_exec_mode_t>(exec_modes(c.exec_mode), &c.exec_mode),
+  items.add(new Label("Exec mode:"),
+            new ToggleEditItem<chain_exec_mode_t>(exec_modes(c.exec_mode), &c.exec_mode),
             "How the program reaches the caller. Socket modes pass the socket as %Z and "
             "always run in binary.",
             1, y++);
-  items.add(new Label("Receive command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  items.add(new StringEditItem<std::string&>(70, c.receive_command, EDITLINE_FILENAME_CASE), 1, y++);
-  items.add(new Label("Send command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  items.add(new StringEditItem<std::string&>(70, c.send_command, EDITLINE_FILENAME_CASE), 1, y++);
-  items.add(new Label("Receive batch command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  const auto receive_batch_pos = y++;
-  items.add(new Label("Send batch command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  const auto send_batch_pos = y++;
-  // Not else since we want the n >= 4 to be invoked.
-  if (n >= 6) {
-    items.add(new StringEditItem<std::string&>(70, c.receive_batch_command, EDITLINE_FILENAME_CASE),
-              1, receive_batch_pos);
-    items.add(new StringEditItem<std::string&>(70, c.send_batch_command, EDITLINE_FILENAME_CASE),
-              1, send_batch_pos);
-  } else if (n >= 4) {
-    items.add(new StringEditItem<std::string&>(70, c.send_batch_command, EDITLINE_FILENAME_CASE),
-              1, send_batch_pos);
-    items.add(new Label("-- N/A --"), 1, receive_batch_pos)->set_right_justified(false);
-  } else {
-    items.add(new Label("-- N/A --"), 1, send_batch_pos)->set_right_justified(false);
-    items.add(new Label("-- N/A --"), 1, receive_batch_pos)->set_right_justified(false);
-  }
+  const auto add_command = [&](const char* label, std::string& cmd) {
+    items.add(new Label(label), 1, y);
+    items.add(new Label(""), 2, y++); // hack to fix layout
+    items.add(new StringEditItem<std::string&>(70, cmd, EDITLINE_FILENAME_CASE), 1, y++);
+  };
+  add_command("Receive command line:", c.receive_command);
+  add_command("Send command line:", c.send_command);
+  add_command("Receive batch command line:", c.receive_batch_command);
+  add_command("Send batch command line:", c.send_batch_command);
   ++y;
   items.add(new MultilineLabel(R""""(%1 = com port baud rate
 %2 = port number
@@ -162,80 +127,71 @@ static void edit_prot(Protocols& protocols, int n) {
 %4 = modem speed
 %5 = filename list to receive for batch UL
 %Z = socket (port or path) for the socket exec modes
-NOTE: Batch protocols >MUST< correctly support DSZLOG.)""""), 1, y);
-//  items.cell(y, 1).colspan_ = 2;
+An empty command line isn't offered. Batch protocols >MUST< support DSZLOG.)""""),
+            1, y);
   items.relayout_items_and_labels();
   items.Run("Protocol Configuration");
 
-  if (n >= 6) {
-    externs[n - 6] = c;
-  } else {
-    // As wwivconfig always has: an override is on once it has a command
-    // line for something the internal protocol does.
-    c.override_internal = !c.receive_command.empty() || !c.send_command.empty() ||
-                          (n == 4 && !c.send_batch_command.empty());
-    over_intern[n - 2] = c;
+  if (fixed) {
+    c.description = builtin_name;
   }
+  list.at(index) = c;
 }
 
 void extrn_prots(const std::filesystem::path& datadir) {
   Protocols protocols(datadir);
-  auto& externs = protocols.external();
+  auto& list = protocols.protocols();
 
   bool done = false;
   do {
     curses_out->Cls(ACS_CKBOARD);
     std::vector<ListBoxItem> items;
-    items.emplace_back("2. XModem (Internal)", 0, 2);
-    items.emplace_back("X. XModem CRC (Internal)", 0, 3);
-    items.emplace_back("Y. YModem (Internal)", 0, 4);
-    for (auto i = 0; i < wwiv::stl::ssize(externs); i++) {
-      items.emplace_back(fmt::format("{}. {} (External)", i + 6, prot_name(externs, i+6)), 0, i+6);
+    for (auto i = 0; i < wwiv::stl::ssize(list); i++) {
+      const auto& p = list[i];
+      const auto kind = p.internal == protocol_driver_t::none ? "External" : "Built-in";
+      items.emplace_back(fmt::format("{}. {} ({})", Protocols::number_of(i), p.description, kind),
+                         0, i);
     }
     CursesWindow* window(curses_out->window());
-    ListBox list(window, "Select Protocol", items);
+    ListBox list_box(window, "Select Protocol", items);
 
-    list.selection_returns_hotkey(true);
-    list.set_additional_hotkeys("DI");
-    list.set_help_items({{"Esc", "Exit"}, {"Enter", "Edit"}, {"D", "Delete"}, {"I", "Insert"} });
-    auto result = list.Run();
-    const auto max_protocol_number = size_int(externs) -1 + 6;
+    list_box.selection_returns_hotkey(true);
+    list_box.set_additional_hotkeys("DI");
+    list_box.set_help_items({{"Esc", "Exit"}, {"Enter", "Edit"}, {"D", "Delete"}, {"I", "Insert"} });
+    auto result = list_box.Run();
+    const auto num_external = ssize(list) - Protocols::kNumFixed;
 
     if (result.type == ListBoxResultType::HOTKEY) {
       switch (result.hotkey) {
       case 'D': {
-        if (!externs.empty()) {
-          if (items[result.selected].data() < 6) {
-            messagebox(curses_out->window(), "You can only delete external protocols.");
-            break;
-          }
-          auto prompt = fmt::format("Delete '{}' ?", items[result.selected].text());
-          auto yn = dialog_yn(window, prompt);
-          if (!yn) {
-            break;
-          }
-          auto pos = result.selected - 3; // 3 is the number of internal protocols listed.
-          erase_at(externs, pos);
-        }
-      } break;
-      case 'I': {
-        if (externs.size() >= Protocols::kMaxLegacyExternal) {
-          messagebox(curses_out->window(), "Too many external protocols.");
+        const auto index = items[result.selected].data();
+        if (index < Protocols::kNumFixed) {
+          messagebox(window, "The built-in protocols can't be deleted; set them to "
+                             "an external program instead.");
           break;
         }
-        auto prompt = fmt::format("Insert before which (6-{}) ? ", max_protocol_number + 1);
-        auto pos = dialog_input_number(curses_out->window(), prompt, 2, max_protocol_number + 1);
-        if (pos >= 6 && pos <= wwiv::stl::ssize(externs) + 6) {
-          size_t extern_pos = pos - 6;
-          if (extern_pos > externs.size()) {
-            externs.push_back({});
-          } else {
-            insert_at(externs, extern_pos, protocol_t{});
-          }
-          edit_prot(protocols, pos);
-        } else {
-          messagebox(curses_out->window(), fmt::format("Invalid entry: {}", pos));
+        if (!dialog_yn(window, fmt::format("Delete '{}' ?", items[result.selected].text()))) {
+          break;
         }
+        erase_at(list, index);
+      } break;
+      case 'I': {
+        if (num_external >= Protocols::kMaxLegacyExternal) {
+          messagebox(window, "Too many external protocols.");
+          break;
+        }
+        const auto first = Protocols::kFirstExternal;
+        const auto last = Protocols::number_of(ssize(list));
+        const auto prompt = fmt::format("Insert before which ({}-{}) ? ", first, last);
+        const auto num = dialog_input_number(window, prompt, first, last);
+        if (num < first || num > last) {
+          messagebox(window, fmt::format("Invalid entry: {}", num));
+          break;
+        }
+        // Numbers from kFirstExternal are positions kNumFixed and up.
+        const auto index = num - first + Protocols::kNumFixed;
+        insert_at(list, index, protocol_t{.description = "New protocol"});
+        edit_prot(protocols, index);
       } break;
       }
     } else if (result.type == ListBoxResultType::SELECTION) {
@@ -245,6 +201,7 @@ void extrn_prots(const std::filesystem::path& datadir) {
     }
   } while (!done);
 
+  // protocols.json, and nextern.dat and nintern.dat rebuilt from it.
   if (!protocols.Save()) {
     messagebox(curses_out->window(), "Unable to save the protocols.");
   }

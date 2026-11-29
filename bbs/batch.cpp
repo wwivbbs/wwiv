@@ -691,17 +691,23 @@ static void dszbatchul(bool bHangupAfterDl, const protocol_t& prot) {
 }
 
 void batch_download(int prot, bool hangup_after_dl) {
-  if (prot == WWIV_INTERNAL_PROT_YMODEM) {
-    if (const auto* o = internal_override(prot); o && !o->send_batch_command.empty()) {
-      dszbatchdl(hangup_after_dl, *o, prot_name(prot));
-    } else {
-      ymbatchdl(hangup_after_dl);
-    }
-  } else if (prot == WWIV_INTERNAL_PROT_ZMODEM) {
+  const auto* p = protocol(prot);
+  if (!p) {
+    return;
+  }
+  switch (p->internal) {
+  case protocol_driver_t::ymodem:
+    ymbatchdl(hangup_after_dl);
+    break;
+  case protocol_driver_t::zmodem:
     zmbatchdl(hangup_after_dl);
-  } else {
-    const auto& p = external_protocol(prot);
-    dszbatchdl(hangup_after_dl, p, p.description);
+    break;
+  case protocol_driver_t::none:
+    dszbatchdl(hangup_after_dl, *p, p->description);
+    break;
+  default:
+    // get_protocol() doesn't offer the other drivers for batches.
+    break;
   }
 }
 
@@ -779,7 +785,10 @@ int batchdl(int mode) {
         bout.nl(2);
         int i = get_protocol(xfertype::xf_up_batch);
         if (i > 0) {
-          dszbatchul(hangup_after_dl, external_protocol(i));
+          // Only external programs do batch uploads.
+          if (const auto* p = protocol(i); p && p->internal == protocol_driver_t::none) {
+            dszbatchul(hangup_after_dl, *p);
+          }
           if (!hangup_after_dl) {
             bout.printf("Your ratio is now: %-6.3f\r\n", a()->user()->ratio());
           }

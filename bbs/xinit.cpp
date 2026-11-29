@@ -416,9 +416,7 @@ bool Application::ReadConfig() {
 }
 
 void Application::read_protocols() {
-  Protocols p(config()->datadir());
-  externs = p.external();
-  over_intern = p.internal_overrides();
+  protocols = std::make_unique<Protocols>(config()->datadir());
 }
 
 void Application::read_arcs() {

@@ -120,8 +120,8 @@ public:
 
 void upload(int dn);
 /**
- * Sends the batch queue with protocol prot (from get_protocol): internal
- * Ymodem (or its override) or Zmodem, or an external protocol's batch send.
+ * Sends the batch queue with protocol prot (from get_protocol): the built-in
+ * Ymodem or Zmodem, or an external program's batch send command.
  */
 void batch_download(int prot, bool hangup_after_dl);
 int batchdl(int mode);

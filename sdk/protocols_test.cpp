@@ -20,6 +20,7 @@
 #include "core/file.h"
 #include "core/strings.h"
 #include "core/test/file_helper.h"
+#include "core/textfile.h"
 
 #include "sdk/filenames.h"
 #include "sdk/protocols.h"
@@ -30,6 +31,7 @@
 using namespace wwiv::core;
 using namespace wwiv::sdk;
 using namespace wwiv::strings;
+using wwiv::core::test::FileHelper;
 
 namespace {
 
@@ -58,18 +60,41 @@ template <typename T> std::vector<T> read_records(const std::filesystem::path& p
   return v;
 }
 
-} // namespace
-
-TEST(ProtocolsTest, NoFiles) {
-  wwiv::core::test::FileHelper helper;
-  const Protocols p(helper.TempDir());
-  EXPECT_TRUE(p.IsInitialized());
-  EXPECT_TRUE(p.external().empty());
-  EXPECT_EQ(Protocols::kNumInternalOverrides, static_cast<int>(p.internal_overrides().size()));
+void expect_builtin(const Protocols& p, int num, protocol_driver_t d) {
+  const auto* e = p.by_number(num);
+  ASSERT_NE(nullptr, e) << num;
+  EXPECT_EQ(d, e->internal) << num;
 }
 
-TEST(ProtocolsTest, LoadsLegacyDat) {
-  wwiv::core::test::FileHelper helper;
+} // namespace
+
+TEST(ProtocolsTest, Numbers) {
+  EXPECT_EQ(1, Protocols::number_of(0));
+  EXPECT_EQ(4, Protocols::number_of(3));
+  // 5 is Batch.
+  EXPECT_EQ(6, Protocols::number_of(4));
+  EXPECT_EQ(Protocols::kFirstExternal, Protocols::number_of(Protocols::kNumFixed));
+}
+
+TEST(ProtocolsTest, NoFiles_JustTheBuiltins) {
+  FileHelper helper;
+  const Protocols p(helper.TempDir());
+  EXPECT_TRUE(p.IsInitialized());
+  ASSERT_EQ(5u, p.protocols().size());
+  expect_builtin(p, 1, protocol_driver_t::ascii);
+  expect_builtin(p, 2, protocol_driver_t::xmodem);
+  expect_builtin(p, 3, protocol_driver_t::xmodem_crc);
+  expect_builtin(p, 4, protocol_driver_t::ymodem);
+  EXPECT_EQ(nullptr, p.by_number(Protocols::kBatch));
+  expect_builtin(p, 6, protocol_driver_t::zmodem);
+  EXPECT_EQ(nullptr, p.by_number(7));
+  EXPECT_EQ(nullptr, p.by_number(0));
+  EXPECT_EQ(6, p.max_number());
+}
+
+// The numbers users have saved keep meaning the same protocol.
+TEST(ProtocolsTest, LoadsLegacyDat_SameNumbers) {
+  FileHelper helper;
   const auto dir = helper.TempDir();
   write_records<newexternalrec>(FilePath(dir, NEXTERN_DAT),
                                 {legacy("Zmodem", "sz %3", 0), legacy("Kermit", "kermit %3", 7)});
@@ -80,22 +105,26 @@ TEST(ProtocolsTest, LoadsLegacyDat) {
   write_records<newexternalrec>(FilePath(dir, NINTERN_DAT), {ignored, {}, ymodem});
 
   const Protocols p(dir);
-  ASSERT_EQ(2u, p.external().size());
-  EXPECT_EQ("Zmodem", p.external().at(0).description);
-  EXPECT_EQ("sz %3", p.external().at(0).send_command);
-  EXPECT_EQ("rz %3", p.external().at(0).receive_command);
-  EXPECT_EQ(7, p.external().at(1).ok_exit_code);
-  EXPECT_EQ(chain_exec_mode_t::none, p.external().at(0).exec_mode);
-  ASSERT_EQ(3u, p.internal_overrides().size());
-  // Kept, but not used: it doesn't override the internal Xmodem.
-  EXPECT_EQ("sx %3", p.internal_overrides().at(Protocols::kOverrideXmodem).send_command);
-  EXPECT_FALSE(p.internal_overrides().at(Protocols::kOverrideXmodem).override_internal);
-  EXPECT_EQ("sb %3", p.internal_overrides().at(Protocols::kOverrideYmodem).send_command);
-  EXPECT_TRUE(p.internal_overrides().at(Protocols::kOverrideYmodem).override_internal);
+  ASSERT_EQ(7u, p.protocols().size());
+  expect_builtin(p, 2, protocol_driver_t::xmodem);
+  expect_builtin(p, 3, protocol_driver_t::xmodem_crc);
+  // The override became an external Ymodem.
+  const auto* y = p.by_number(4);
+  ASSERT_NE(nullptr, y);
+  EXPECT_EQ(protocol_driver_t::none, y->internal);
+  EXPECT_EQ("Ymodem", y->description);
+  EXPECT_EQ("sb %3", y->send_command);
+  expect_builtin(p, 6, protocol_driver_t::zmodem);
+  ASSERT_NE(nullptr, p.by_number(7));
+  EXPECT_EQ("Zmodem", p.by_number(7)->description);
+  EXPECT_EQ("sz %3", p.by_number(7)->send_command);
+  ASSERT_NE(nullptr, p.by_number(8));
+  EXPECT_EQ(7, p.by_number(8)->ok_exit_code);
+  EXPECT_EQ(8, p.max_number());
 }
 
 TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
-  wwiv::core::test::FileHelper helper;
+  FileHelper helper;
   const auto dir = helper.TempDir();
   {
     Protocols p(dir);
@@ -104,20 +133,21 @@ TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
     fdsz.send_command = "fdsz.sh %Z sz %3";
     fdsz.receive_command = "fdsz.sh %Z rz %3";
     fdsz.exec_mode = chain_exec_mode_t::sock_wwivfoss;
-    p.external().push_back(fdsz);
-    auto& ymodem = p.internal_overrides().at(Protocols::kOverrideYmodem);
-    ymodem.send_batch_command = "sb @%3";
-    ymodem.override_internal = true;
+    p.protocols().push_back(fdsz);
+    // An external program in Ymodem's place.
+    auto& y = p.protocols().at(3);
+    y.internal = protocol_driver_t::none;
+    y.send_batch_command = "sb @%3";
     ASSERT_TRUE(p.Save());
   }
   ASSERT_TRUE(File::Exists(FilePath(dir, PROTOCOLS_JSON)));
 
   const Protocols p(dir);
-  ASSERT_EQ(1u, p.external().size());
-  EXPECT_EQ("fdsz.sh %Z sz %3", p.external().at(0).send_command);
-  EXPECT_EQ(chain_exec_mode_t::sock_wwivfoss, p.external().at(0).exec_mode);
-  EXPECT_EQ("sb @%3",
-            p.internal_overrides().at(Protocols::kOverrideYmodem).send_batch_command);
+  ASSERT_NE(nullptr, p.by_number(7));
+  EXPECT_EQ("fdsz.sh %Z sz %3", p.by_number(7)->send_command);
+  EXPECT_EQ(chain_exec_mode_t::sock_wwivfoss, p.by_number(7)->exec_mode);
+  EXPECT_EQ(protocol_driver_t::none, p.by_number(4)->internal);
+  EXPECT_EQ("sb @%3", p.by_number(4)->send_batch_command);
 
   // Older tools read the .dat files.
   const auto externs = read_records<newexternalrec>(FilePath(dir, NEXTERN_DAT));
@@ -131,50 +161,48 @@ TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
   EXPECT_STREQ("sb @%3", interns.at(2).sendbatchfn);
 }
 
-// Saving keeps what the .dat files held: nextern.dat's flags, and
-// nintern.dat records that don't override anything.
-TEST(ProtocolsTest, LegacyDat_SavedBackUnchanged) {
-  wwiv::core::test::FileHelper helper;
-  const auto dir = helper.TempDir();
-  auto ext = legacy("Bimodem", "bi %3", 0);
-  ext.othr = othr_error_correct | othr_bimodem;
-  write_records<newexternalrec>(FilePath(dir, NEXTERN_DAT), {ext});
-  const auto unused = legacy("Xmodem ext", "sx %3", 0);
-  write_records<newexternalrec>(FilePath(dir, NINTERN_DAT), {unused, {}, {}});
-  {
-    Protocols p(dir);
-    ASSERT_TRUE(p.Save());
-  }
-  const auto externs = read_records<newexternalrec>(FilePath(dir, NEXTERN_DAT));
-  ASSERT_EQ(1u, externs.size());
-  EXPECT_EQ(othr_error_correct | othr_bimodem, externs.at(0).othr);
-  const auto interns = read_records<newexternalrec>(FilePath(dir, NINTERN_DAT));
-  ASSERT_EQ(3u, interns.size());
-  EXPECT_STREQ("sx %3", interns.at(0).sendfn);
-  EXPECT_EQ(0, interns.at(0).othr);
-}
-
 TEST(ProtocolsTest, JsonPreferredOverDat) {
-  wwiv::core::test::FileHelper helper;
+  FileHelper helper;
   const auto dir = helper.TempDir();
   {
     Protocols p(dir);
-    p.external().push_back({.description = "From JSON"});
+    p.protocols().push_back({.description = "From JSON"});
     ASSERT_TRUE(p.Save());
   }
   write_records<newexternalrec>(FilePath(dir, NEXTERN_DAT), {legacy("From DAT", "sz", 0)});
   const Protocols p(dir);
-  ASSERT_EQ(1u, p.external().size());
-  EXPECT_EQ("From JSON", p.external().at(0).description);
+  ASSERT_NE(nullptr, p.by_number(7));
+  EXPECT_EQ("From JSON", p.by_number(7)->description);
 }
 
-TEST(ProtocolsTest, NoOverrides_RemovesNintern) {
-  wwiv::core::test::FileHelper helper;
+TEST(ProtocolsTest, NoExternalSlots_RemovesNintern) {
+  FileHelper helper;
   const auto dir = helper.TempDir();
   write_records<newexternalrec>(FilePath(dir, NINTERN_DAT), {{}, {}, {}});
   Protocols p(dir);
   ASSERT_TRUE(p.Save());
   EXPECT_FALSE(File::Exists(FilePath(dir, NINTERN_DAT)));
+}
+
+// A hand-edited protocols.json that lost a fixed slot gets it back, so the
+// numbers after it don't shift.
+TEST(ProtocolsTest, Json_MissingFixedSlot_Restored) {
+  FileHelper helper;
+  const auto dir = helper.TempDir();
+  {
+    TextFile f(FilePath(dir, PROTOCOLS_JSON), "wt");
+    f.Write(R"json({"version": 1, "protocols": [
+      {"description": "ASCII", "internal": "ascii"},
+      {"description": "Xmodem", "internal": "xmodem"},
+      {"description": "Ymodem", "internal": "ymodem"},
+      {"description": "Zmodem (Internal)", "internal": "zmodem"},
+      {"description": "sexyz", "send_command": "sexyz %h sz %3"}]})json");
+  }
+  const Protocols p(dir);
+  expect_builtin(p, 3, protocol_driver_t::xmodem_crc);
+  expect_builtin(p, 4, protocol_driver_t::ymodem);
+  ASSERT_NE(nullptr, p.by_number(7));
+  EXPECT_EQ("sexyz", p.by_number(7)->description);
 }
 
 TEST(ProtocolsTest, ExecFlags) {
