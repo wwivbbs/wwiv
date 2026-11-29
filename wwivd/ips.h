@@ -96,6 +96,8 @@ private:
   sdk::wwivd_blocking_t b_;
   std::filesystem::path datadir_;
   std::map<std::string, std::multiset<time_t>> sessions_;
+  // When sessions_ was last cleared of addresses with no recent connections.
+  time_t last_sweep_{0};
   std::map<std::string, auto_blocked_entry_t> auto_blocked_;
   Clock& clock_;
   // Lock order: mu_, then BadIp's lock (escalate_block_locked calls

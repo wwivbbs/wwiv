@@ -187,25 +187,27 @@ bool AutoBlocker::Connection(const std::string& ip) {
 
   const auto auto_bl_sessions = b_.auto_bl_sessions;
   const auto auto_bl_seconds = b_.auto_bl_seconds;
-  const auto oldest_in_window = now.to_time_t() - auto_bl_seconds;
+  const auto now_t = now.to_time_t();
+  const auto oldest_in_window = now_t - auto_bl_seconds;
+  const auto drop_old = [oldest_in_window](std::multiset<time_t>& times) {
+    times.erase(times.begin(), times.lower_bound(oldest_in_window));
+  };
+
+  // Forget addresses whose connections have all aged out, at most once
+  // per window, so sessions_ doesn't keep every address ever seen.
+  if (now_t - last_sweep_ >= auto_bl_seconds) {
+    last_sweep_ = now_t;
+    std::erase_if(sessions_, [&](auto& kv) {
+      drop_old(kv.second);
+      return kv.second.empty();
+    });
+  }
 
   auto& s = sessions_[ip];
-  s.emplace(now.to_time_t());
-  if (s.size() == 1) {
-    VLOG(1) << "OK: num sessions: " << size_int(s);
-    return true;
-  }
-
-  for (auto iter = s.begin(); iter != s.end();) {
-    if (*iter < oldest_in_window) {
-      VLOG(1) << "Erasing old session for IP: " << ip;
-      iter = s.erase(iter);
-    } else {
-      ++iter;
-    }
-  }
-
-  if (ssize(s) >= auto_bl_sessions) {
+  drop_old(s);
+  s.emplace(now_t);
+  // A connection on its own is never a burst, whatever auto_bl_sessions is.
+  if (s.size() > 1 && ssize(s) >= auto_bl_sessions) {
     LOG(INFO) << "Blocking since we have " << s.size() << " sessions within " << auto_bl_seconds
               << " seconds.";
     // Don't do the hard block here, just escalate.

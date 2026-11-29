@@ -199,6 +199,7 @@ TEST(AutoBlock, Escalate_All) {
 
   clock.tick(241s);
   blocker.Connection("1.1.1.1");
+  blocker.Connection("1.1.1.1");
   EXPECT_FALSE(blocker.blocked("1.1.1.1"));
   // blocked permanently yet.
   EXPECT_TRUE(bip->IsBlocked("1.1.1.1"));
@@ -221,10 +222,34 @@ TEST(AutoBlock, ShouldNotBlock) {
   auto bip = std::make_shared<BadIp>(fn, clock);
   AutoBlocker blocker(bip, b, helper.TempDir(), clock);
   EXPECT_FALSE(bip->IsBlocked("1.1.1.1"));
-  blocker.Connection("1.1.1.1");
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
   clock.tick(2s);
-  blocker.Connection("1.1.1.1");
+  // The first connection has aged out, so this one is on its own.
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_FALSE(blocker.blocked("1.1.1.1"));
   EXPECT_FALSE(bip->IsBlocked("1.1.1.1"));
+}
+
+// Addresses with no recent connections are forgotten.
+TEST(AutoBlock, ForgetsQuietAddresses) {
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.auto_bl_seconds = 10;
+  b.auto_bl_sessions = 3;
+  wwiv::core::test::FileHelper helper;
+  const auto fn = helper.CreateTempFile("badip.txt", "");
+  FakeClock clock(DateTime::now());
+  auto bip = std::make_shared<BadIp>(fn, clock);
+  AutoBlocker blocker(bip, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("1.1.1.1"));
+  EXPECT_TRUE(blocker.Connection("2.2.2.2"));
+  EXPECT_EQ(2u, blocker.recent_sessions().size());
+
+  clock.tick(11s);
+  EXPECT_TRUE(blocker.Connection("3.3.3.3"));
+  const auto recent = blocker.recent_sessions();
+  ASSERT_EQ(1u, recent.size());
+  EXPECT_TRUE(recent.contains("3.3.3.3"));
 }
 
 // Connections in the same second each count toward auto_bl_sessions.

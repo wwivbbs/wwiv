@@ -48,13 +48,10 @@ Done and tested on Linux. The Windows parts (`wwivd_win.cpp`, `core/pipe_win32.c
 
 ## Phase 4: correctness bugs
 
-- [x] `AutoBlocker` keeps each address's recent connections in a `std::set<time_t>`, so any number of connections in the same second count as one, and a burst never triggers the auto-block. Keep a count (or a `std::multiset`). (Now a `multiset`. That exposed a second bug: an address already moved to `badip.txt` started a new auto-block, so `Connection` now refuses it.)
+- [x] `AutoBlocker` keeps each address's recent connections in a `std::set<time_t>`, so any number of connections in the same second count as one, and a burst never triggers the auto-block. Keep a count (or a `std::multiset`). (Now a `multiset`. That exposed a second bug: an address already moved to `badip.txt` started a new auto-block, so `Connection` now refuses it. It also prunes old connections before counting (a stale one made a lone connection count as a burst), and forgets addresses with no recent connections.)
 - [x] `nets.cpp`: `network_number` only increments for wwivnet and ftn networks, so `@T` is wrong when an internet or news network comes earlier in the list. (Uses `Network::network_number()`.)
 - [x] `DoMatrixLogon` hides BBSes that need ANSI from non-ANSI callers but still accepts their key. (`MatrixEntryForKey`.)
 - [ ] `use_dns_rbl` / `dns_rbl_server` default to on but are never checked. Implement the check or remove the setting.
-- [ ] `AutoBlocker::Connection` returns early on `size() == 1` before pruning old entries. With `auto_bl_sessions = 1`, every connection after an address's first is blocked, however far apart (`AutoBlock.ShouldNotBlock` only checks `badip.txt`, so it misses this). Prune first, then compare.
-- [ ] `AutoBlocker::sessions_` keeps an entry for every address that has ever connected. Drop addresses whose sessions have all aged out.
-- [ ] FTN callouts key `last_contact` by network number, and the network list is re-read on every pass. If `networks.json` is reordered while wwivd runs, a network inherits another's last call-out times. Key by network name (or UUID) instead.
 - [x] `SysopHandler`'s "last user" is really the highest user number among instances. (Now the last line of `laston.txt`.)
 - [x] `consoleHandlerNames[dwCtrlType]` reads out of bounds for unexpected values (Windows).
 

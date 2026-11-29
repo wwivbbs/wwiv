@@ -32,7 +32,9 @@ What's New in WWIV 5.10.0 (2026)
   groups. If you run wwivd as root, make sure that user exists.
 * wwivd: the auto-blocker now counts every connection, even several in
   the same second (a burst used to count as one and was never blocked).
-  An address that has moved to badip.txt no longer starts a new auto-block.
+  An address that has moved to badip.txt no longer starts a new auto-block,
+  and a single connection after a quiet spell is no longer blocked when
+  "# connects needed to block" is 1.
 * wwivd: @T in the network callout command is now the network's real
   number. It was wrong when an internet or news network came earlier in
   the network list.

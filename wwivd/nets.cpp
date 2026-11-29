@@ -95,8 +95,10 @@ static void one_net_ftn_callout(const Config& config, const Network& net, const 
   // 3. We should look for outbound files to other addresses we don't
   // know about and then figure out how to contact them (since their
   // address is in the nodelist_.
-  static std::map<int, std::map<fido::FidoAddress, time_t>> last_contact;
-  auto& current_last_contact = last_contact[network_number];
+  // Keyed by name, not number: the network list is re-read on every pass,
+  // and a network's number changes if networks.json is reordered.
+  static std::map<std::string, std::map<fido::FidoAddress, time_t>> last_contact;
+  auto& current_last_contact = last_contact[net.name];
 
   for (const auto& [address, node_config] : callout.node_configs_map()) {
     if (sessions.stopping()) {
