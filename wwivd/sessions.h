@@ -23,6 +23,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <list>
 #include <mutex>
@@ -44,6 +45,12 @@ using child_process_t = void*;
 /** A child process: its pid, which is also its process group id. */
 using child_process_t = int;
 #endif
+
+/**
+ * Sessions' id for a registered child. Unlike a pid or a HANDLE value, it's
+ * never reused, so it can't name a later child. 0 is never an id.
+ */
+using child_id_t = std::uint64_t;
 
 // Per platform, in wwivd_{unix,win,os2}.cpp.
 /**
@@ -143,19 +150,21 @@ public:
   [[nodiscard]] WatchedSocket watch(core::SocketHandle sock);
 
   /**
-   * Registers a child that a session thread is waiting on. what (from
-   * DescribeChild) names it in the shutdown log. Returns false when stop()
-   * has begun, in which case the child has already been hung up (or
-   * killed). Call remove_child before reaping it.
+   * Registers a child that a session thread is waiting on, and returns its
+   * id. what (from DescribeChild) names it in the shutdown log. Once stop()
+   * has begun, the child is hung up (or killed) at once. Call remove_child
+   * before reaping it.
    */
-  bool add_child(child_process_t child, std::string what);
+  child_id_t add_child(child_process_t child, std::string what);
   void remove_child(child_process_t child);
   /**
-   * Ends child now (as KillChild does) if it's still registered. Since
-   * remove_child comes before the child is reaped (and its handle closed),
-   * this never signals a process that has gone. Returns whether it did.
+   * Ends the child with this id now (as KillChild does), if it's still
+   * registered. remove_child comes before a child is reaped (and its handle
+   * closed), and ids aren't reused, so this never reaches a process that has
+   * gone, or a later child that got its pid or HANDLE value. Returns
+   * whether it did.
    */
-  bool kill_child(child_process_t child);
+  bool kill_child(child_id_t id);
 
   /** True once stop() has begun. */
   [[nodiscard]] bool stopping() const;
@@ -188,6 +197,7 @@ private:
   };
   struct child_t {
     child_process_t process;
+    child_id_t id;
     std::string what;
     std::chrono::steady_clock::time_point started;
   };
@@ -206,6 +216,7 @@ private:
   phase_t phase_{phase_t::running};
   std::set<SOCKET> sockets_;
   std::vector<child_t> children_;
+  child_id_t last_child_id_{0};
   std::list<thread_t> threads_;
 };
 
@@ -223,7 +234,7 @@ public:
   HangupWatchdog(Sessions* sessions, std::chrono::milliseconds grace)
       : sessions_(sessions), grace_(grace) {}
 
-  void started(child_process_t child);
+  void started(child_id_t child);
   /** The child has exited. Safe to call more than once. */
   void exited();
   /**
@@ -237,7 +248,7 @@ private:
   const std::chrono::milliseconds grace_;
   std::mutex mu_;
   std::condition_variable cv_;
-  std::optional<child_process_t> child_;
+  child_id_t child_{0};
   bool exited_{false};
 };
 

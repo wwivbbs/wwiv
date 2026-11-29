@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "core/file.h"
 #include "core/net.h"
+#include "core/scope_exit.h"
 #include "core/socket_connection.h"
 #include "core/strings.h"
 #include "core/test/file_helper.h"
@@ -39,6 +40,7 @@
 #include <grp.h>
 #include <pwd.h>
 #include <string>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <thread>
@@ -332,16 +334,6 @@ void stop(pid_t pid) {
   waitpid(pid, nullptr, 0);
 }
 
-bool eventually(const std::function<bool()>& f) {
-  for (auto i = 0; i < 100; i++) {
-    if (f()) {
-      return true;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  }
-  return f();
-}
-
 } // namespace
 
 TEST(NodeProcessTest, IdentifiesItself) {
@@ -372,6 +364,10 @@ TEST(NodeProcessTest, ReusedPid) {
 
 // The shell (the group's leader) can exit while what it started runs on.
 TEST(NodeProcessTest, GroupOutlivesItsLeader) {
+  // Orphans come to this process, not to a PID 1 that may never reap them
+  // (a container without an init), so the test can reap the grandchild.
+  ASSERT_EQ(0, prctl(PR_SET_CHILD_SUBREAPER, 1));
+  auto not_subreaper = finally([] { prctl(PR_SET_CHILD_SUBREAPER, 0); });
   int fds[2];
   ASSERT_EQ(0, pipe(fds));
   const auto leader = fork();
@@ -390,13 +386,32 @@ TEST(NodeProcessTest, GroupOutlivesItsLeader) {
   ASSERT_EQ(static_cast<ssize_t>(sizeof bbs), read(fds[0], &bbs, sizeof bbs));
   close(fds[0]);
   close(fds[1]);
+  // Until it's reaped, the leader is still there to identify.
+  const auto p = IdentifyProcess(leader);
+  ASSERT_TRUE(p);
   waitpid(leader, nullptr, 0);
 
-  const node_process_t p{leader, 0};
   EXPECT_FALSE(IdentifyProcess(leader));
-  EXPECT_TRUE(NodeProcessRunning(p));
+  EXPECT_TRUE(NodeProcessRunning(*p));
   kill(-leader, SIGKILL);
-  EXPECT_TRUE(eventually([&] { return !NodeProcessRunning(p); }));
+  EXPECT_EQ(bbs, waitpid(bbs, nullptr, 0));
+  EXPECT_FALSE(NodeProcessRunning(*p));
+}
+
+// A pid alone (no start time) could be any later process's.
+TEST(NodeProcessTest, PidAloneIsNotTrusted) {
+  auto me = *IdentifyProcess(getpid());
+  EXPECT_TRUE(NodeProcessRunning(me));
+  me.start_time = 0;
+  EXPECT_FALSE(NodeProcessRunning(me));
+}
+
+// From an earlier boot, the same pid and start time are someone else's.
+TEST(NodeProcessTest, EarlierBoot) {
+  auto me = *IdentifyProcess(getpid());
+  EXPECT_FALSE(me.boot_id.empty());
+  me.boot_id = "an-earlier-boot";
+  EXPECT_FALSE(NodeProcessRunning(me));
 }
 
 TEST(ExecCommandAndWaitTest, ReportsTheChildsPid) {
@@ -408,7 +423,7 @@ TEST(ExecCommandAndWaitTest, ReportsTheChildsPid) {
   const wwivd_config_t wc{};
   EXPECT_TRUE(ExecCommandAndWait(wc, nodes, fmt::format("echo $$ > '{}'", out.string()), "[test] ",
                                  1, SocketHandle{}, {}, nullptr,
-                                 [&](int pid, child_process_t) { started_pid = pid; }));
+                                 [&](int pid, child_id_t) { started_pid = pid; }));
   TextFile tf(out, "rt");
   ASSERT_TRUE(tf.IsOpen());
   EXPECT_EQ(StrCat(started_pid, "\n"), tf.ReadFileIntoString());
@@ -429,10 +444,12 @@ TEST(NodeManagerTest, LeftoverNodeIsKeptUntilItExits) {
   EXPECT_TRUE(File::Exists(sem));
 
   stop(pid);
-  EXPECT_TRUE(nodes.AcquireNode(node, "1.2.3.4"));
-  EXPECT_EQ(0, node);
+  // Shown (and counted) as free once it exits, before any caller comes.
+  EXPECT_EQ(0, nodes.nodes_used());
   EXPECT_FALSE(File::Exists(sem));
   EXPECT_FALSE(nodes.status_for_copy(0).leftover);
+  EXPECT_TRUE(nodes.AcquireNode(node, "1.2.3.4"));
+  EXPECT_EQ(0, node);
 }
 
 TEST(CheckNodeSemaphoresTest, KeepsOnlyRunningNodes) {

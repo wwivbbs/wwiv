@@ -61,13 +61,13 @@ void signal_handler(int mysignal);
  * so that shutdown can hang it up. On Unix the child gets its own process
  * group, so that reaches whatever it starts too.
  *
- * started, when given, is called with the child's pid, and the child as
- * Sessions knows it, once it is running.
+ * started, when given, is called as soon as the child is running, with its
+ * pid and its id in sessions (0 without sessions).
  */
 bool ExecCommandAndWait(
     const wwiv::sdk::wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
     const std::string& cmd, const std::string& pid, int node_number, wwiv::core::SocketHandle sock,
     const std::filesystem::path& working_dir = {}, wwiv::wwivd::Sessions* sessions = nullptr,
-    const std::function<void(int pid, wwiv::wwivd::child_process_t child)>& started = {});
+    const std::function<void(int pid, wwiv::wwivd::child_id_t child)>& started = {});
 
 #endif

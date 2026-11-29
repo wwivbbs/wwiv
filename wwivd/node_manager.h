@@ -58,6 +58,12 @@ struct NodeStatus {
   bool connected = false;
   /** Whether wwivd has given this node out, so it isn't free for a new caller. */
   bool acquired = false;
+  /**
+   * Whether instance.dat showed the BBS online on this node when last read
+   * (by /instances), which also keeps it from a new caller: a sysop's local
+   * session, say. Cleared when the node is released, as it was before.
+   */
+  bool instance_online = false;
   int user_number = 0;
   /**
    * A node's process left running by an earlier wwivd (and its nodeinuse
@@ -84,12 +90,12 @@ public:
 
   [[nodiscard]] static std::string status_string(const NodeStatus& n);
 
-  [[nodiscard]] std::vector<std::string> status_lines() const;
+  [[nodiscard]] std::vector<std::string> status_lines();
 
   // Updates the node statuses from the BBS.
   [[nodiscard]] bool update_nodes();
 
-  [[nodiscard]] std::vector<NodeStatus> nodes() const;
+  [[nodiscard]] std::vector<NodeStatus> nodes();
 
   [[nodiscard]] NodeStatus& status_for_unlocked(int node);
 
@@ -100,7 +106,7 @@ public:
 
   void clear_node(int node);
 
-  [[nodiscard]] int nodes_used() const;
+  [[nodiscard]] int nodes_used();
 
   /**
    * Gives out a free node. A node left running by an earlier wwivd is freed
@@ -130,7 +136,10 @@ private:
   bool wwiv_bbs_{ false };
   std::map<int, NodeStatus> nodes_;
 
-  /** Frees leftover nodes whose process has exited. Called with mu_ held. */
+  /**
+   * Frees leftover nodes whose process has exited, so they're shown and
+   * counted as free too, not only given out again. Called with mu_ held.
+   */
   void free_finished_leftovers_locked();
 
   mutable std::mutex mu_;

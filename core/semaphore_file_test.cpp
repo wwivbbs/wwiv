@@ -95,7 +95,14 @@ TEST(SemaphoreFileTest, Rewrite) {
   EXPECT_TRUE(sem.rewrite("short"));
 #ifndef _WIN32
   // Windows won't open it again by name while it's held.
+  {
+    TextFile tf(sem.path(), "rt");
+    EXPECT_EQ("short", tf.ReadFileIntoString());
+  }
+  EXPECT_TRUE(sem.rewrite("a much longer second text"));
   TextFile tf(sem.path(), "rt");
-  EXPECT_EQ("short", tf.ReadFileIntoString());
+  EXPECT_EQ("a much longer second text", tf.ReadFileIntoString());
+#else
+  EXPECT_TRUE(sem.rewrite("a much longer second text"));
 #endif
 }

@@ -23,12 +23,14 @@
 using namespace wwiv::wwivd;
 
 TEST(NodeSemaphoreTextTest, RoundTrip) {
-  const auto text = NodeSemaphoreText("[12] ", "1.2.3.4", node_process_t{345, 678901234567ull});
+  const auto text =
+      NodeSemaphoreText("[12] ", "1.2.3.4", node_process_t{345, 678901234567ull, "6d3f-boot-id"});
   EXPECT_EQ(0u, text.find("Created by pid: [12] \nremote peer: 1.2.3.4\n")) << text;
   const auto p = ParseNodeSemaphoreText(text);
   ASSERT_TRUE(p);
   EXPECT_EQ(345, p->pid);
   EXPECT_EQ(678901234567ull, p->start_time);
+  EXPECT_EQ("6d3f-boot-id", p->boot_id);
 }
 
 // Written before the node's process started, or by an older wwivd.

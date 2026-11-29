@@ -115,6 +115,18 @@ void wwiv::wwivd::KillChild(child_process_t child) {
   }
 }
 
+// This boot's id (Linux), or empty.
+static std::string boot_id() {
+#ifdef __linux__
+  std::ifstream f("/proc/sys/kernel/random/boot_id");
+  std::string id;
+  std::getline(f, id);
+  return StringTrim(id);
+#else
+  return {};
+#endif
+}
+
 std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int pid) {
   if (pid <= 0 || (kill(pid, 0) == -1 && errno != EPERM)) {
     return std::nullopt;
@@ -133,21 +145,23 @@ std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int pid)
     if (fields.size() > 19 &&
         std::from_chars(fields[19].data(), fields[19].data() + fields[19].size(), start).ec ==
             std::errc{}) {
-      return node_process_t{pid, start};
+      return node_process_t{pid, start, boot_id()};
     }
   }
 #endif
-  return node_process_t{pid, 0};
+  return node_process_t{pid, 0, boot_id()};
 }
 
 bool wwiv::wwivd::NodeProcessRunning(const node_process_t& process) {
-  if (process.pid <= 0) {
+  // Without a start time, or from an earlier boot (pids start over), the pid
+  // could be anyone's.
+  if (process.pid <= 0 || process.start_time == 0 || process.boot_id != boot_id()) {
     return false;
   }
   if (const auto now = IdentifyProcess(process.pid)) {
     // A different start time means the pid was reused. Then its process
     // group is gone too: the pid couldn't be reused while the group lived.
-    return process.start_time == 0 || now->start_time == 0 || now->start_time == process.start_time;
+    return now->start_time == process.start_time;
   }
   // The shell can be gone while the BBS (or a door) it started runs on in
   // its process group, whose id stays taken until the last of them exits.
@@ -221,8 +235,7 @@ static std::string shell_quote(const std::string& s) {
 bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
-                        Sessions* sessions,
-                        const std::function<void(int, child_process_t)>& started) {
+                        Sessions* sessions, const std::function<void(int, child_id_t)>& started) {
   // Its own process group, so a hangup reaches the BBS even when sh
   // doesn't exec it, and whatever it starts.
   posix_spawnattr_t attr;
@@ -285,15 +298,14 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
                << "': " << strerror(ret);
     return false;
   }
-  node_manager.set_pid(node_number, child_pid);
+  // Register and record it first: wwivd could be killed at any moment.
   const auto what = DescribeChild(child_pid, node_number, cmd);
-  LOG(INFO) << pid << "Started " << what;
-  if (sessions) {
-    sessions->add_child(child_pid, what);
-  }
+  const auto id = sessions ? sessions->add_child(child_pid, what) : child_id_t{0};
   if (started) {
-    started(child_pid, child_pid);
+    started(child_pid, id);
   }
+  node_manager.set_pid(node_number, child_pid);
+  LOG(INFO) << pid << "Started " << what;
   VLOG(2) << pid << "before waitpid";
   // Wait without reaping, so the pid can't be reused until the child is no
   // longer registered for shutdown to signal.

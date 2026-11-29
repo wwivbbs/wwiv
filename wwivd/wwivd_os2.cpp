@@ -96,8 +96,7 @@ bool wwiv::wwivd::NodeProcessRunning(const node_process_t&) { return false; }
 bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
-                        Sessions* sessions,
-                        const std::function<void(int, child_process_t)>& started) {
+                        Sessions* sessions, const std::function<void(int, child_id_t)>& started) {
 
   LOG(INFO) << pid << "Invoking Command Line (Win32):" << cmd;
 
@@ -163,13 +162,12 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
 
   RESULTCODES code;  // Result code for the child process
   PID pidOut = child_pid;
-  node_manager.set_pid(node_number, child_pid);
-  if (sessions) {
-    sessions->add_child(child_pid, DescribeChild(child_pid, node_number, cmd));
-  }
+  const auto what = DescribeChild(child_pid, node_number, cmd);
+  const auto id = sessions ? sessions->add_child(child_pid, what) : child_id_t{0};
   if (started) {
-    started(child_pid, child_pid);
+    started(child_pid, id);
   }
+  node_manager.set_pid(node_number, child_pid);
 
   if(APIRET rc = DosWaitChild(DCWA_PROCESS, DCWW_WAIT, &code, &pidOut, child_pid); rc != NO_ERROR) {
     LOG(ERROR) << "DosWaitChild failed: Error: " << rc;

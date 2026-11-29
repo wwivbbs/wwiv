@@ -103,17 +103,16 @@ SemaphoreFile SemaphoreFile::acquire(const std::filesystem::path& filepath,
 
 bool SemaphoreFile::rewrite(const std::string& text) {
   // Through fd_: on Windows the file is opened for delete on close, so it
-  // can't be opened again by name.
+  // can't be opened again by name. Write over the old text, then cut it to
+  // length, so the file is never left empty for a reader.
+  const auto size = wwiv::stl::size_int(text);
 #ifdef _WIN32
-  if (_lseek(fd_, 0, SEEK_SET) == -1 || _chsize(fd_, 0) != 0) {
-    return false;
-  }
+  return _lseek(fd_, 0, SEEK_SET) != -1 && write(fd_, text.c_str(), size) == size &&
+         _chsize(fd_, size) == 0;
 #else
-  if (lseek(fd_, 0, SEEK_SET) == -1 || ftruncate(fd_, 0) != 0) {
-    return false;
-  }
+  return lseek(fd_, 0, SEEK_SET) != -1 && write(fd_, text.c_str(), size) == size &&
+         ftruncate(fd_, size) == 0;
 #endif
-  return write(fd_, text.c_str(), wwiv::stl::size_int(text)) == wwiv::stl::ssize(text);
 }
 
 SemaphoreFile::SemaphoreFile(std::filesystem::path path, int fd)

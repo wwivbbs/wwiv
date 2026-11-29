@@ -29,12 +29,14 @@ namespace wwiv::wwivd {
 
 static constexpr char kNodePid[] = "node pid: ";
 static constexpr char kNodeStarted[] = "node started: ";
+static constexpr char kNodeBoot[] = "node boot: ";
 
 std::string NodeSemaphoreText(const std::string& wwivd_pid, const std::string& remote_peer,
                               const std::optional<node_process_t>& process) {
   auto text = fmt::format("Created by pid: {}\nremote peer: {}\n", wwivd_pid, remote_peer);
   if (process) {
-    text += fmt::format("{}{}\n{}{}\n", kNodePid, process->pid, kNodeStarted, process->start_time);
+    text += fmt::format("{}{}\n{}{}\n{}{}\n", kNodePid, process->pid, kNodeStarted,
+                        process->start_time, kNodeBoot, process->boot_id);
   }
   return text;
 }
@@ -61,6 +63,8 @@ std::optional<node_process_t> ParseNodeSemaphoreText(const std::string& text) {
       p.pid = *pid;
     } else if (const auto start = number_after<std::uint64_t>(line, kNodeStarted)) {
       p.start_time = *start;
+    } else if (line.starts_with(kNodeBoot)) {
+      p.boot_id = StringTrim(line.substr(sizeof kNodeBoot - 1));
     }
   }
   if (p.pid <= 0) {

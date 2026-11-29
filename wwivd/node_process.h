@@ -35,6 +35,11 @@ struct node_process_t {
    * process that got the same pid. 0 when the platform can't say.
    */
   std::uint64_t start_time{0};
+  /**
+   * Which boot it's from (Linux's boot_id), since start times count from
+   * boot and pids are handed out again after a reboot. Empty if unknown.
+   */
+  std::string boot_id;
 };
 
 /** The text of a nodeinuse.N file: who made it, for whom, and (once known) the node's process. */
@@ -53,8 +58,12 @@ struct node_process_t {
 /**
  * True while the node's process, or anything it started, is still running.
  * On Unix that includes its process group, which outlives the shell when a
- * BBS or door it started is still going. Always false where this can't
- * tell (Windows and OS/2), so a node is never kept for good.
+ * BBS or door it started is still going.
+ *
+ * A pid alone isn't trusted: without a start time (so on Unix other than
+ * Linux, or when /proc can't be read) this is false, so a node is never
+ * kept by some later process that got the same pid. Always false on Windows
+ * and OS/2.
  */
 [[nodiscard]] bool NodeProcessRunning(const node_process_t& process);
 

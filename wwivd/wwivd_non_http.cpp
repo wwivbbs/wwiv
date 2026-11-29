@@ -316,7 +316,7 @@ static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
                        const std::string& working_dir, const std::shared_ptr<NodeManager>& nodes,
                        int node_number, WatchedSocket sock, ConnectionType connection_type,
                        const std::string& remote_peer, Sessions* sessions,
-                       const std::function<void(int, child_process_t)>& started = {}) {
+                       const std::function<void(int, child_id_t)>& started = {}) {
 
   const auto wwiv_pid = fmt::format("[{}] ", get_pid());
   nodes->set_node(node_number, connection_type, StrCat("Connected: ", remote_peer));
@@ -368,8 +368,8 @@ static bool launch_node(const Config& config, const wwivd_config_t& wc,
         sem_path, NodeSemaphoreText(wwiv_pid, remote_peer, std::nullopt), std::chrono::seconds(60));
     // Record the node's process, so a wwivd started while it still runs
     // (after this one was killed) leaves the node to it.
-    const auto started = [&](int pid, child_process_t) {
-      const auto process = IdentifyProcess(pid).value_or(node_process_t{pid, 0});
+    const auto started = [&](int pid, child_id_t) {
+      const auto process = IdentifyProcess(pid).value_or(node_process_t{pid, 0, ""});
       if (!semaphore_file.rewrite(NodeSemaphoreText(wwiv_pid, remote_peer, process))) {
         LOG(WARNING) << "Unable to record node #" << node_number << "'s pid in " << sem_path;
       }
@@ -406,7 +406,7 @@ static bool launch_node(const Config& config, const wwivd_config_t& wc,
     // by shutting it down, which ends the relay and closes the pipes.
     auto result =
         launch_cmd(wc, raw_cmd, working_dir, nodes, node_number, WatchedSocket{}, connection_type,
-                   remote_peer, sessions, [&](int pid, child_process_t child) {
+                   remote_peer, sessions, [&](int pid, child_id_t child) {
                      started(pid, child);
                      watchdog.started(child);
                    });

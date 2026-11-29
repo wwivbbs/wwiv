@@ -122,8 +122,7 @@ bool wwiv::wwivd::NodeProcessRunning(const node_process_t&) { return false; }
 bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
-                        Sessions* sessions,
-                        const std::function<void(int, child_process_t)>& started) {
+                        Sessions* sessions, const std::function<void(int, child_id_t)>& started) {
 
   LOG(INFO) << pid << "Invoking Command Line (Win32):" << cmd;
 
@@ -207,14 +206,12 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
     return false;
   }
 
-  node_manager.set_pid(node_number, pi.dwProcessId);
-  if (sessions) {
-    sessions->add_child(pi.hProcess,
-                        DescribeChild(static_cast<int>(pi.dwProcessId), node_number, cmd));
-  }
+  const auto what = DescribeChild(static_cast<int>(pi.dwProcessId), node_number, cmd);
+  const auto id = sessions ? sessions->add_child(pi.hProcess, what) : child_id_t{0};
   if (started) {
-    started(static_cast<int>(pi.dwProcessId), pi.hProcess);
+    started(static_cast<int>(pi.dwProcessId), id);
   }
+  node_manager.set_pid(node_number, pi.dwProcessId);
 
   // Wait until child process exits.
   auto dwExitCode = WaitForSingleObject(pi.hProcess, INFINITE);

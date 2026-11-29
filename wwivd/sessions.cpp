@@ -110,20 +110,21 @@ std::string DescribeChild(int pid, int node_number, const std::string& cmd) {
   return fmt::format("pid {}: {}", pid, cmd);
 }
 
-bool Sessions::add_child(child_process_t child, std::string what) {
+child_id_t Sessions::add_child(child_process_t child, std::string what) {
   std::lock_guard lock(mu_);
-  children_.push_back({child, std::move(what), std::chrono::steady_clock::now()});
+  const auto id = ++last_child_id_;
+  children_.push_back({child, id, std::move(what), std::chrono::steady_clock::now()});
   switch (phase_) {
   case phase_t::running:
-    return true;
+    break;
   case phase_t::hanging_up:
     HangupChild(child);
-    return false;
+    break;
   case phase_t::killing:
     KillChild(child);
-    return false;
+    break;
   }
-  return false;
+  return id;
 }
 
 void Sessions::remove_child(child_process_t child) {
@@ -134,16 +135,17 @@ void Sessions::remove_child(child_process_t child) {
   }
 }
 
-bool Sessions::kill_child(child_process_t child) {
+bool Sessions::kill_child(child_id_t id) {
   std::lock_guard lock(mu_);
-  if (std::ranges::find(children_, child, &child_t::process) == children_.end()) {
+  const auto it = std::ranges::find(children_, id, &child_t::id);
+  if (it == children_.end()) {
     return false;
   }
-  KillChild(child);
+  KillChild(it->process);
   return true;
 }
 
-void HangupWatchdog::started(child_process_t child) {
+void HangupWatchdog::started(child_id_t child) {
   std::lock_guard lock(mu_);
   child_ = child;
 }
@@ -158,10 +160,10 @@ void HangupWatchdog::exited() {
 
 bool HangupWatchdog::caller_gone() {
   std::unique_lock lock(mu_);
-  if (cv_.wait_for(lock, grace_, [this] { return exited_; }) || !child_ || !sessions_) {
+  if (cv_.wait_for(lock, grace_, [this] { return exited_; }) || child_ == 0 || !sessions_) {
     return false;
   }
-  return sessions_->kill_child(*child_);
+  return sessions_->kill_child(child_);
 }
 
 bool Sessions::stopping() const {
