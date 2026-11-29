@@ -161,6 +161,38 @@ TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
   EXPECT_STREQ("sb @%3", interns.at(2).sendbatchfn);
 }
 
+// The legacy flags survive a trip through protocols.json and back to the
+// .dat files.
+TEST(ProtocolsTest, LegacyFlags_RoundTrip) {
+  FileHelper helper;
+  const auto dir = helper.TempDir();
+  auto ext = legacy("Bimodem", "bi %3", 0);
+  ext.othr = othr_error_correct | othr_bimodem;
+  auto ymodem = legacy("Ymodem ext", "sb %3", 0);
+  ymodem.othr = othr_override_internal | othr_error_correct;
+  write_records<newexternalrec>(FilePath(dir, NEXTERN_DAT), {ext});
+  write_records<newexternalrec>(FilePath(dir, NINTERN_DAT), {{}, {}, ymodem});
+  {
+    Protocols p(dir);
+    ASSERT_NE(nullptr, p.by_number(7));
+    EXPECT_TRUE(p.by_number(7)->error_correcting);
+    EXPECT_TRUE(p.by_number(7)->bimodem);
+    EXPECT_TRUE(p.by_number(4)->error_correcting);
+    EXPECT_FALSE(p.by_number(4)->bimodem);
+    ASSERT_TRUE(p.Save());
+  }
+  // Now from protocols.json.
+  const Protocols p(dir);
+  EXPECT_TRUE(p.by_number(7)->error_correcting);
+  EXPECT_TRUE(p.by_number(7)->bimodem);
+  const auto externs = read_records<newexternalrec>(FilePath(dir, NEXTERN_DAT));
+  ASSERT_EQ(1u, externs.size());
+  EXPECT_EQ(othr_error_correct | othr_bimodem, externs.at(0).othr);
+  const auto interns = read_records<newexternalrec>(FilePath(dir, NINTERN_DAT));
+  ASSERT_EQ(3u, interns.size());
+  EXPECT_EQ(othr_override_internal | othr_error_correct, interns.at(2).othr);
+}
+
 TEST(ProtocolsTest, JsonPreferredOverDat) {
   FileHelper helper;
   const auto dir = helper.TempDir();

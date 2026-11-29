@@ -60,6 +60,8 @@ protocol_t from_legacy(const newexternalrec& r) {
   p.receive_batch_command = r.receivebatchfn;
   p.send_batch_command = r.sendbatchfn;
   p.ok_exit_code = r.ok1;
+  p.error_correcting = r.othr & othr_error_correct;
+  p.bimodem = r.othr & othr_bimodem;
   return p;
 }
 
@@ -71,6 +73,7 @@ newexternalrec to_legacy(const protocol_t& p) {
   to_char_array(r.receivebatchfn, p.receive_batch_command);
   to_char_array(r.sendbatchfn, p.send_batch_command);
   r.ok1 = p.ok_exit_code;
+  r.othr = (p.error_correcting ? othr_error_correct : 0) | (p.bimodem ? othr_bimodem : 0);
   return r;
 }
 
@@ -213,7 +216,7 @@ bool Protocols::SaveToDat() {
     newexternalrec r{};
     if (const auto& p = protocols_.at(slot); p.internal == protocol_driver_t::none) {
       r = to_legacy(p);
-      r.othr = othr_override_internal;
+      r.othr |= othr_override_internal;
       any = true;
     }
     interns.push_back(r);

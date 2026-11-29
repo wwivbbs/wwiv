@@ -106,6 +106,11 @@ static void edit_prot(Protocols& protocols, int index) {
     items.add(new StringEditItem<std::string&>(45, c.description, EditLineMode::ALL), 2, y++);
   }
   items.add(new Label("Xfer OK code:"), new NumberEditItem<uint16_t>(&c.ok_exit_code), 1, y++);
+  items.add(new Label("Error correcting:"), new BooleanEditItem(&c.error_correcting),
+            "The protocol checks for errors itself. Kept for older tools; WWIV doesn't use it.",
+            1, y++);
+  items.add(new Label("BiModem:"), new BooleanEditItem(&c.bimodem),
+            "Sends and receives at once. Kept for older tools; WWIV doesn't use it.", 1, y++);
   items.add(new Label("Exec mode:"),
             new ToggleEditItem<chain_exec_mode_t>(exec_modes(c.exec_mode), &c.exec_mode),
             "How the program reaches the caller. Socket modes pass the socket as %Z and "

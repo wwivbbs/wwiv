@@ -49,6 +49,8 @@ template <class Archive> void serialize(Archive& ar, wwiv::sdk::protocol_t& n) {
   SERIALIZE(n, send_batch_command);
   SERIALIZE(n, ok_exit_code);
   SERIALIZE(n, exec_mode);
+  SERIALIZE(n, error_correcting);
+  SERIALIZE(n, bimodem);
 }
 
 } // namespace cereal

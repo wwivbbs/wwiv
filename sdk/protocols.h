@@ -52,6 +52,12 @@ struct protocol_t {
   // and SPAWNOPT[PROT_BATCH] settings in wwiv.ini; the socket modes run it
   // like a chain in that mode (%Z is the socket), always in binary.
   chain_exec_mode_t exec_mode{chain_exec_mode_t::none};
+  // The protocol checks for errors itself (othr_error_correct in the
+  // legacy files). WWIV doesn't use it; it's kept for older tools.
+  bool error_correcting{false};
+  // A BiModem-style protocol that sends and receives at once (othr_bimodem).
+  // Also unused by WWIV and kept for older tools.
+  bool bimodem{false};
 };
 
 /**
