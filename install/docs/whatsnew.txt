@@ -17,6 +17,13 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++ Users can now view and change their real name, address, phone numbers and
+  callsign from Defaults with the new O) Personal info item. It shows only
+  the items that aren't Unused in wwivconfig's New User Registration
+  settings, and doesn't let a user blank an item that is Required. The
+  built-in Defaults screen has it already. If your Defaults is the menu
+  (menus/<menuset>/defaults.mnu.json), add an item with key O and action
+  user:personal_info (or copy the new defaults.mnu.json and defaults.msg).
 + wwivd: the fake mailer prompt can show your own screens (#1656). Set
   them up in wwivconfig under wwivd, "Mailer Settings":
   - "Check for ANSI?" (on by default) detects ANSI first, without

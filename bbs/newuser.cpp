@@ -212,11 +212,15 @@ void input_callsign() {
 }
 
 bool valid_phone(const std::string& phoneNumber) {
-  if (a()->config()->sysconfig_flags() & sysconfig_free_phone) {
+  return valid_phone(a()->context(), phoneNumber);
+}
+
+bool valid_phone(wwiv::common::Context& ctx, const std::string& phoneNumber) {
+  if (ctx.config().sysconfig_flags() & sysconfig_free_phone) {
     return true;
   }
 
-  if (!IsPhoneNumberUSAFormat(a()->user()) && !a()->user()->country().empty()) {
+  if (!IsPhoneNumberUSAFormat(&ctx.u()) && !ctx.u().country().empty()) {
     return true;
   }
   if (phoneNumber.length() != 12) {

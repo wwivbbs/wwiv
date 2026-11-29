@@ -31,6 +31,7 @@
 #include "bbs/mmkey.h"
 #include "bbs/msgbase1.h"
 #include "bbs/newuser.h"
+#include "bbs/personal_info.h"
 #include "bbs/sysoplog.h"
 #include "bbs/utility.h"
 #include "bbs/xfer.h"
@@ -224,6 +225,7 @@ static void print_cur_stat() {
                (a()->user()->has_flag(User::fullScreenReader) ? "Full-Screen" : "Traditional"));
   }
   bout.print("|#1I|#9) Internet Address  : |#2{}\r\n", inet_addr);
+  bout.pl("|#1O|#9) Personal info");
   bout.print("|#1K|#9) Configure Menus                      ");
   if (okansi()) {
     bout.print("|#1L|#9) ListPlus Enabled   : |#2{}", YesNoString(a()->user()->data.lp_options & cfl_enable));
@@ -793,6 +795,11 @@ void change_email_address() {
   }
 }
 
+void change_personal_info() {
+  wwiv::bbs::BbsPersonalInfoIo io;
+  wwiv::bbs::change_personal_info(a()->context(), io);
+}
+
 void defaults(bool& need_menu_reload) {
   auto done = false;
   do {
@@ -803,7 +810,7 @@ void defaults(bool& need_menu_reload) {
     }
     bout.nl();
     bout.outstr("|#9Defaults: ");
-    std::string allowable = "Q?1234567BCDIKMNTUW";
+    std::string allowable = "Q?1234567BCDIKMNOTUW";
     if (okansi()) {
       allowable.append("89ALS");
       if (a()->fullscreen_read_prompt()) {
@@ -882,6 +889,9 @@ void defaults(bool& need_menu_reload) {
       break;
     case 'N':
       wwiv::bbs::qwk::qwk_config_user();
+      break;
+    case 'O':
+      change_personal_info();
       break;
     case 'S':
       a()->user()->toggle_flag(User::clearScreen);
