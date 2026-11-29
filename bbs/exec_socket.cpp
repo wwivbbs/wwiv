@@ -40,6 +40,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <poll.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #endif
@@ -214,6 +215,7 @@ bool ExecSocket::process_still_active(EXEC_SOCKET_HANDLE h) {
 static bool wait_for_exit(EXEC_SOCKET_HANDLE h, SOCKET sock, std::string& to_door,
                           std::chrono::milliseconds timeout);
 static bool would_block();
+static int send_some(SOCKET sock, const std::string& data);
 
 // So a send to a door that's gone returns an error instead of raising SIGPIPE.
 #ifdef MSG_NOSIGNAL
@@ -232,13 +234,39 @@ static void shutdown_door_socket(SOCKET sock) {
 #endif
 }
 
+// Bytes moved per recv/read, reads per side per pass, and how long an idle
+// pass waits for the door before checking the caller again (#1736).
+static constexpr size_t pump_buffer_size = 16 * 1024;
+static constexpr int max_reads_per_pass = 16;
+static constexpr std::chrono::milliseconds idle_wait{10};
+static constexpr std::chrono::milliseconds process_check_interval{250};
+// How much caller input is queued for the door before we stop reading more.
+static constexpr size_t max_queued = 64 * 1024;
+
+// Waits up to timeout for sock to have something to read (or to close).
+static void wait_readable(SOCKET sock, std::chrono::milliseconds timeout) {
+#ifdef _WIN32
+  WSAPOLLFD p{};
+  p.fd = sock;
+  p.events = POLLRDNORM;
+  WSAPoll(&p, 1, static_cast<INT>(timeout.count()));
+#else
+  pollfd p{};
+  p.fd = sock;
+  p.events = POLLIN;
+  poll(&p, 1, static_cast<int>(timeout.count()));
+#endif
+}
+
 pump_socket_result_t ExecSocket::pump_socket(EXEC_SOCKET_HANDLE hProcess, SOCKET sock, wwiv::common::RemoteIO& io) {
   if (wwivfoss_) {
     return pump_socket_wwivfoss(hProcess, sock, io);
   }
-  static constexpr int check_process_every = 10;
-  char buf[1024];
-  int count = 0;
+  using clock = std::chrono::steady_clock;
+  char buf[pump_buffer_size];
+  // Caller input the door's socket hasn't taken yet.
+  std::string to_door;
+  auto last_process_check = clock::now();
   // Gives the door its grace period to exit; it may still be saving its
   // data. Keys the caller typed meanwhile are dropped, so they don't run as
   // BBS commands once we're back.
@@ -249,13 +277,22 @@ pump_socket_result_t ExecSocket::pump_socket(EXEC_SOCKET_HANDLE hProcess, SOCKET
     return exited ? pump_socket_result_t::process_exit : pump_socket_result_t::socket_error;
   };
   while (!stop_.load()) {
-    if (auto num_read = recv(sock, buf, sizeof(buf), 0); num_read > 0) {
-      io.write(buf, num_read);
-    } else if (num_read == 0 || !would_block()) {
-      // Closed, or failed (the door reset its connection): either way the
-      // door is on its way out.
-      VLOG(1) << "Exiting pump_socket: door closed its socket.";
-      return wait_for_door();
+    bool busy = false;
+    // Drain what the door has sent, capped so a door that never stops
+    // writing can't starve the caller's side.
+    for (int i = 0; i < max_reads_per_pass; i++) {
+      const auto num_read = recv(sock, buf, sizeof(buf), 0);
+      if (num_read < 0 && would_block()) {
+        break;
+      }
+      if (num_read <= 0) {
+        // Closed, or failed (the door reset its connection): either way the
+        // door is on its way out.
+        VLOG(1) << "Exiting pump_socket: door closed its socket.";
+        return wait_for_door();
+      }
+      busy = true;
+      io.write(buf, static_cast<unsigned int>(num_read));
     }
 
     if (!io.connected()) {
@@ -264,22 +301,42 @@ pump_socket_result_t ExecSocket::pump_socket(EXEC_SOCKET_HANDLE hProcess, SOCKET
       return wait_for_door();
     }
 
-    if (io.incoming()) {
-      if (auto num_read = io.read(buf, sizeof(buf)); num_read > 0) {
-        if (send(sock, buf, num_read, send_flags) < 0 && !would_block()) {
-          VLOG(1) << "Exiting pump_socket: write to the door's socket failed.";
-          return wait_for_door();
-        }
+    // Queue what the caller typed; stop reading once enough is queued, so a
+    // door that isn't reading just leaves it waiting in the caller's queue.
+    for (int i = 0; i < max_reads_per_pass && to_door.size() < max_queued && io.incoming();
+         i++) {
+      const auto num_read = io.read(buf, sizeof(buf));
+      if (num_read == 0) {
+        break;
+      }
+      busy = true;
+      to_door.append(buf, num_read);
+    }
+
+    if (!to_door.empty()) {
+      const auto n = send_some(sock, to_door);
+      if (n < 0) {
+        VLOG(1) << "Exiting pump_socket: write to the door's socket failed.";
+        return wait_for_door();
+      }
+      if (n > 0) {
+        to_door.erase(0, static_cast<size_t>(n));
+        busy = true;
       }
     }
 
-    if (++count >= check_process_every) {
-      count = 0;
+    if (clock::now() - last_process_check >= process_check_interval) {
+      last_process_check = clock::now();
       if (!process_still_active(hProcess)) {
         return pump_socket_result_t::process_exit;
       }
     }
-    wwiv::os::sleep_for(std::chrono::milliseconds(100));
+    if (!busy) {
+      // Wakes as soon as the door sends anything. The caller's input arrives
+      // through RemoteIO (a reader thread's queue, SSH, or a pipe), which has
+      // nothing to wait on, so the timeout bounds how long keys wait.
+      wait_readable(sock, idle_wait);
+    }
   }
   return pump_socket_result_t::process_exit;
 }
@@ -341,10 +398,6 @@ static bool wait_for_exit(EXEC_SOCKET_HANDLE h, SOCKET sock, std::string& to_doo
 pump_socket_result_t ExecSocket::pump_socket_wwivfoss(EXEC_SOCKET_HANDLE hProcess, SOCKET sock,
                                                       wwiv::common::RemoteIO& io) {
   using clock = std::chrono::steady_clock;
-  // Reads per side per pass, and how much we'll queue for the door before
-  // we stop reading from the caller.
-  static constexpr int max_reads = 16;
-  static constexpr size_t max_queued = 16 * 1024;
   const auto& opts = wwivfoss_.value();
 
   // Raise DTR first: after a hangup WWIVFOSS keeps the UART in loopback
@@ -358,7 +411,7 @@ pump_socket_result_t ExecSocket::pump_socket_wwivfoss(EXEC_SOCKET_HANDLE hProces
   WWIVFossDecoder decoder;
   // Once the door has dropped DTR: when it's due to exit.
   std::optional<clock::time_point> door_hangup_deadline;
-  char buf[1024];
+  char buf[pump_buffer_size];
 
   auto door_gone = [&](const char* why) {
     VLOG(1) << "Exiting pump_socket: door socket " << why;
@@ -370,7 +423,7 @@ pump_socket_result_t ExecSocket::pump_socket_wwivfoss(EXEC_SOCKET_HANDLE hProces
   while (!stop_.load()) {
     bool busy = false;
 
-    for (int i = 0; i < max_reads; i++) {
+    for (int i = 0; i < max_reads_per_pass; i++) {
       const auto num_read = recv(sock, buf, sizeof(buf), 0);
       if (num_read < 0 && would_block()) {
         break;
@@ -397,8 +450,8 @@ pump_socket_result_t ExecSocket::pump_socket_wwivfoss(EXEC_SOCKET_HANDLE hProces
     }
 
     // Once the door has hung up nothing more is queued, so keep draining.
-    for (int i = 0;
-         i < max_reads && (door_hangup_deadline || to_door.size() < max_queued) && io.incoming();
+    for (int i = 0; i < max_reads_per_pass &&
+                    (door_hangup_deadline || to_door.size() < max_queued) && io.incoming();
          i++) {
       const auto num_read = io.read(buf, sizeof(buf));
       if (num_read == 0) {
@@ -442,7 +495,14 @@ pump_socket_result_t ExecSocket::pump_socket_wwivfoss(EXEC_SOCKET_HANDLE hProces
       return pump_socket_result_t::socket_error;
     }
     if (!busy) {
-      wwiv::os::sleep_for(std::chrono::milliseconds(to_door.empty() ? 100 : 10));
+      // With nothing queued, wake as soon as the door sends anything;
+      // otherwise retry the send shortly. Either way the caller's keys wait
+      // at most idle_wait (#1736).
+      if (to_door.empty()) {
+        wait_readable(sock, idle_wait);
+      } else {
+        wwiv::os::sleep_for(idle_wait);
+      }
     }
   }
   return pump_socket_result_t::process_exit;
