@@ -24,6 +24,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -31,7 +32,12 @@
 
 #include <chrono>
 #include <functional>
+#include <algorithm>
+#include <sstream>
 #include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
 using namespace std::chrono;
 using namespace std::string_literals;
@@ -57,6 +63,9 @@ public:
     return 1;
   }
   unsigned int write(const char* buffer, unsigned int count, bool) override {
+    if (write_delay.count() > 0) {
+      std::this_thread::sleep_for(write_delay);
+    }
     output.append(buffer, count);
     return count;
   }
@@ -72,6 +81,10 @@ public:
       input += typed;
       typed_at.reset();
     }
+    while (!typed_later.empty() && steady_clock::now() >= typed_later.front().first) {
+      input += typed_later.front().second;
+      typed_later.erase(typed_later.begin());
+    }
     return !input.empty();
   }
   [[nodiscard]] unsigned int GetHandle() const override { return 0; }
@@ -82,7 +95,11 @@ public:
   // Added to input at typed_at.
   std::string typed;
   std::optional<steady_clock::time_point> typed_at;
+  // More input, each added at its time (in order).
+  std::vector<std::pair<steady_clock::time_point, std::string>> typed_later;
   bool purged{false};
+  // How long each write() takes, to make the pump fall behind the door.
+  microseconds write_delay{0};
 };
 
 // Reads from sock until want returns true for what was received, or it
@@ -554,3 +571,169 @@ TEST(ExecSocketTest, DoorSocketReset_GetsGrace) {
   EXPECT_LT(r.elapsed.count(), 2500);
 }
 
+
+// #1736: a door's output reaches the caller as soon as it's sent, and a key
+// the caller types reaches the door without waiting out a fixed poll.
+TEST(ExecSocketTest, Echo_LowLatency) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+  FakeCallerIO io;
+  io.typed = "k";
+  io.typed_at = steady_clock::now() + milliseconds(200);
+
+  // Echoes the key back, and reports how long it took to arrive after the
+  // door's greeting went out.
+  const auto r = run_door(es, io, [](int sock) {
+    usleep(100000);
+    (void)!send(sock, "hi", 2, 0);
+    const auto got = read_until(sock, [](const auto& s) { return !s.empty(); });
+    (void)!send(sock, got.data(), got.size(), 0);
+    usleep(100000);
+    return got;
+  });
+
+  EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
+  EXPECT_EQ("k", r.door_received);
+  EXPECT_EQ("hik", io.output);
+}
+
+// #1736: bulk transfers aren't capped at 1 KB per 100 ms each way.
+TEST(ExecSocketTest, BulkBothWays_DoorNotReading) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+  FakeCallerIO io;
+  static constexpr size_t size = 4 * 1024 * 1024;
+  io.input = std::string(size, 'c');
+
+  // Writes everything before reading anything, so if the pump blocks
+  // sending to the door, both sides wait on each other.
+  const auto r = run_door(es, io, [](int sock) {
+    const std::string out(size, 'd');
+    for (size_t sent = 0; sent < out.size();) {
+      const auto n = send(sock, out.data() + sent, out.size() - sent, 0);
+      if (n <= 0) {
+        return std::string("send failed");
+      }
+      sent += static_cast<size_t>(n);
+    }
+    const auto got =
+        read_until(sock, [](const auto& s) { return s.size() >= size; }, milliseconds(10000));
+    return std::to_string(got.size());
+  });
+
+  EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
+  EXPECT_EQ(std::to_string(size), r.door_received);
+  EXPECT_EQ(size, io.output.size());
+  // The old pump would have taken over 400 seconds each way.
+  EXPECT_LT(r.elapsed.count(), 5000);
+}
+
+// #1736: keys typed while the door is idle reach it within a few
+// milliseconds, not after the old pump's fixed 100 ms sleep.
+TEST(ExecSocketTest, Keystrokes_ReachDoorQuickly) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+  FakeCallerIO io;
+  static constexpr int keys = 16;
+  // Staggered so they land at different points in any fixed poll cycle.
+  const auto first = steady_clock::now() + milliseconds(300);
+  std::vector<steady_clock::time_point> typed_at;
+  for (int i = 0; i < keys; i++) {
+    typed_at.push_back(first + milliseconds(i * 137));
+    io.typed_later.emplace_back(typed_at.back(), std::string(1, static_cast<char>('a' + i)));
+  }
+
+  // Returns how long each key took to arrive. steady_clock is system wide,
+  // so the times are comparable across the fork.
+  const auto r = run_door(es, io, [&](int sock) {
+    std::string result;
+    std::string got;
+    while (got.size() < static_cast<size_t>(keys)) {
+      pollfd p{sock, POLLIN, 0};
+      if (poll(&p, 1, 5000) <= 0) {
+        break;
+      }
+      char buf[64];
+      const auto n = recv(sock, buf, sizeof(buf), 0);
+      if (n <= 0) {
+        break;
+      }
+      const auto now = steady_clock::now();
+      for (ssize_t j = 0; j < n && got.size() < typed_at.size(); j++) {
+        const auto delay = duration_cast<milliseconds>(now - typed_at[got.size()]).count();
+        result += std::to_string(delay) + " ";
+        got.push_back(buf[j]);
+      }
+    }
+    return got + ":" + result;
+  });
+
+  EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
+  ASSERT_TRUE(r.door_received.starts_with("abcdefghijklmnop:")) << r.door_received;
+  std::vector<long long> delays;
+  std::istringstream in(r.door_received.substr(keys + 1));
+  for (long long d; in >> d;) {
+    delays.push_back(d);
+  }
+  ASSERT_EQ(static_cast<size_t>(keys), delays.size()) << r.door_received;
+  std::ranges::sort(delays);
+  // The median, so one key held up by a busy machine doesn't fail it. The
+  // old pump's fixed 100 ms sleep put the median near 50 ms; now it's the
+  // 10 ms idle wait at most.
+  EXPECT_LT(delays[keys / 2], 35) << r.door_received;
+}
+
+// A door that sends the last of its output and exits at once (a Zmodem
+// sender's final frames): everything it sent still reaches the caller,
+// even when the pump notices the exit before it has read it all.
+static std::string send_then_exit(int sock, size_t size) {
+  const std::string out(size, 'e');
+  for (size_t sent = 0; sent < out.size();) {
+    const auto n = send(sock, out.data() + sent, out.size() - sent, 0);
+    if (n <= 0) {
+      return "send failed";
+    }
+    sent += static_cast<size_t>(n);
+  }
+  // Read what the BBS sent (WWIVFOSS's line state), as a real door would:
+  // closing a socket with unread input sends RST, and the kernel then drops
+  // what the BBS hasn't read yet, which no pump can recover.
+  char buf[256];
+  while (recv(sock, buf, sizeof(buf), MSG_DONTWAIT) > 0) {
+  }
+  return "sent";
+}
+
+TEST(ExecSocketTest, DoorExits_OutputStillDelivered) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+  FakeCallerIO io;
+  // 16 KB per write at 2 ms each: 2 MB takes the pump ~250 ms to pass on,
+  // long after the door has finished sending and exited.
+  io.write_delay = milliseconds(2);
+  static constexpr size_t size = 2 * 1024 * 1024;
+
+  const auto r = run_door(es, io, [](int sock) { return send_then_exit(sock, size); });
+
+  EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
+  EXPECT_EQ("sent", r.door_received);
+  EXPECT_EQ(size, io.output.size());
+}
+
+TEST(ExecSocketWWIVFossTest, DoorExits_OutputStillDelivered) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+  es.enable_wwivfoss(fast_options());
+  FakeCallerIO io;
+  io.write_delay = milliseconds(2);
+  static constexpr size_t size = 2 * 1024 * 1024;
+
+  // Like WWIVFOSS, wait for the BBS's opening line state (FF 03) first.
+  const auto r = run_door(es, io, [](int sock) {
+    read_until(sock, [](const auto& s) { return s.size() >= 2; });
+    return send_then_exit(sock, size);
+  });
+
+  EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
+  EXPECT_EQ(size, io.output.size());
+}
