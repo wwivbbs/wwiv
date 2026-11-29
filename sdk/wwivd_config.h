@@ -25,8 +25,30 @@
 
 namespace wwiv::sdk {
 
+/** How the fake mailer prompt counts down the seconds left. */
+enum class wwivd_mailer_countdown_t { dots, number };
+
 struct wwivd_blocking_t {
+  /** Fake mailer: callers press ESC twice within mailer_seconds to reach the BBS. */
   bool mailer_mode = false;
+  /** Fake mailer: check for ANSI (silently) first, so ANSI screens can be shown. */
+  bool mailer_check_ansi = false;
+  /**
+   * Fake mailer: file under gfiles, without extension, shown in place of the
+   * built-in prompt: NAME.ans to ANSI callers, else NAME.msg. NAME<N>.ans,
+   * if present, is shown with N seconds left instead of the countdown, and
+   * NAME_expired.{ans,msg} when time runs out. Empty for the built-in text.
+   */
+  std::string mailer_filename{"wwivd_mailer"};
+  /** Fake mailer: seconds the caller has to press ESC twice (1 to 60). */
+  int mailer_seconds = 10;
+  wwivd_mailer_countdown_t mailer_countdown = wwivd_mailer_countdown_t::dots;
+  /**
+   * Fake mailer: screen column and row (from 1) for a numeric countdown for
+   * ANSI callers. 0 draws it where the prompt left the cursor.
+   */
+  int mailer_countdown_x = 0;
+  int mailer_countdown_y = 0;
 
   bool use_badip_txt = true;
   bool use_goodip_txt = true;

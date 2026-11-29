@@ -425,3 +425,65 @@ TEST(MatrixEntryForKeyTest, AnsiOnlyBbsNeedsAnsi) {
   EXPECT_EQ("graphics", MatrixEntryForKey(bbses, 'G', true)->name);
   EXPECT_EQ("alpha", MatrixEntryForKey(bbses, 'A', false)->name);
 }
+
+TEST(ScreenTextTest, CrLfAndSauce) {
+  EXPECT_EQ("a\r\nb\r\nc", ScreenText("a\nb\r\nc"));
+  EXPECT_EQ("\x1b[1mhi\r\n", ScreenText("\x1b[1mhi\n\x1aSAUCE00 trailer\n"));
+  EXPECT_EQ("", ScreenText(""));
+}
+
+TEST(MailerCountdownTest, Dots) {
+  const wwivd_blocking_t b{};
+  EXPECT_EQ(".", MailerCountdown(b, true, 7));
+  EXPECT_EQ(".", MailerCountdown(b, false, 7));
+}
+
+TEST(MailerCountdownTest, NumberAtPosition) {
+  wwivd_blocking_t b{};
+  b.mailer_countdown = wwivd_mailer_countdown_t::number;
+  b.mailer_seconds = 10;
+  b.mailer_countdown_x = 40;
+  b.mailer_countdown_y = 12;
+  EXPECT_EQ("\x1b[12;40H 9", MailerCountdown(b, true, 9));
+  EXPECT_EQ("\x1b[12;40H10", MailerCountdown(b, true, 10));
+  // Without ANSI, or with no position, it's drawn in place.
+  EXPECT_EQ(" 9\b\b", MailerCountdown(b, false, 9));
+  b.mailer_countdown_x = 0;
+  EXPECT_EQ(" 9\b\b", MailerCountdown(b, true, 9));
+}
+
+TEST(LoadMailerScreensTest, AnsiAndText) {
+  wwiv::core::test::FileHelper helper;
+  helper.CreateTempFile("wwivd_mailer.ans", "ANSI\n");
+  helper.CreateTempFile("wwivd_mailer.msg", "TEXT\n");
+  helper.CreateTempFile("wwivd_mailer2.ans", "TWO");
+  helper.CreateTempFile("wwivd_mailer_expired.msg", "BYE");
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 5;
+
+  const auto ansi = LoadMailerScreens(helper.TempDir(), b, true);
+  EXPECT_EQ("ANSI\r\n", ansi.prompt);
+  ASSERT_EQ(1u, ansi.frames.size());
+  EXPECT_EQ("TWO", ansi.frames.at(2));
+  // No _expired.ans, so the .msg.
+  EXPECT_EQ("BYE", ansi.expired);
+
+  const auto text = LoadMailerScreens(helper.TempDir(), b, false);
+  EXPECT_EQ("TEXT\r\n", text.prompt);
+  EXPECT_TRUE(text.frames.empty());
+  EXPECT_EQ("BYE", text.expired);
+
+  b.mailer_filename.clear();
+  const auto none = LoadMailerScreens(helper.TempDir(), b, true);
+  EXPECT_TRUE(none.prompt.empty());
+  EXPECT_TRUE(none.frames.empty());
+  EXPECT_TRUE(none.expired.empty());
+}
+
+TEST(LoadMailerScreensTest, NoFiles) {
+  wwiv::core::test::FileHelper helper;
+  const auto s = LoadMailerScreens(helper.TempDir(), wwivd_blocking_t{}, true);
+  EXPECT_TRUE(s.prompt.empty());
+  EXPECT_TRUE(s.frames.empty());
+  EXPECT_TRUE(s.expired.empty());
+}

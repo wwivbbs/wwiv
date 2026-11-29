@@ -26,6 +26,7 @@
 #include "core/socket_connection.h"
 #include "core/stl.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "core/version.h"
 #include "fmt/format.h"
 #include "sdk/ansi/makeansi.h"
@@ -33,6 +34,7 @@
 #include "wwivd/connection_data.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/wwivd.h"
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <memory>
@@ -390,16 +392,176 @@ static ConnectionType connection_type_for(const wwivd_config_t& c, int port) {
   return ConnectionType::TELNET;
 }
 
-static bool check_ansi(SocketConnection& conn) {
+bool DetectAnsi(SocketConnection& conn, bool announce, std::chrono::milliseconds timeout) {
   const auto d = 3s;
-  conn.send("Checking for ANSI Graphics... ", d);
+  if (announce) {
+    conn.send("Checking for ANSI Graphics... ", d);
+  }
   conn.send("\x1b[6n", d);
-  const auto res = conn.receive_upto(10, d);
-  if (!res.empty() && res.front() == 27) {
-    conn.send_line("ANSI detected.", d);
+  // An ANSI terminal answers ESC [ row ; col R. Look through whatever comes
+  // (a telnet client may send its own bytes first) and stop at the R, so
+  // the answer isn't left for a later read to take as keys (or ESC presses).
+  const auto end = steady_clock::now() + timeout;
+  auto ansi = false;
+  while (steady_clock::now() < end) {
+    const auto left = duration_cast<milliseconds>(end - steady_clock::now());
+    const auto ch = conn.receive_upto(1, left);
+    if (ch.empty()) {
+      break;
+    }
+    if (ch.front() == 27) {
+      ansi = true;
+    } else if (ansi && ch.front() == 'R') {
+      break;
+    }
+  }
+  if (announce) {
+    conn.send_line(ansi ? "ANSI detected." : "No ANSI detected.", d);
+  } else if (!ansi) {
+    // A terminal without ANSI may have printed the question: blank it.
+    conn.send("\r      \r", d);
+  }
+  return ansi;
+}
+
+std::string ScreenText(const std::string& contents) {
+  // SAUCE (and other trailers) follow a ^Z.
+  const auto end = contents.find('\x1a');
+  std::string out;
+  out.reserve(contents.size());
+  for (std::string::size_type i = 0; i < contents.size() && i < end; i++) {
+    if (contents[i] == '\n' && (i == 0 || contents[i - 1] != '\r')) {
+      out.push_back('\r');
+    }
+    out.push_back(contents[i]);
+  }
+  return out;
+}
+
+// Larger than any reasonable screen; a mistake shouldn't send megabytes.
+static constexpr std::size_t kMaxScreenSize = 64 * 1024;
+
+static std::string read_screen(const std::filesystem::path& path) {
+  if (!File::Exists(path)) {
+    return {};
+  }
+  TextFile f(path, "rb");
+  if (!f.IsOpen()) {
+    LOG(WARNING) << "Unable to read: " << path.string();
+    return {};
+  }
+  auto s = f.ReadFileIntoString();
+  if (s.size() > kMaxScreenSize) {
+    LOG(WARNING) << path.string() << " is over " << kMaxScreenSize << " bytes; showing only that.";
+    s.resize(kMaxScreenSize);
+  }
+  return ScreenText(s);
+}
+
+// NAME.ans for ANSI callers (if there is one), else NAME.msg.
+static std::string read_ans_or_msg(const std::filesystem::path& dir, const std::string& name,
+                                   bool ansi) {
+  if (ansi) {
+    if (auto s = read_screen(dir / StrCat(name, ".ans")); !s.empty()) {
+      return s;
+    }
+  }
+  return read_screen(dir / StrCat(name, ".msg"));
+}
+
+static int mailer_seconds(const wwivd_blocking_t& b) { return std::clamp(b.mailer_seconds, 1, 60); }
+
+mailer_screens_t LoadMailerScreens(const std::filesystem::path& gfiles_dir,
+                                   const wwivd_blocking_t& b, bool ansi) {
+  mailer_screens_t screens;
+  const auto& name = b.mailer_filename;
+  if (name.empty()) {
+    return screens;
+  }
+  screens.prompt = read_ans_or_msg(gfiles_dir, name, ansi);
+  screens.expired = read_ans_or_msg(gfiles_dir, StrCat(name, "_expired"), ansi);
+  if (ansi) {
+    for (auto n = 1; n <= mailer_seconds(b); n++) {
+      if (auto s = read_screen(gfiles_dir / StrCat(name, n, ".ans")); !s.empty()) {
+        screens.frames.emplace(n, std::move(s));
+      }
+    }
+  }
+  return screens;
+}
+
+std::string MailerCountdown(const wwivd_blocking_t& b, bool ansi, int seconds_left) {
+  if (b.mailer_countdown == wwivd_mailer_countdown_t::dots) {
+    return ".";
+  }
+  // Wide enough for the first number, so each one overwrites the last.
+  const auto width = static_cast<int>(std::to_string(mailer_seconds(b)).size());
+  const auto number = fmt::format("{:>{}}", seconds_left, width);
+  if (ansi && b.mailer_countdown_x > 0 && b.mailer_countdown_y > 0) {
+    return fmt::format("\x1b[{};{}H{}", b.mailer_countdown_y, b.mailer_countdown_x, number);
+  }
+  // Back up over it, so the next one is drawn in the same place.
+  return StrCat(number, std::string(width, '\b'));
+}
+
+bool RunMailerPrompt(SocketConnection& conn, const wwivd_blocking_t& b, bool ansi,
+                     const mailer_screens_t& screens) {
+  const auto d = 10s;
+  if (screens.prompt.empty()) {
+    conn.send_line(fmt::format("CONNECT 2400\r\nWWIV - Server {}\r\nPress <ESC> twice for the "
+                               "BBS...\r\n",
+                               full_version()),
+                   d);
+  } else {
+    conn.send(screens.prompt, d);
+  }
+  // A cursor jumping to each number, or around each frame, is distracting.
+  const auto hide_cursor =
+      ansi && (b.mailer_countdown == wwivd_mailer_countdown_t::number || !screens.frames.empty());
+  if (hide_cursor) {
+    conn.send("\x1b[?25l", d);
+  }
+
+  const auto end = steady_clock::now() + seconds(mailer_seconds(b));
+  auto shown = -1;
+  auto escapes = 0;
+  auto hung_up = false;
+  while (escapes < 2) {
+    const auto now = steady_clock::now();
+    if (now >= end) {
+      break;
+    }
+    const auto left = static_cast<int>(ceil<seconds>(end - now).count());
+    if (left != shown) {
+      shown = left;
+      if (const auto it = screens.frames.find(left); it != screens.frames.end()) {
+        conn.send(it->second, d);
+      } else {
+        conn.send(MailerCountdown(b, ansi, left), d);
+      }
+    }
+    // Wait until the next number is due (or a key comes).
+    const auto next = end - seconds(left - 1);
+    const auto wait = duration_cast<milliseconds>(next - now);
+    const auto keys = conn.receive_upto(1, wait);
+    if (keys.empty() && steady_clock::now() + 50ms < next) {
+      // receive_upto only returns early with nothing when the caller is gone.
+      hung_up = true;
+      break;
+    }
+    escapes += static_cast<int>(std::ranges::count(keys, '\x1b'));
+  }
+
+  if (hide_cursor) {
+    conn.send("\x1b[?25h", d);
+  }
+  if (escapes >= 2) {
+    conn.send("\r\n\r\n", 1s);
     return true;
   }
-  conn.send_line("No ANSI detected.", d);
+  if (!hung_up) {
+    conn.send(screens.expired.empty() ? "\r\n\r\n" : screens.expired, d);
+  }
   return false;
 }
 
@@ -446,7 +608,7 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
     return c.bbses.front();
   }
 
-  const auto ansi = check_ansi(conn);
+  const auto ansi = DetectAnsi(conn, true);
   // This caller's current color, starting from the terminal's default.
   auto curatr = 7;
   const auto color = [&](int c) { return Color(c, ansi, curatr); };
@@ -600,24 +762,11 @@ void ConnectionHandler::HandleBinkPConnection() {
 // ReSharper disable once CppMemberFunctionMayBeConst
 ConnectionHandler::MailerModeResult ConnectionHandler::DoMailerMode() {
   SocketConnection conn(sock_.get(), SocketConnection::ExitMode::RESET_TO_BLOCKING);
-
-  const auto text = fmt::format(
-      "CONNECT 2400\r\nWWIV - Server {}\r\nPress <ESC> twice for the BBS...\r\n", full_version());
   VLOG(1) << "In DoMailerMode.";
-  conn.send_line(text, 10s);
-
-  const auto end = system_clock::now() + 10s;
-  auto num_escapes = 0;
-  while (system_clock::now() < end && num_escapes < 2) {
-    conn.send(".", 1s);
-    if (auto received = conn.receive_upto(1, 1s); !received.empty() && received.front() == 27) {
-      ++num_escapes;
-    }
-  }
-
-  conn.send("\r\n\r\n", 1s);
-
-  return num_escapes > 1 ? MailerModeResult::ALLOW : MailerModeResult::DENY;
+  const auto& b = data.c->blocking;
+  const auto ansi = b.mailer_check_ansi && DetectAnsi(conn, false);
+  const auto screens = LoadMailerScreens(data.config->gfilesdir(), b, ansi);
+  return RunMailerPrompt(conn, b, ansi, screens) ? MailerModeResult::ALLOW : MailerModeResult::DENY;
 }
 
 void ConnectionHandler::HandleConnection() {

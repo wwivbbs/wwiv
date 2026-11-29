@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -51,6 +52,43 @@ std::string Color(int c, bool ansi, int& current);
  */
 [[nodiscard]] std::optional<sdk::wwivd_matrix_entry_t>
 MatrixEntryForKey(const std::vector<sdk::wwivd_matrix_entry_t>& bbses, char key, bool ansi);
+
+/**
+ * Asks the terminal where its cursor is, and returns true if it answers as
+ * an ANSI terminal would (ESC [ row ; col R). The answer is read in full, so
+ * none of it is left for later reads. When announce is set, says what it's
+ * doing and what it found.
+ */
+bool DetectAnsi(core::SocketConnection& conn, bool announce,
+                std::chrono::milliseconds timeout = std::chrono::seconds(3));
+
+/** A screen file ready to send: cut at the SAUCE marker (^Z), and LF as CRLF. */
+[[nodiscard]] std::string ScreenText(const std::string& contents);
+
+/** The fake mailer's screens, read from gfiles. Empty means none. */
+struct mailer_screens_t {
+  /** Shown in place of the built-in prompt. */
+  std::string prompt;
+  /** Shown in place of the countdown, by seconds left. */
+  std::map<int, std::string> frames;
+  /** Shown when time runs out. */
+  std::string expired;
+};
+
+/** Reads the screens named by b.mailer_filename. Frames are only for ANSI callers. */
+[[nodiscard]] mailer_screens_t LoadMailerScreens(const std::filesystem::path& gfiles_dir,
+                                                 const sdk::wwivd_blocking_t& b, bool ansi);
+
+/** What to send for one tick of the countdown, with seconds_left to go. */
+[[nodiscard]] std::string MailerCountdown(const sdk::wwivd_blocking_t& b, bool ansi,
+                                          int seconds_left);
+
+/**
+ * Shows the fake mailer prompt and counts down b.mailer_seconds. Returns
+ * true if the caller pressed ESC twice in time, false on timeout or hangup.
+ */
+bool RunMailerPrompt(core::SocketConnection& conn, const sdk::wwivd_blocking_t& b, bool ansi,
+                     const mailer_screens_t& screens);
 
 class ConnectionHandler {
 public:

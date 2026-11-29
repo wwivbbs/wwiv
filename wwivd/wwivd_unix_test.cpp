@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "core/file.h"
 #include "core/net.h"
+#include "core/socket_connection.h"
 #include "core/strings.h"
 #include "core/test/file_helper.h"
 #include "core/textfile.h"
@@ -26,9 +27,11 @@
 #include "sdk/wwivd_config.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/wwivd.h"
+#include "wwivd/wwivd_non_http.h"
 
 #include "gtest/gtest.h"
 #include <cerrno>
+#include <chrono>
 #include <fcntl.h>
 #include <functional>
 #include <grp.h>
@@ -196,6 +199,107 @@ TEST(ExecCommandAndWaitTest, StdinIsDevNull) {
   TextFile tf(out, "rt");
   ASSERT_TRUE(tf.IsOpen());
   EXPECT_EQ("/dev/null\n", tf.ReadFileIntoString());
+}
+
+namespace {
+
+// A connected pair: wwivd's end in a SocketConnection, and the caller's.
+struct caller_t {
+  caller_t() {
+    int sv[2]{-1, -1};
+    EXPECT_EQ(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
+    ours = SocketHandle(sv[0]);
+    theirs = SocketHandle(sv[1]);
+    conn = std::make_unique<SocketConnection>(ours.get(),
+                                              SocketConnection::ExitMode::LEAVE_SOCKET_OPEN);
+  }
+  void type(const std::string& keys) const {
+    ASSERT_EQ(static_cast<ssize_t>(keys.size()), write(theirs.get(), keys.data(), keys.size()));
+  }
+  // Everything wwivd sent so far.
+  [[nodiscard]] std::string screen() const {
+    std::string out;
+    char buf[4096];
+    for (;;) {
+      const auto n = recv(theirs.get(), buf, sizeof buf, MSG_DONTWAIT);
+      if (n <= 0) {
+        return out;
+      }
+      out.append(buf, static_cast<std::size_t>(n));
+    }
+  }
+  SocketHandle ours;
+  SocketHandle theirs;
+  std::unique_ptr<SocketConnection> conn;
+};
+
+} // namespace
+
+TEST(RunMailerPromptTest, EscTwiceLetsTheCallerIn) {
+  caller_t caller;
+  caller.type("\x1b\x1b");
+  wwivd_blocking_t b{};
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_TRUE(RunMailerPrompt(*caller.conn, b, false, mailer_screens_t{}));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+  EXPECT_NE(std::string::npos, caller.screen().find("Press <ESC> twice"));
+}
+
+TEST(RunMailerPromptTest, TimesOutWithANumberAndTheExpiredScreen) {
+  caller_t caller;
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 1;
+  b.mailer_countdown = wwivd_mailer_countdown_t::number;
+  b.mailer_countdown_x = 5;
+  b.mailer_countdown_y = 3;
+  mailer_screens_t screens;
+  screens.prompt = "HELLO";
+  screens.expired = "BYE";
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, true, screens));
+  const auto s = caller.screen();
+  EXPECT_EQ(0u, s.find("HELLO\x1b[?25l\x1b[3;5H1\x1b[?25h")) << s;
+  EXPECT_TRUE(s.ends_with("BYE")) << s;
+  EXPECT_EQ(std::string::npos, s.find("Press <ESC>"));
+}
+
+TEST(RunMailerPromptTest, FramesReplaceTheCountdown) {
+  caller_t caller;
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 2;
+  mailer_screens_t screens;
+  screens.prompt = "P";
+  screens.frames = {{2, "[two]"}, {1, "[one]"}};
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, true, screens));
+  const auto s = caller.screen();
+  EXPECT_EQ(0u, s.find("P\x1b[?25l[two][one]\x1b[?25h")) << s;
+}
+
+// A caller who hangs up isn't waited on for the rest of the countdown.
+TEST(RunMailerPromptTest, HangUpEndsIt) {
+  caller_t caller;
+  ASSERT_EQ(0, shutdown(caller.theirs.get(), SHUT_WR));
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 10;
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, false, mailer_screens_t{}));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}
+
+// The whole answer is read, even after a telnet client's own bytes, so no
+// ESC is left over to count as a key press.
+TEST(DetectAnsiTest, ReadsTheWholeAnswer) {
+  caller_t caller;
+  caller.type("\xff\xfb\x01\x1b[24;80Rx");
+  EXPECT_TRUE(DetectAnsi(*caller.conn, false));
+  EXPECT_EQ("x", caller.conn->receive_upto(1, std::chrono::milliseconds(200)));
+  EXPECT_EQ("\x1b[6n", caller.screen());
+}
+
+TEST(DetectAnsiTest, NoAnswer) {
+  caller_t caller;
+  EXPECT_FALSE(DetectAnsi(*caller.conn, false, std::chrono::milliseconds(300)));
+  // The question is blanked in case the terminal printed it.
+  EXPECT_EQ("\x1b[6n\r      \r", caller.screen());
 }
 
 #endif // __linux__
