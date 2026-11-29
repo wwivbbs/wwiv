@@ -649,7 +649,8 @@ static void run_cmd(const std::string& orig_commandline, uint32_t exec_flags,
 }
 
 
-void dszbatchdl(bool bHangupAfterDl, const protocol_t& prot, const std::string& description) {
+static void dszbatchdl(bool bHangupAfterDl, const protocol_t& prot,
+                       const std::string& description) {
   auto download_log_entry = fmt::format("{} BATCH Download: Files - {}, Time - ()", 
         description, a()->batch().size(), ctim(a()->batch().dl_time_in_secs()));
   if (bHangupAfterDl) {
@@ -687,6 +688,21 @@ static void dszbatchul(bool bHangupAfterDl, const protocol_t& prot) {
           list_filename, download_log_entry, bHangupAfterDl);
   const auto time_used = std::chrono::system_clock::now() - ti;
   a()->user()->add_extratime(time_used);
+}
+
+void batch_download(int prot, bool hangup_after_dl) {
+  if (prot == WWIV_INTERNAL_PROT_YMODEM) {
+    if (const auto* o = internal_override(prot); o && !o->send_batch_command.empty()) {
+      dszbatchdl(hangup_after_dl, *o, prot_name(prot));
+    } else {
+      ymbatchdl(hangup_after_dl);
+    }
+  } else if (prot == WWIV_INTERNAL_PROT_ZMODEM) {
+    zmbatchdl(hangup_after_dl);
+  } else {
+    const auto& p = external_protocol(prot);
+    dszbatchdl(hangup_after_dl, p, p.description);
+  }
 }
 
 int batchdl(int mode) {
@@ -763,7 +779,7 @@ int batchdl(int mode) {
         bout.nl(2);
         int i = get_protocol(xfertype::xf_up_batch);
         if (i > 0) {
-          dszbatchul(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS]);
+          dszbatchul(hangup_after_dl, external_protocol(i));
           if (!hangup_after_dl) {
             bout.printf("Your ratio is now: %-6.3f\r\n", a()->user()->ratio());
           }
@@ -789,21 +805,8 @@ int batchdl(int mode) {
         bout.outstr("|#5Hang up after transfer? ");
         const auto hangup_after_dl = bin.yesno();
         bout.nl();
-        int i = get_protocol(xfertype::xf_down_batch);
-        if (i > 0) {
-          if (i == WWIV_INTERNAL_PROT_YMODEM) {
-            if (const auto& o = a()->over_intern.at(Protocols::kOverrideYmodem);
-                !o.send_batch_command.empty()) {
-              dszbatchdl(hangup_after_dl, o, prot_name(4));
-            } else {
-              ymbatchdl(hangup_after_dl);
-            }
-          } else if (i == WWIV_INTERNAL_PROT_ZMODEM) {
-            zmbatchdl(hangup_after_dl);
-          } else {
-            dszbatchdl(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS],
-                       a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].description);
-          }
+        if (const auto i = get_protocol(xfertype::xf_down_batch); i > 0) {
+          batch_download(i, hangup_after_dl);
           if (!hangup_after_dl) {
             bout.nl();
             bout.printf("Your ratio is now: %-6.3f\r\n", a()->user()->ratio());

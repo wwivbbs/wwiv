@@ -67,6 +67,15 @@ TEST(ChainsTest, ExecDir_Operator) {
   ASSERT_EQ(chain_exec_dir_t::bbs, t);
 }
 
+TEST(ChainsTest, Binary_Applies) {
+  EXPECT_TRUE(Chains::binary_applies(chain_exec_mode_t::stdio));
+  EXPECT_TRUE(Chains::binary_applies(chain_exec_mode_t::sock_port));
+  EXPECT_TRUE(Chains::binary_applies(chain_exec_mode_t::sock_unix));
+  EXPECT_TRUE(Chains::binary_applies(chain_exec_mode_t::sock_wwivfoss));
+  EXPECT_FALSE(Chains::binary_applies(chain_exec_mode_t::none));
+  EXPECT_FALSE(Chains::binary_applies(chain_exec_mode_t::fossil));
+}
+
 TEST(ChainsTest, Binary_ExecFlagsAndRoundTrip) {
   chain_t ch{};
   ch.exec_mode = chain_exec_mode_t::sock_port;

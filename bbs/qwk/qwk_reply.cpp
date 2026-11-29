@@ -96,8 +96,7 @@ static void qwk_receive_file(const std::string& fn, bool* received, int prot_num
     break;
   default:
     if (a()->sess().incom()) {
-      extern_prot(prot_num - WWIV_NUM_INTERNAL_PROTOCOLS, fn, 0);
-      *received = File::Exists(fn);
+      *received = run_external_protocol(external_protocol(prot_num), fn, false);
     }
     break;
   }

@@ -209,7 +209,11 @@ static void modify_chain(ssize_t chain_num) {
   }
 #endif
     bout.print("|#9L) Pause after  : |#2{}\r\n", YesNoString(c.pause));
-    bout.print("|#9M) Binary       : |#2{}\r\n", YesNoString(c.binary));
+    if (Chains::binary_applies(c.exec_mode)) {
+      bout.print("|#9M) Binary       : |#2{}\r\n", YesNoString(c.binary));
+    } else {
+      bout.pl("|#9M) Binary       : |08N/A");
+    }
     bout.nl();
     bout.outstr("|#7(|#2Q|#7=|#1Quit|#7) Which (|#1A|#7-|#1M|#7,|#1[|#7=|#1Prev|#7,|#1]|#7=|#1Next|#7) : ");
     allowed.push_back('J');
@@ -314,7 +318,9 @@ static void modify_chain(ssize_t chain_num) {
       c.pause = !c.pause;
       break;
     case 'M':
-      c.binary = !c.binary;
+      if (Chains::binary_applies(c.exec_mode)) {
+        c.binary = !c.binary;
+      }
       break;
     
     }

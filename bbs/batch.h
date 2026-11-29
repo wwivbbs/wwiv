@@ -119,8 +119,11 @@ public:
 };
 
 void upload(int dn);
-void dszbatchdl(bool bHangupAfterDl, const wwiv::sdk::protocol_t& prot,
-                const std::string& description);
+/**
+ * Sends the batch queue with protocol prot (from get_protocol): internal
+ * Ymodem (or its override) or Zmodem, or an external protocol's batch send.
+ */
+void batch_download(int prot, bool hangup_after_dl);
 int batchdl(int mode);
 void didnt_upload(const BatchEntry& b);
 void ymbatchdl(bool bHangupAfterDl);

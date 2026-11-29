@@ -21,6 +21,10 @@
 #include <filesystem>
 #include <string>
 
+namespace wwiv::sdk {
+struct protocol_t;
+}
+
 enum class xfertype {
   xf_up,
   xf_down,
@@ -33,7 +37,22 @@ enum class xfertype {
 
 void calc_CRC(unsigned char b);
 char gettimeout(long ds, bool *abort);
-int extern_prot(int nProtocolNum, const std::filesystem::path& path, bool bSending);
+/**
+ * Runs an external protocol (or an internal protocol's override) to send or
+ * receive path. Returns whether it worked: for a send, the program's exit
+ * code is the protocol's OK code; for a receive, the file is there (found
+ * whatever case the program saved it in).
+ */
+bool run_external_protocol(const wwiv::sdk::protocol_t& prot, const std::filesystem::path& path,
+                           bool sending);
+/** External protocol number num (WWIV_NUM_INTERNAL_PROTOCOLS and up). */
+const wwiv::sdk::protocol_t& external_protocol(int num);
+/**
+ * The override for internal protocol num (Xmodem, Xmodem-CRC or Ymodem)
+ * when one is turned on, else nullptr. Each of its command lines that's set
+ * replaces the internal protocol for that kind of transfer.
+ */
+const wwiv::sdk::protocol_t* internal_override(int num);
 bool ok_prot(int nProtocolNum, xfertype xt);
 std::string prot_name(int num);
 int  get_protocol(xfertype xt);

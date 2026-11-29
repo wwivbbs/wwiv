@@ -64,19 +64,38 @@ static std::string prot_name(const std::vector<protocol_t>& externs, int pn) {
 }
 
 // Exec modes that make sense for a transfer program. Like chains, the DOS
-// interrupt and FOSSIL modes are Windows only.
-static std::vector<std::pair<chain_exec_mode_t, std::string>> exec_modes() {
-  std::vector<std::pair<chain_exec_mode_t, std::string>> modes{
-      {chain_exec_mode_t::none, "Default (SPAWNOPT[PROT_*] in wwiv.ini)"}};
+// interrupt and FOSSIL modes are Windows only; a protocol saved with one
+// elsewhere (protocols.json from a Windows BBS) keeps it, rather than the
+// toggle quietly turning it into the default.
+static std::vector<std::pair<chain_exec_mode_t, std::string>> exec_modes(chain_exec_mode_t current) {
+  struct mode_t {
+    chain_exec_mode_t mode;
+    const char* name;
+    bool windows_only;
+  };
+  static constexpr mode_t all[] = {
+      {chain_exec_mode_t::none, "Default (SPAWNOPT[PROT_*] in wwiv.ini)", false},
+      {chain_exec_mode_t::dos, "Emulate DOS Interrupts", true},
+      {chain_exec_mode_t::fossil, "SyncFoss", true},
+      {chain_exec_mode_t::netfoss, "NetFoss", true},
+      {chain_exec_mode_t::stdio, "STDIO", false},
+      {chain_exec_mode_t::sock_port, "Listen Socket Port (%Z)", false},
+      {chain_exec_mode_t::sock_unix, "Listen UNIX Socket (%Z)", false},
+      {chain_exec_mode_t::sock_wwivfoss, "WWIVFOSS (Socket Port) (%Z)", false},
+  };
 #ifdef _WIN32
-  modes.emplace_back(chain_exec_mode_t::dos, "Emulate DOS Interrupts");
-  modes.emplace_back(chain_exec_mode_t::fossil, "SyncFoss");
-  modes.emplace_back(chain_exec_mode_t::netfoss, "NetFoss");
+  constexpr bool windows = true;
+#else
+  constexpr bool windows = false;
 #endif
-  modes.emplace_back(chain_exec_mode_t::stdio, "STDIO");
-  modes.emplace_back(chain_exec_mode_t::sock_port, "Listen Socket Port (%Z)");
-  modes.emplace_back(chain_exec_mode_t::sock_unix, "Listen UNIX Socket (%Z)");
-  modes.emplace_back(chain_exec_mode_t::sock_wwivfoss, "WWIVFOSS (Socket Port) (%Z)");
+  std::vector<std::pair<chain_exec_mode_t, std::string>> modes;
+  for (const auto& m : all) {
+    if (!m.windows_only || windows) {
+      modes.emplace_back(m.mode, m.name);
+    } else if (m.mode == current) {
+      modes.emplace_back(m.mode, std::string(m.name) + " (Windows only)");
+    }
+  }
   return modes;
 }
 
@@ -106,7 +125,7 @@ static void edit_prot(Protocols& protocols, int n) {
   }
   y++;
   items.add(new Label("Xfer OK code:"), new NumberEditItem<uint16_t>(&c.ok_exit_code), 1, y++);
-  items.add(new Label("Exec mode:"), new ToggleEditItem<chain_exec_mode_t>(exec_modes(), &c.exec_mode),
+  items.add(new Label("Exec mode:"), new ToggleEditItem<chain_exec_mode_t>(exec_modes(c.exec_mode), &c.exec_mode),
             "How the program reaches the caller. Socket modes pass the socket as %Z and "
             "always run in binary.",
             1, y++);
@@ -151,7 +170,10 @@ NOTE: Batch protocols >MUST< correctly support DSZLOG.)""""), 1, y);
   if (n >= 6) {
     externs[n - 6] = c;
   } else {
-    // An override with no command lines uses the internal protocol.
+    // As wwivconfig always has: an override is on once it has a command
+    // line for something the internal protocol does.
+    c.override_internal = !c.receive_command.empty() || !c.send_command.empty() ||
+                          (n == 4 && !c.send_batch_command.empty());
     over_intern[n - 2] = c;
   }
 }

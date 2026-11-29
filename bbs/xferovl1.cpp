@@ -809,27 +809,8 @@ void download() {
   }
   bout.outstr("|#5Hang up after transfer? ");
   const bool had = bin.yesno();
-  const int ip = get_protocol(xfertype::xf_down_batch);
-  if (ip > 0) {
-    switch (ip) {
-    case WWIV_INTERNAL_PROT_YMODEM: {
-      if (const auto& o = a()->over_intern.at(wwiv::sdk::Protocols::kOverrideYmodem);
-          !o.send_batch_command.empty()) {
-        dszbatchdl(had, o, prot_name(WWIV_INTERNAL_PROT_YMODEM));
-      } else {
-        ymbatchdl(had);
-      }
-    }
-    break;
-    case WWIV_INTERNAL_PROT_ZMODEM: {
-      zmbatchdl(had);
-    }
-    break;
-    default: {
-      dszbatchdl(had, a()->externs[ip - WWIV_NUM_INTERNAL_PROTOCOLS],
-                 a()->externs[ip - WWIV_NUM_INTERNAL_PROTOCOLS].description);
-    }
-    }
+  if (const auto ip = get_protocol(xfertype::xf_down_batch); ip > 0) {
+    batch_download(ip, had);
     if (!had) {
       bout.nl();
       bout.print("Your ratio is now: {}\r\n", a()->user()->ratio());

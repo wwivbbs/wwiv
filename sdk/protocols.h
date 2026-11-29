@@ -46,13 +46,21 @@ struct protocol_t {
   // protocols.json); the socket modes run it like a chain in that mode
   // (%Z is the socket), always in binary.
   chain_exec_mode_t exec_mode{chain_exec_mode_t::none};
+  // internal_overrides only: use these command lines instead of the
+  // internal protocol (each one that's set).
+  bool override_internal{false};
+  // nextern.dat's other flags. WWIV doesn't use them; they're kept so
+  // saving doesn't lose them for older tools.
+  bool error_correcting{false};
+  bool bimodem{false};
 };
 
 /** All of a protocol_t's settings, as protocols.json saves them. */
 struct protocols_data_t {
   std::vector<protocol_t> external;
-  // Replacements for the internal protocols, in this order. A command line
-  // left empty uses the internal protocol.
+  // Replacements for the internal protocols, in this order. Only one with
+  // override_internal set is used, and then only its command lines that
+  // are set; the rest still use the internal protocol.
   std::vector<protocol_t> internal_overrides;
 };
 
@@ -88,8 +96,9 @@ public:
 
   /**
    * The ExecuteExternalProgram flags to run p with: spawn_option (from
-   * wwiv.ini's PROT_SINGLE or PROT_BATCH) for exec_mode none, otherwise
-   * the exec mode's flags plus EFLAG_BINARY.
+   * wwiv.ini's PROT_SINGLE or PROT_BATCH) for exec_mode none. Otherwise the
+   * exec mode's flags and EFLAG_BINARY replace spawn_option's connection
+   * flags (COMIO, FOSSIL, NETFOSS, STDIO, the sockets); its others stay.
    */
   [[nodiscard]] static uint32_t exec_flags(const protocol_t& p, uint32_t spawn_option);
 

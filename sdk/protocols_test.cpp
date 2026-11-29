@@ -87,8 +87,11 @@ TEST(ProtocolsTest, LoadsLegacyDat) {
   EXPECT_EQ(7, p.external().at(1).ok_exit_code);
   EXPECT_EQ(chain_exec_mode_t::none, p.external().at(0).exec_mode);
   ASSERT_EQ(3u, p.internal_overrides().size());
-  EXPECT_TRUE(p.internal_overrides().at(Protocols::kOverrideXmodem).send_command.empty());
+  // Kept, but not used: it doesn't override the internal Xmodem.
+  EXPECT_EQ("sx %3", p.internal_overrides().at(Protocols::kOverrideXmodem).send_command);
+  EXPECT_FALSE(p.internal_overrides().at(Protocols::kOverrideXmodem).override_internal);
   EXPECT_EQ("sb %3", p.internal_overrides().at(Protocols::kOverrideYmodem).send_command);
+  EXPECT_TRUE(p.internal_overrides().at(Protocols::kOverrideYmodem).override_internal);
 }
 
 TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
@@ -102,7 +105,9 @@ TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
     fdsz.receive_command = "fdsz.sh %Z rz %3";
     fdsz.exec_mode = chain_exec_mode_t::sock_wwivfoss;
     p.external().push_back(fdsz);
-    p.internal_overrides().at(Protocols::kOverrideYmodem).send_batch_command = "sb @%3";
+    auto& ymodem = p.internal_overrides().at(Protocols::kOverrideYmodem);
+    ymodem.send_batch_command = "sb @%3";
+    ymodem.override_internal = true;
     ASSERT_TRUE(p.Save());
   }
   ASSERT_TRUE(File::Exists(FilePath(dir, PROTOCOLS_JSON)));
@@ -124,6 +129,29 @@ TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
   EXPECT_FALSE(interns.at(0).othr & othr_override_internal);
   EXPECT_TRUE(interns.at(2).othr & othr_override_internal);
   EXPECT_STREQ("sb @%3", interns.at(2).sendbatchfn);
+}
+
+// Saving keeps what the .dat files held: nextern.dat's flags, and
+// nintern.dat records that don't override anything.
+TEST(ProtocolsTest, LegacyDat_SavedBackUnchanged) {
+  wwiv::core::test::FileHelper helper;
+  const auto dir = helper.TempDir();
+  auto ext = legacy("Bimodem", "bi %3", 0);
+  ext.othr = othr_error_correct | othr_bimodem;
+  write_records<newexternalrec>(FilePath(dir, NEXTERN_DAT), {ext});
+  const auto unused = legacy("Xmodem ext", "sx %3", 0);
+  write_records<newexternalrec>(FilePath(dir, NINTERN_DAT), {unused, {}, {}});
+  {
+    Protocols p(dir);
+    ASSERT_TRUE(p.Save());
+  }
+  const auto externs = read_records<newexternalrec>(FilePath(dir, NEXTERN_DAT));
+  ASSERT_EQ(1u, externs.size());
+  EXPECT_EQ(othr_error_correct | othr_bimodem, externs.at(0).othr);
+  const auto interns = read_records<newexternalrec>(FilePath(dir, NINTERN_DAT));
+  ASSERT_EQ(3u, interns.size());
+  EXPECT_STREQ("sx %3", interns.at(0).sendfn);
+  EXPECT_EQ(0, interns.at(0).othr);
 }
 
 TEST(ProtocolsTest, JsonPreferredOverDat) {
@@ -158,7 +186,11 @@ TEST(ProtocolsTest, ExecFlags) {
   EXPECT_TRUE(f & EFLAG_LISTEN_SOCK);
   EXPECT_TRUE(f & EFLAG_WWIVFOSS);
   EXPECT_TRUE(f & EFLAG_BINARY);
-  EXPECT_FALSE(f & EFLAG_NOHUP);
+  // Options that aren't about the connection carry over.
+  EXPECT_TRUE(f & EFLAG_NOHUP);
+  // The spawn option's own connection mode doesn't.
+  EXPECT_FALSE(Protocols::exec_flags(p, EFLAG_STDIO | EFLAG_NOSCRIPT) & EFLAG_STDIO);
+  EXPECT_TRUE(Protocols::exec_flags(p, EFLAG_STDIO | EFLAG_NOSCRIPT) & EFLAG_NOSCRIPT);
 
   p.exec_mode = chain_exec_mode_t::sock_port;
   EXPECT_TRUE(Protocols::exec_flags(p, 0) & EFLAG_LISTEN_SOCK);

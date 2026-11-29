@@ -96,8 +96,22 @@ char gettimeout(long ds, bool *abort) {
 }
 
 
-int extern_prot(int num, const std::filesystem::path& path, bool bSending) {
-  const auto& prot = num < 0 ? a()->over_intern.at((-num) - 1) : a()->externs.at(num);
+const protocol_t& external_protocol(int num) {
+  return a()->externs.at(num - WWIV_NUM_INTERNAL_PROTOCOLS);
+}
+
+const protocol_t* internal_override(int num) {
+  // over_intern holds Xmodem, Xmodem-CRC and Ymodem, in that order.
+  const auto i = num - WWIV_INTERNAL_PROT_XMODEM;
+  if (num > WWIV_INTERNAL_PROT_YMODEM || i < 0 || i >= size_int(a()->over_intern)) {
+    return nullptr;
+  }
+  const auto& o = a()->over_intern.at(i);
+  return o.override_internal ? &o : nullptr;
+}
+
+bool run_external_protocol(const protocol_t& prot, const std::filesystem::path& path,
+                           bool bSending) {
   bout.nl();
   if (bSending) {
     bout.outstr("-=> Beginning file transmission, Ctrl+X to abort.\r\n");
@@ -117,11 +131,16 @@ int extern_prot(int num, const std::filesystem::path& path, bool bSending) {
     bout.localIO()->Puts(cl.cmdline());
     bout.localIO()->Puts("\r\n");
     if (a()->sess().incom()) {
-      return ExecuteExternalProgram(
+      const auto exit_code = ExecuteExternalProgram(
           cl, Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_SINGLE)));
+      if (bSending) {
+        return exit_code == prot.ok_exit_code;
+      }
+      // The program may have kept the name's case from the caller's side.
+      return wwiv::bbs::find_received_file(path);
     }
   }
-  return -5;
+  return false;
 }
 
 
@@ -182,23 +201,23 @@ bool ok_prot(int num, xfertype xt) {
       switch (xt) {
       case xfertype::xf_up:
       case xfertype::xf_up_temp:
-        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].receive_command.empty()) {
+        if (!external_protocol(num).receive_command.empty()) {
           return true;
         }
         break;
       case xfertype::xf_down:
       case xfertype::xf_down_temp:
-        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].send_command.empty()) {
+        if (!external_protocol(num).send_command.empty()) {
           return true;
         }
         break;
       case xfertype::xf_up_batch:
-        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].receive_batch_command.empty()) {
+        if (!external_protocol(num).receive_batch_command.empty()) {
           return true;
         }
         break;
       case xfertype::xf_down_batch:
-        if (!a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].send_batch_command.empty()) {
+        if (!external_protocol(num).send_batch_command.empty()) {
           return true;
         }
         break;
@@ -233,7 +252,7 @@ std::string prot_name(int num) {
   default:
     if (num >= WWIV_NUM_INTERNAL_PROTOCOLS &&
         num < (size_int(a()->externs) + WWIV_NUM_INTERNAL_PROTOCOLS)) {
-      return a()->externs[num - WWIV_NUM_INTERNAL_PROTOCOLS].description;
+      return external_protocol(num).description;
     }
     return "-=>NONE<=-";
   }
@@ -392,13 +411,9 @@ void ascii_send(const std::filesystem::path& path, bool* sent, double* percent) 
 
 void maybe_internal(const std::filesystem::path& path, bool* xferred, double* percent, bool bSend,
                     int prot) {
-  // Only Xmodem, Xmodem-CRC and Ymodem can be overridden (not internal Zmodem).
-  if (const auto o = prot - 2; o >= 0 && o < size_int(a()->over_intern) &&
-                               ((bSend && !a()->over_intern[o].send_command.empty()) ||
-                                (!bSend && !a()->over_intern[o].receive_command.empty()))) {
-    if (extern_prot(-(prot - 1), path, bSend) == a()->over_intern[o].ok_exit_code) {
-      *xferred = true;
-    }
+  if (const auto* o = internal_override(prot);
+      o && !(bSend ? o->send_command : o->receive_command).empty()) {
+    *xferred = run_external_protocol(*o, path, bSend);
     return;
   }
   if (!a()->sess().incom()) {
@@ -520,9 +535,8 @@ void send_file(const std::filesystem::path& path, bool* sent, bool* abort, const
       }
       break;
     default:
-      const int temp_prot = extern_prot(nProtocol - WWIV_NUM_INTERNAL_PROTOCOLS, path, true);
       *abort = false;
-      if (temp_prot == a()->externs[nProtocol - WWIV_NUM_INTERNAL_PROTOCOLS].ok_exit_code) {
+      if (run_external_protocol(external_protocol(nProtocol), path, true)) {
         *sent = true;
       }
       break;
@@ -574,9 +588,7 @@ void receive_file(const std::filesystem::path& path, int* received, const std::s
     break;
   default:
     if (prot > WWIV_NUM_INTERNAL_PROTOCOLS - 1 && a()->sess().incom()) {
-      extern_prot(prot - WWIV_NUM_INTERNAL_PROTOCOLS, path, false);
-      // The program may have kept the name's case from the caller's side.
-      *received = wwiv::bbs::find_received_file(path);
+      *received = run_external_protocol(external_protocol(prot), path, false);
     }
     break;
   }

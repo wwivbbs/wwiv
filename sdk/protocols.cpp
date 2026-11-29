@@ -40,6 +40,9 @@ static protocol_t from_legacy(const newexternalrec& r) {
   p.receive_batch_command = r.receivebatchfn;
   p.send_batch_command = r.sendbatchfn;
   p.ok_exit_code = r.ok1;
+  p.override_internal = r.othr & othr_override_internal;
+  p.error_correcting = r.othr & othr_error_correct;
+  p.bimodem = r.othr & othr_bimodem;
   return p;
 }
 
@@ -51,12 +54,14 @@ static newexternalrec to_legacy(const protocol_t& p) {
   to_char_array(r.receivebatchfn, p.receive_batch_command);
   to_char_array(r.sendbatchfn, p.send_batch_command);
   r.ok1 = p.ok_exit_code;
+  r.othr = (p.override_internal ? othr_override_internal : 0) |
+           (p.error_correcting ? othr_error_correct : 0) | (p.bimodem ? othr_bimodem : 0);
   return r;
 }
 
-static bool has_command(const protocol_t& p) {
-  return !p.receive_command.empty() || !p.send_command.empty() ||
-         !p.receive_batch_command.empty() || !p.send_batch_command.empty();
+static bool empty(const protocol_t& p) {
+  return p.description.empty() && p.receive_command.empty() && p.send_command.empty() &&
+         p.receive_batch_command.empty() && p.send_batch_command.empty() && !p.override_internal;
 }
 
 Protocols::Protocols(const std::filesystem::path& datadir) : datadir_(datadir) {
@@ -98,9 +103,7 @@ bool Protocols::LoadFromDat() {
     file.ReadVector(interns, kNumInternalOverrides);
   }
   for (const auto& i : interns) {
-    // Without the flag, the BBS ignored the record's command lines.
-    data_.internal_overrides.emplace_back(i.othr & othr_override_internal ? from_legacy(i)
-                                                                         : protocol_t{});
+    data_.internal_overrides.emplace_back(from_legacy(i));
   }
   return true;
 }
@@ -136,18 +139,14 @@ bool Protocols::SaveToDat() {
   }
 
   std::vector<newexternalrec> interns;
-  auto any_override = false;
+  auto any = false;
   for (const auto& p : data_.internal_overrides) {
-    auto r = to_legacy(p);
-    if (has_command(p)) {
-      r.othr |= othr_override_internal;
-      any_override = true;
-    }
-    interns.emplace_back(r);
+    interns.emplace_back(to_legacy(p));
+    any = any || !empty(p);
   }
   const auto intern_path = FilePath(datadir_, NINTERN_DAT);
-  if (!any_override) {
-    // As wwivconfig has always done: no nintern.dat without an override.
+  if (!any) {
+    // As wwivconfig has always done: no nintern.dat with nothing in it.
     File::Remove(intern_path);
     return ok;
   }
@@ -161,7 +160,12 @@ uint32_t Protocols::exec_flags(const protocol_t& p, uint32_t spawn_option) {
   if (p.exec_mode == chain_exec_mode_t::none) {
     return spawn_option;
   }
-  return Chains::to_exec_flags(p.exec_mode) | EFLAG_BINARY;
+  // The exec mode replaces only how the program reaches the caller; the
+  // rest of the spawn option (NOHUP, NOSCRIPT, TEMP_DIR, ...) still applies.
+  static constexpr uint32_t connection_flags = EFLAG_COMIO | EFLAG_SYNC_FOSSIL | EFLAG_NETFOSS |
+                                               EFLAG_STDIO | EFLAG_LISTEN_SOCK | EFLAG_UNIX_SOCK |
+                                               EFLAG_WWIVFOSS;
+  return (spawn_option & ~connection_flags) | Chains::to_exec_flags(p.exec_mode) | EFLAG_BINARY;
 }
 
 } // namespace wwiv::sdk

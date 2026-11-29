@@ -277,6 +277,12 @@ uint32_t Chains::to_exec_flags(const chain_t& c) {
 }
 
 // static
+bool Chains::binary_applies(chain_exec_mode_t m) {
+  return m == chain_exec_mode_t::stdio || m == chain_exec_mode_t::sock_port ||
+         m == chain_exec_mode_t::sock_unix || m == chain_exec_mode_t::sock_wwivfoss;
+}
+
+// static
 uint32_t Chains::to_exec_flags(chain_exec_mode_t m) { 
   switch (m) {
   case chain_exec_mode_t::fossil:
