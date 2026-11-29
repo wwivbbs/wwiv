@@ -30,6 +30,7 @@
 #include "wwivd/signals.h"
 #include <atomic>
 #include <iostream>
+#include <iterator>
 #include <csignal>
 #include <string>
 #include <vector>
@@ -79,10 +80,12 @@ void signal_handler(int mysignal) {
   #define CTRL_SHUTDOWN_EVENT 6
  */
 static BOOL WINAPI WWIVDConsoleHandlerRoutine(_In_ DWORD dwCtrlType) {
-  static std::string consoleHandlerNames[]{
-    "CTRL_C_EVENT", "CTRL_BREAK_EVENT", "CTRL_CLOSE_EVENT", "???", "???", "CTRL_LOGOFF_EVENT", "CTRL_SHUTDOWN_EVENT"
-  };
-  std::cerr << "WWIVDConsoleHandlerRoutine: " << consoleHandlerNames[dwCtrlType] << std::endl;
+  static constexpr const char* consoleHandlerNames[]{
+      "CTRL_C_EVENT", "CTRL_BREAK_EVENT",  "CTRL_CLOSE_EVENT",   "???",
+      "???",          "CTRL_LOGOFF_EVENT", "CTRL_SHUTDOWN_EVENT"};
+  const auto* name =
+      dwCtrlType < std::size(consoleHandlerNames) ? consoleHandlerNames[dwCtrlType] : "???";
+  std::cerr << "WWIVDConsoleHandlerRoutine: " << name << " (" << dwCtrlType << ")" << std::endl;
   if (request_exit()) {
     // Already asked to exit once and still running: let the default
     // handler end the process.
@@ -105,8 +108,7 @@ void BeforeStartServer() {
   std::cerr << "set signal handlers" << std::endl;
 }
 
-void SwitchToNonRootUser(const std::string&) {
-}
+bool SwitchToNonRootUser(const std::string&) { return true; }
 
 bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
@@ -197,7 +199,8 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
 
   node_manager.set_pid(node_number, pi.dwProcessId);
   if (sessions) {
-    sessions->add_child(pi.hProcess);
+    sessions->add_child(pi.hProcess,
+                        DescribeChild(static_cast<int>(pi.dwProcessId), node_number, cmd));
   }
 
   // Wait until child process exits.

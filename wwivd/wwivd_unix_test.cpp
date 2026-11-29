@@ -16,8 +16,9 @@
 /*    language governing permissions and limitations under the License.   */
 /*                                                                        */
 /**************************************************************************/
-#include "core/net.h"
 #include "core/file.h"
+#include "core/net.h"
+#include "core/socket_connection.h"
 #include "core/strings.h"
 #include "core/test/file_helper.h"
 #include "core/textfile.h"
@@ -26,12 +27,19 @@
 #include "sdk/wwivd_config.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/wwivd.h"
+#include "wwivd/wwivd_non_http.h"
 
 #include "gtest/gtest.h"
 #include <cerrno>
+#include <chrono>
 #include <fcntl.h>
+#include <functional>
+#include <grp.h>
+#include <pwd.h>
 #include <string>
 #include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -110,6 +118,195 @@ TEST(ExecCommandAndWaitTest, MissingWorkingDirFails) {
   const wwivd_config_t wc{};
   EXPECT_FALSE(ExecCommandAndWait(wc, nodes, "true", "[test] ", 1, SocketHandle{},
                                   helper.TempDir() / "missing"));
+}
+
+TEST(SwitchToNonRootUserTest, NotRoot_IsANoOp) {
+  if (geteuid() == 0) {
+    GTEST_SKIP() << "Running as root";
+  }
+  const auto uid = getuid();
+  EXPECT_TRUE(SwitchToNonRootUser("no-such-wwiv-user"));
+  EXPECT_EQ(uid, getuid());
+}
+
+// These change users for good, so they run in a child process. They only
+// run as root (e.g. sudo _build/linux-debug/wwivd/wwivd_tests).
+static int RunInChild(const std::function<int()>& fn) {
+  const auto pid = fork();
+  if (pid == 0) {
+    _exit(fn());
+  }
+  int status = 0;
+  EXPECT_EQ(pid, waitpid(pid, &status, 0));
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+TEST(SwitchToNonRootUserTest, Root_UnknownUserFails) {
+  if (geteuid() != 0) {
+    GTEST_SKIP() << "Needs root";
+  }
+  const auto child = [] {
+    if (SwitchToNonRootUser("no-such-wwiv-user")) {
+      return 1;
+    }
+    return geteuid() == 0 ? 0 : 2;
+  };
+  EXPECT_EQ(0, RunInChild(child));
+}
+
+TEST(SwitchToNonRootUserTest, Root_SwitchesForGood) {
+  if (geteuid() != 0) {
+    GTEST_SKIP() << "Needs root";
+  }
+  const auto* pw = getpwnam("nobody");
+  if (pw == nullptr) {
+    GTEST_SKIP() << "No 'nobody' user";
+  }
+  const auto uid = pw->pw_uid;
+  const auto gid = pw->pw_gid;
+  const auto child = [=] {
+    if (!SwitchToNonRootUser("nobody")) {
+      return 1;
+    }
+    if (getuid() != uid || geteuid() != uid || getgid() != gid || getegid() != gid) {
+      return 2;
+    }
+    // Root's groups are gone.
+    gid_t groups[256];
+    const auto n = getgroups(256, groups);
+    for (int i = 0; i < n; i++) {
+      if (groups[i] == 0) {
+        return 3;
+      }
+    }
+    return setuid(0) == 0 ? 4 : 0;
+  };
+  EXPECT_EQ(0, RunInChild(child));
+}
+
+// A child never gets wwivd's terminal as stdin (when wwivd runs in one,
+// bbs -e would be stopped as a background job trying to use it).
+TEST(ExecCommandAndWaitTest, StdinIsDevNull) {
+  test::FileHelper helper;
+  const Config config(helper.TempDir(), config_t{});
+  NodeManager nodes(config, ConnectionType::TELNET);
+  const auto out = helper.TempDir() / "stdin.txt";
+
+  const wwivd_config_t wc{};
+  EXPECT_TRUE(ExecCommandAndWait(wc, nodes,
+                                 fmt::format("readlink /proc/$$/fd/0 > '{}'", out.string()),
+                                 "[test] ", 1, SocketHandle{}));
+  TextFile tf(out, "rt");
+  ASSERT_TRUE(tf.IsOpen());
+  EXPECT_EQ("/dev/null\n", tf.ReadFileIntoString());
+}
+
+namespace {
+
+// A connected pair: wwivd's end in a SocketConnection, and the caller's.
+struct caller_t {
+  caller_t() {
+    int sv[2]{-1, -1};
+    EXPECT_EQ(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
+    ours = SocketHandle(sv[0]);
+    theirs = SocketHandle(sv[1]);
+    conn = std::make_unique<SocketConnection>(ours.get(),
+                                              SocketConnection::ExitMode::LEAVE_SOCKET_OPEN);
+  }
+  void type(const std::string& keys) const {
+    ASSERT_EQ(static_cast<ssize_t>(keys.size()), write(theirs.get(), keys.data(), keys.size()));
+  }
+  // Everything wwivd sent so far.
+  [[nodiscard]] std::string screen() const {
+    std::string out;
+    char buf[4096];
+    for (;;) {
+      const auto n = recv(theirs.get(), buf, sizeof buf, MSG_DONTWAIT);
+      if (n <= 0) {
+        return out;
+      }
+      out.append(buf, static_cast<std::size_t>(n));
+    }
+  }
+  SocketHandle ours;
+  SocketHandle theirs;
+  std::unique_ptr<SocketConnection> conn;
+};
+
+} // namespace
+
+TEST(RunMailerPromptTest, EscTwiceLetsTheCallerIn) {
+  caller_t caller;
+  caller.type("\x1b\x1b");
+  wwivd_blocking_t b{};
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_TRUE(RunMailerPrompt(*caller.conn, b, false, mailer_screens_t{}));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+  EXPECT_NE(std::string::npos, caller.screen().find("Press <ESC> twice"));
+}
+
+TEST(RunMailerPromptTest, TimesOutWithANumberAndTheExpiredScreen) {
+  caller_t caller;
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 1;
+  b.mailer_countdown = wwivd_mailer_countdown_t::number;
+  b.mailer_countdown_x = 5;
+  b.mailer_countdown_y = 3;
+  mailer_screens_t screens;
+  screens.prompt = "HELLO";
+  screens.expired = "BYE";
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, true, screens));
+  const auto s = caller.screen();
+  const std::string save{'\x1b', '7'};
+  const std::string restore{'\x1b', '8'};
+  EXPECT_EQ(0u, s.find(StrCat("HELLO\x1b[?25l", save, "\x1b[3;5H1", restore, "\x1b[?25h"))) << s;
+  EXPECT_TRUE(s.ends_with("BYE")) << s;
+  EXPECT_EQ(std::string::npos, s.find("Press <ESC>"));
+}
+
+TEST(RunMailerPromptTest, FramesReplaceTheCountdown) {
+  caller_t caller;
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 2;
+  mailer_screens_t screens;
+  screens.prompt = "P";
+  screens.frames = {{2, "[two]"}, {1, "[one]"}};
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, true, screens));
+  const auto s = caller.screen();
+  EXPECT_EQ(0u, s.find("P\x1b[?25l[two][one]\x1b[?25h")) << s;
+}
+
+// A caller who hangs up isn't waited on for the rest of the countdown.
+TEST(RunMailerPromptTest, HangUpEndsIt) {
+  caller_t caller;
+  ASSERT_EQ(0, shutdown(caller.theirs.get(), SHUT_WR));
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 10;
+  const auto start = std::chrono::steady_clock::now();
+  mailer_screens_t screens;
+  screens.prompt = "P";
+  screens.expired = "BYE";
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, false, screens));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+  // Nothing is sent once the caller is gone (it would fail on a real hangup).
+  EXPECT_EQ("P.", caller.screen());
+}
+
+// The whole answer is read, even after a telnet client's own bytes, so no
+// ESC is left over to count as a key press.
+TEST(DetectAnsiTest, ReadsTheWholeAnswer) {
+  caller_t caller;
+  caller.type("\xff\xfb\x01\x1b[24;80Rx");
+  EXPECT_TRUE(DetectAnsi(*caller.conn, false));
+  EXPECT_EQ("x", caller.conn->receive_upto(1, std::chrono::milliseconds(200)));
+  EXPECT_EQ("\x1b[6n", caller.screen());
+}
+
+TEST(DetectAnsiTest, NoAnswer) {
+  caller_t caller;
+  EXPECT_FALSE(DetectAnsi(*caller.conn, false, std::chrono::milliseconds(300)));
+  // The question is blanked in case the terminal printed it.
+  EXPECT_EQ("\x1b[6n\r      \r", caller.screen());
 }
 
 #endif // __linux__

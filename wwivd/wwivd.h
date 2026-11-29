@@ -36,7 +36,12 @@ class Sessions;
 
 void BeforeStartServer();
 void signal_handler(int mysignal);
-void SwitchToNonRootUser(const std::string& wwiv_user);
+/**
+ * When running as root, switches to wwiv_user (its uid, gid and groups) for
+ * good. Returns false if that fails, since wwivd must not go on running as
+ * root by mistake. Does nothing, and returns true, when not root.
+ */
+[[nodiscard]] bool SwitchToNonRootUser(const std::string& wwiv_user);
 
 /**
  * Executes a command and waits for it to exit.

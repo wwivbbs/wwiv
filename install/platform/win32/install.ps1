@@ -59,5 +59,13 @@ UnzipFiles
 Say wwivconfig.exe
 
 Write-Host "Installation Complete" -ForegroundColor Green
+Write-Host ""
+Write-Host "NetFoss isn't included with WWIV. To run DOS doors with NetFoss," -ForegroundColor Yellow
+Write-Host "download NETF125.ZIP from:" -ForegroundColor Yellow
+Write-Host "  https://github.com/wwivbbs/wwiv/raw/main/doors/netfoss/NETF125.ZIP"
+Write-Host "and unzip it into the netfoss directory here, then copy netfoss.dll" -ForegroundColor Yellow
+Write-Host "to $env:WINDIR\system32 from an administrator prompt. See:" -ForegroundColor Yellow
+Write-Host "  https://docs.wwivbbs.org/en/latest/chains/nf/"
+Write-Host ""
 Write-Host "If you need any assistance, check out the docs or find us on IRC." -ForegroundColor DarkCyan
 

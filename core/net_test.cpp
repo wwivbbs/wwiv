@@ -19,6 +19,7 @@
 #include "gtest/gtest.h"
 
 #include "core/net.h"
+#include "core/socket_connection.h"
 #include <string>
 #include <utility>
 
@@ -151,6 +152,32 @@ TEST_F(NetTest, CreateListenSocket_IsCloseOnExec) {
   const auto flags = fcntl(h.get(), F_GETFD);
   ASSERT_NE(-1, flags);
   EXPECT_TRUE(flags & FD_CLOEXEC);
+}
+
+bool is_nonblocking(int fd) { return (fcntl(fd, F_GETFL) & O_NONBLOCK) != 0; }
+
+TEST(SetBlockingModeTest, ClearsNonBlocking) {
+  const auto [a, b] = make_socketpair();
+  SocketHandle ha(a);
+  SocketHandle hb(b);
+  ASSERT_NE(-1, fcntl(a, F_SETFL, fcntl(a, F_GETFL) | O_NONBLOCK));
+  ASSERT_TRUE(is_nonblocking(a));
+
+  EXPECT_TRUE(SetBlockingMode(a));
+  EXPECT_FALSE(is_nonblocking(a));
+}
+
+TEST(SocketConnectionTest, ResetToBlocking_RestoresBlockingOnExit) {
+  const auto [a, b] = make_socketpair();
+  SocketHandle ha(a);
+  SocketHandle hb(b);
+  ASSERT_FALSE(is_nonblocking(a));
+  {
+    SocketConnection conn(a, SocketConnection::ExitMode::RESET_TO_BLOCKING);
+    EXPECT_TRUE(is_nonblocking(a));
+  }
+  EXPECT_TRUE(fd_is_open(a));
+  EXPECT_FALSE(is_nonblocking(a));
 }
 
 #endif // _WIN32

@@ -19,18 +19,20 @@
 #include "wwivd/wwivd.h"
 
 #include <atomic>
+#include <cerrno>
 #include <cstring>
 #include <iostream>
 #include <map>
 #include <string>
 
+#include <fcntl.h>
+#include <grp.h>
 #include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
 #include <string>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <fcntl.h>
 #include <unistd.h>
 
 #include "core/file.h"
@@ -109,40 +111,50 @@ void wwiv::wwivd::KillChild(child_process_t child) {
   }
 }
 
-static uid_t GetWWIVUserId(const string& username) {
-  passwd* pw = getpwnam(username.c_str());
-  if (pw == nullptr) {
-    // Unable to find user, let's return our current uid.
-    LOG(ERROR) << "Unable to find uid for username: " << username;
-    return getuid();
+bool SwitchToNonRootUser(const std::string& wwiv_user) {
+  if (geteuid() != 0) {
+    // Only root can change users, and there's no root to give up.
+    VLOG(1) << "Not running as root; staying as uid " << getuid();
+    return true;
   }
-  return pw->pw_uid;
-}
 
-static gid_t GetWWIVUserGroupId(const string& username) {
-  passwd* pw = getpwnam(username.c_str());
+  const auto* pw = getpwnam(wwiv_user.c_str());
   if (pw == nullptr) {
-    // Unable to find user, let's return our current uid.
-    LOG(ERROR) << "Unable to find uid for username: " << username;
-    return getgid();
+    LOG(ERROR) << "Running as root, but there is no user named '" << wwiv_user
+               << "'. Set --wwiv_user (or WWIV_USER) to the user that owns the BBS.";
+    return false;
   }
-  return pw->pw_gid;
-}
+  // Copy these out: getpwnam's result can be overwritten by initgroups.
+  const std::string name{pw->pw_name};
+  const auto uid = pw->pw_uid;
+  const auto gid = pw->pw_gid;
+  if (uid == 0) {
+    LOG(WARNING) << "wwiv_user '" << wwiv_user << "' is root; wwivd will keep running as root.";
+    return true;
+  }
 
-void SwitchToNonRootUser(const std::string& wwiv_user) {
-  auto current_uid = getuid();
-  auto wwiv_uid = GetWWIVUserId(wwiv_user);
-  if (wwiv_uid != current_uid) {
-    // Try to set the group ID before user ID, since otherwise we don't
-    // have permissions to set the groupid after becoming non-root.
-    auto wwiv_gid = GetWWIVUserGroupId(wwiv_user);
-    if (setgid(wwiv_gid) != 0) {
-      LOG(ERROR) << "Unable to call setgid(" << wwiv_gid << "); errno: " << errno;
-    }
-    if (setuid(wwiv_uid) != 0) {
-      LOG(ERROR) << "Unable to call setuid(" << wwiv_uid << "); errno: " << errno;
-    }
+  // Groups first, since only root may change them.
+  if (initgroups(name.c_str(), gid) != 0) {
+    LOG(ERROR) << "Unable to set the supplementary groups for '" << name
+               << "': " << std::strerror(errno);
+    return false;
   }
+  if (setgid(gid) != 0) {
+    LOG(ERROR) << "Unable to call setgid(" << gid << "): " << std::strerror(errno);
+    return false;
+  }
+  if (setuid(uid) != 0) {
+    LOG(ERROR) << "Unable to call setuid(" << uid << "): " << std::strerror(errno);
+    return false;
+  }
+  // As root, setuid sets the real, effective and saved uids, so there is no
+  // way back. Make sure of it.
+  if (geteuid() == 0 || getuid() == 0 || setuid(0) == 0) {
+    LOG(ERROR) << "Still able to become root after switching to '" << name << "'.";
+    return false;
+  }
+  LOG(INFO) << "Switched to user '" << name << "' (uid " << uid << ", gid " << gid << ")";
+  return true;
 }
 
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29))
@@ -178,6 +190,14 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
   posix_spawn_file_actions_t actions;
   posix_spawn_file_actions_init(&actions);
   auto destroy_actions = finally([&actions] { posix_spawn_file_actions_destroy(&actions); });
+
+  // Not wwivd's stdin. When wwivd runs in a terminal, the child is a
+  // background job there (its own process group), and the kernel stops one
+  // that changes the terminal's settings. bbs -e opens its local curses
+  // screen when stdin is a terminal, so it stopped before doing anything.
+  if (sock.get() != STDIN_FILENO) {
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+  }
 
   std::string sh{"sh"};
   std::string dc{"-c"};
@@ -222,8 +242,10 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
     return false;
   }
   node_manager.set_pid(node_number, child_pid);
+  const auto what = DescribeChild(child_pid, node_number, cmd);
+  LOG(INFO) << pid << "Started " << what;
   if (sessions) {
-    sessions->add_child(child_pid);
+    sessions->add_child(child_pid, what);
   }
   VLOG(2) << pid << "before waitpid";
   // Wait without reaping, so the pid can't be reused until the child is no
@@ -262,9 +284,9 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
   std::ostringstream errs;
   errs << pid;
   if (node_number > 0) {
-    errs << "Node #" << node_number;
+    errs << "Node #" << node_number << " (pid " << child_pid << ")";
   } else {
-    errs << "cmd: " << cmd;
+    errs << "cmd: " << cmd << " (pid " << child_pid << ")";
   }
   const auto err = errs.str();
   if (WIFEXITED(status)) {

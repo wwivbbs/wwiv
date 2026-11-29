@@ -35,25 +35,25 @@ Done and tested on Linux. The Windows parts (`wwivd_win.cpp`, `core/pipe_win32.c
 - [x] `BadIp::Block` writes the `unordered_set` while other threads call `IsBlocked`, with no lock. Use a `std::shared_mutex`.
 - [x] `BlockingHandler` iterates `AutoBlocker::auto_blocked()` without holding `mu_`. Return a snapshot copy under the lock. (`blocked()`, `escalate_block()` and `Save()` take the lock too.)
 - [x] `Color()` keeps its state in a `static` that every connection thread shares. (It was also reset to 0 instead of the color just sent, so bold was never turned off.)
-- [ ] Unix:
+- [x] Unix:
   - [x] `signal(SIGCHLD, SIG_IGN)` auto-reaps children, so `waitpid` returns `ECHILD` and the logged exit code is always 0.
   - [x] `bbs_pid` is a non-atomic global overwritten by every spawn, so SIGINT goes to the last process started. (Removed: SIGINT now shuts wwivd down like SIGTERM.)
   - [x] The signal handler uses `std::cerr`.
   - [x] `sigaction(SIGKILL)` always fails, and every failure message says "SIGINT".
-- [ ] `SwitchToNonRootUser`: treat a failed `setuid`/`setgid` as fatal when running as root, and call `initgroups`.
+- [x] `SwitchToNonRootUser`: treat a failed `setuid`/`setgid` as fatal when running as root, and call `initgroups`. (It also fails when the user doesn't exist, and checks that root can't be regained.)
 - [x] Beginday re-runs every 5 seconds forever if the command fails to update `status.dat`. (`BeginDayRetry` tries the same day again at most once an hour, and logs a warning when `status.dat` wasn't updated.)
-- [ ] Verify both `SetBlockingMode` helpers:
-  - On Windows, `core/net.cpp` sets `FIONBIO=1`, which is *non-blocking*.
-  - The anonymous-namespace copy in `socket_connection.cpp` always sets `O_NONBLOCK` on Unix.
+- [x] Verify both `SetBlockingMode` helpers. Both were wrong, and together they handed every Windows socket-mode child a non-blocking socket:
+  - On Windows, `core/net.cpp` set `FIONBIO=1`, which is *non-blocking*.
+  - The anonymous-namespace copy in `socket_connection.cpp` (and `bbs/exec_socket.cpp`) always set `O_NONBLOCK` on Unix, so `RESET_TO_BLOCKING` didn't.
 
 ## Phase 4: correctness bugs
 
-- [ ] `AutoBlocker` keeps each address's recent connections in a `std::set<time_t>`, so any number of connections in the same second count as one, and a burst never triggers the auto-block. Keep a count (or a `std::multiset`).
-- [ ] `nets.cpp`: `network_number` only increments for wwivnet and ftn networks, so `@T` is wrong when an internet or news network comes earlier in the list.
-- [ ] `DoMatrixLogon` hides BBSes that need ANSI from non-ANSI callers but still accepts their key.
+- [x] `AutoBlocker` keeps each address's recent connections in a `std::set<time_t>`, so any number of connections in the same second count as one, and a burst never triggers the auto-block. Keep a count (or a `std::multiset`). (Now a `multiset`. That exposed a second bug: an address already moved to `badip.txt` started a new auto-block, so `Connection` now refuses it. It also prunes old connections before counting (a stale one made a lone connection count as a burst), and forgets addresses with no recent connections.)
+- [x] `nets.cpp`: `network_number` only increments for wwivnet and ftn networks, so `@T` is wrong when an internet or news network comes earlier in the list. (Uses `Network::network_number()`.)
+- [x] `DoMatrixLogon` hides BBSes that need ANSI from non-ANSI callers but still accepts their key. (`MatrixEntryForKey`.)
 - [ ] `use_dns_rbl` / `dns_rbl_server` default to on but are never checked. Implement the check or remove the setting.
-- [ ] `SysopHandler`'s "last user" is really the highest user number among instances.
-- [ ] `consoleHandlerNames[dwCtrlType]` reads out of bounds for unexpected values (Windows).
+- [x] `SysopHandler`'s "last user" is really the highest user number among instances. (Now the last line of `laston.txt`.)
+- [x] `consoleHandlerNames[dwCtrlType]` reads out of bounds for unexpected values (Windows).
 
 ## Phase 5: issues and features
 
@@ -61,7 +61,7 @@ Done and tested on Linux. The Windows parts (`wwivd_win.cpp`, `core/pipe_win32.c
   - `DeleteAllSemaphores` removes `nodeinuse.N` at startup without checking. Check the pid recorded in the semaphore file instead: `kill(pid,0)` plus `/proc/<pid>/comm` on Unix, `OpenProcess` on Windows.
   - Add a watchdog that kills a child that is still running a grace period after its socket closed.
   - Keep the Windows process handle rather than the pid.
-- [ ] **#1656: ANSI before the mailer prompt.** Run `check_ansi()` once before `DoMailerMode`. Show `gfiles/wwivd_mailer.{ans,msg}` if present, with an optional countdown at a sysop-chosen X/Y.
+- [x] **#1656: ANSI before the mailer prompt.** Run `check_ansi()` once before `DoMailerMode`. Show `gfiles/wwivd_mailer.{ans,msg}` if present, with an optional countdown at a sysop-chosen X/Y. (Also per-second frames, an expired screen, and the time to wait, all set in wwivconfig's "Fake Mailer Settings".)
 - [ ] **#1577: country blocking.**
   - Remove the hard-coded nerd.dk hack.
   - Add a `CountryLookup` interface with DNS and CSV implementations (ip2location, ipapi.is, MaxMind lite).
