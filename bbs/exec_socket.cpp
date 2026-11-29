@@ -258,6 +258,26 @@ static void wait_readable(SOCKET sock, std::chrono::milliseconds timeout) {
 #endif
 }
 
+// How long, once the door's process has exited, we keep passing on what it
+// left in the socket. Normally the socket is empty or closed long before;
+// the cap is for a socket some other process still holds and writes to.
+static constexpr std::chrono::seconds drain_after_exit{5};
+
+// Reads what the door sent before it exited, until the socket is empty or
+// closed (or drain_after_exit passes), handing each read to on_data. A door
+// often sends its last bytes (a Zmodem sender's final frames) just before
+// exiting; returning without them would lose them.
+template <typename F> static void drain_door_output(SOCKET sock, char* buf, size_t len, F on_data) {
+  const auto deadline = std::chrono::steady_clock::now() + drain_after_exit;
+  while (std::chrono::steady_clock::now() < deadline) {
+    const auto n = recv(sock, buf, static_cast<int>(len), 0);
+    if (n <= 0) {
+      return;
+    }
+    on_data(buf, static_cast<size_t>(n));
+  }
+}
+
 pump_socket_result_t ExecSocket::pump_socket(EXEC_SOCKET_HANDLE hProcess, SOCKET sock, wwiv::common::RemoteIO& io) {
   if (wwivfoss_) {
     return pump_socket_wwivfoss(hProcess, sock, io);
@@ -328,6 +348,9 @@ pump_socket_result_t ExecSocket::pump_socket(EXEC_SOCKET_HANDLE hProcess, SOCKET
     if (clock::now() - last_process_check >= process_check_interval) {
       last_process_check = clock::now();
       if (!process_still_active(hProcess)) {
+        drain_door_output(sock, buf, sizeof(buf), [&io](const char* data, size_t n) {
+          io.write(data, static_cast<unsigned int>(n));
+        });
         return pump_socket_result_t::process_exit;
       }
     }
@@ -487,6 +510,11 @@ pump_socket_result_t ExecSocket::pump_socket_wwivfoss(EXEC_SOCKET_HANDLE hProces
     if (door_hangup_deadline || clock::now() - last_process_check >= std::chrono::seconds(1)) {
       last_process_check = clock::now();
       if (!process_still_active(hProcess)) {
+        drain_door_output(sock, buf, sizeof(buf), [&](const char* data, size_t n) {
+          if (const auto out = decoder.decode(data, n); !out.empty()) {
+            io.write(out.data(), static_cast<unsigned int>(out.size()));
+          }
+        });
         return pump_socket_result_t::process_exit;
       }
     }
