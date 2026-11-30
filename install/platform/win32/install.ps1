@@ -1,4 +1,10 @@
 cls
+# Work in the directory that contains this script (the extracted WWIV
+# folder), even if PowerShell was started somewhere else.
+if ($PSScriptRoot) {
+  Set-Location -LiteralPath $PSScriptRoot
+}
+
 Write-Output ""
 Write-Host  WWIV Installer -ForegroundColor Yellow
 Write-Host  ****************************************************** -ForegroundColor Blue
@@ -13,13 +19,6 @@ Write-Output ""
 Write-Host         ****************************************************** -ForegroundColor Blue
 Write-Output ""
 Write-Output ""
-
-if (Test-Path config.dat) {
-  Write-Host "Looks like there's already a WWIV install."  -ForegroundColor Red
-  Write-Host "If you really meant to install, please check the target directory"  -ForegroundColor Red
-  Write-Host "before trying again.  Aborting the install."  -ForegroundColor Red
-  Exit
-}
 
 function Say {
   Write-host $args -ForegroundColor DarkCyan
@@ -48,6 +47,54 @@ function UnzipFiles {
     WWIV-Unzip -ZipFile zip-city.zip -Dir data
 }
 
+# Creates or updates a desktop shortcut that opens a command prompt in the
+# WWIV directory. Uses the current user's Desktop (including a OneDrive-
+# redirected one). Overwriting an existing shortcut is intentional and
+# idempotent. A failure is reported as a warning and does not fail the
+# install.
+function WWIV-CreateCommandPromptShortcut {
+  Param($Dir)
+  try {
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    if ([string]::IsNullOrEmpty($desktop) -or -not (Test-Path -LiteralPath $desktop)) {
+      Write-Host "Could not find the current user's Desktop, so the WWIV Command Prompt shortcut was not created." -ForegroundColor Yellow
+      return
+    }
+    $lnkPath = Join-Path $desktop 'WWIV Command Prompt.lnk'
+    $w = New-Object -ComObject WScript.Shell
+    $s = $w.CreateShortcut($lnkPath)
+    $s.TargetPath = Join-Path $env:WINDIR 'system32\cmd.exe'
+    $s.Arguments = '/k cd /d "' + $Dir + '"'
+    $s.WorkingDirectory = $Dir
+    $s.WindowStyle = 1
+    $s.Description = 'WWIV Command Prompt'
+    $icon = Join-Path $Dir 'wwivconfig.exe'
+    if (-not (Test-Path -LiteralPath $icon)) {
+      $icon = Join-Path $Dir 'bbs.exe'
+    }
+    if (Test-Path -LiteralPath $icon) {
+      $s.IconLocation = $icon + ',0'
+    }
+    $s.Save()
+    Write-Host "Created or updated the WWIV Command Prompt shortcut on your desktop." -ForegroundColor Green
+    Write-Host "Use it to run wwivconfig, wwivd, and bbs from the WWIV directory." -ForegroundColor Green
+  }
+  catch {
+    Write-Host "Warning: could not create the WWIV Command Prompt shortcut:" -ForegroundColor Yellow
+    Write-Host $_.Exception.Message -ForegroundColor Yellow
+  }
+}
+
+$wwivDir = (Resolve-Path -LiteralPath .).Path
+
+if (Test-Path config.dat) {
+  Write-Host "Looks like there's already a WWIV install."  -ForegroundColor Red
+  Write-Host "If you really meant to install, please check the target directory"  -ForegroundColor Red
+  Write-Host "before trying again.  Aborting the install."  -ForegroundColor Red
+  WWIV-CreateCommandPromptShortcut -Dir $wwivDir
+  Exit
+}
+
 # ******************************* run INIT to convert data files to
 # ******************************* v5.00 format
 if (!(YesNo -Prompt "Do you want to install WWIV 5?")) {
@@ -57,6 +104,7 @@ if (!(YesNo -Prompt "Do you want to install WWIV 5?")) {
 
 UnzipFiles
 Say wwivconfig.exe
+WWIV-CreateCommandPromptShortcut -Dir $wwivDir
 
 Write-Host "Installation Complete" -ForegroundColor Green
 Write-Host ""
@@ -68,4 +116,3 @@ Write-Host "to $env:WINDIR\system32 from an administrator prompt. See:" -Foregro
 Write-Host "  https://docs.wwivbbs.org/en/latest/chains/nf/"
 Write-Host ""
 Write-Host "If you need any assistance, check out the docs or find us on IRC." -ForegroundColor DarkCyan
-

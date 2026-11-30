@@ -17,6 +17,10 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++ Windows: install.ps1 now creates a "WWIV Command Prompt" shortcut
+  on the current user's desktop, opening a command prompt in the
+  WWIV directory so you can run wwivconfig, wwivd, and bbs. Running
+  the script again updates the shortcut if it already exists.
 * Logon resets any of a user's color or b&w color slots that are zero
   (black on black) to the new-user defaults, leaving the other slots
   as they are. This can happen in a converted or hand-edited user file.
