@@ -317,7 +317,7 @@ std::tuple<wfc_events_t, int> WFC::doWFCEvents() {
         bout.print_help_file(helpFileName);
         chHelp = bin.getkey();
         helpFileName = (helpFileName == SWFC_NOEXT) ? SONLINE_NOEXT : SWFC_NOEXT;
-      } while (chHelp != SPACE && chHelp != ESC);
+      } while (chHelp != SPACE && chHelp != ESC && !a_->sess().hangup());
     } break;
     // Force Network Callout
     case '/':
