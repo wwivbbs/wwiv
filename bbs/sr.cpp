@@ -252,9 +252,14 @@ public:
     return prots.front().protocol_number;
   }
 
+  // nullopt (get_protocol returns -1) to abort, or a protocol number; 0
+  // for "Don't Transfer", which skips this file without aborting.
   std::optional<int> protocol_for_key(char key) {
-    if (key == '0' || key == 'Q') {
+    if (key == 'Q') {
       return std::nullopt;
+    }
+    if (key == '0') {
+      return 0;
     }
     if (key == '\r') {
       return default_protocol;

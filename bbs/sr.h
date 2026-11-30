@@ -41,6 +41,10 @@ char gettimeout(long ds, bool *abort);
 const wwiv::sdk::protocol_t* protocol(int num);
 bool ok_prot(int nProtocolNum, xfertype xt);
 std::string prot_name(int num);
+/**
+ * Asks the caller for a protocol for xt. Returns its number, 0 for "Don't
+ * Transfer" (skip this file), or -1 to abort.
+ */
 int  get_protocol(xfertype xt);
 void ascii_send(const std::filesystem::path& path, bool* sent, double* percent);
 /**
