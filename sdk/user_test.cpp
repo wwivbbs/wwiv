@@ -136,3 +136,96 @@ TEST(UserAsvTest, Restrict_Lower) {
   ASSERT_TRUE(u.asv(v));
   EXPECT_EQ(4, u.restriction());
 }
+
+namespace {
+const std::vector<uint8_t> kNewuserColors{7, 11, 14, 13, 31, 10, 12, 9, 5, 3};
+const std::vector<uint8_t> kNewuserBwColors{7, 15, 15, 15, 112, 15, 15, 7, 7, 7};
+} // namespace
+
+TEST(UserTest, FixZeroedColors_AllZero) {
+  User u;
+  ASSERT_TRUE(u.fix_zeroed_colors(kNewuserColors, kNewuserBwColors));
+  for (int i = 0; i <= 9; i++) {
+    EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
+    EXPECT_EQ(kNewuserBwColors[i], u.bwcolor(i));
+  }
+}
+
+TEST(UserTest, FixZeroedColors_Colors8And9Zero) {
+  User u;
+  for (int i = 0; i <= 7; i++) {
+    u.color(i, kNewuserColors[i]);
+    u.bwcolor(i, kNewuserBwColors[i]);
+  }
+  ASSERT_TRUE(u.fix_zeroed_colors(kNewuserColors, kNewuserBwColors));
+  for (int i = 0; i <= 9; i++) {
+    EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
+    EXPECT_EQ(kNewuserBwColors[i], u.bwcolor(i));
+  }
+}
+
+TEST(UserTest, FixZeroedColors_UnchangedWhenSet) {
+  User u;
+  for (int i = 0; i <= 9; i++) {
+    u.color(i, kNewuserColors[i]);
+    u.bwcolor(i, kNewuserBwColors[i]);
+  }
+  EXPECT_FALSE(u.fix_zeroed_colors(kNewuserColors, kNewuserBwColors));
+  for (int i = 0; i <= 9; i++) {
+    EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
+    EXPECT_EQ(kNewuserBwColors[i], u.bwcolor(i));
+  }
+}
+
+TEST(UserTest, FixZeroedColors_IndependentColorAndBw) {
+  User u;
+  for (int i = 0; i <= 9; i++) {
+    u.bwcolor(i, kNewuserBwColors[i]);
+  }
+  ASSERT_TRUE(u.fix_zeroed_colors(kNewuserColors, kNewuserBwColors));
+  for (int i = 0; i <= 9; i++) {
+    EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
+    EXPECT_EQ(kNewuserBwColors[i], u.bwcolor(i));
+  }
+}
+
+TEST(UserTest, FixZeroedColors_OneSlotSetLeavesOthers) {
+  User u;
+  u.color(3, 13);
+  ASSERT_TRUE(u.fix_zeroed_colors(kNewuserColors, kNewuserBwColors));
+  EXPECT_EQ(13, u.raw_color(3));
+  for (int i = 0; i <= 9; i++) {
+    if (i != 3) {
+      EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
+    }
+    EXPECT_EQ(kNewuserBwColors[i], u.bwcolor(i));
+  }
+}
+
+TEST(UserTest, FixZeroedColors_SingleZeroSlot) {
+  User u;
+  for (int i = 0; i <= 9; i++) {
+    u.color(i, kNewuserColors[i]);
+    u.bwcolor(i, kNewuserBwColors[i]);
+  }
+  u.color(2, 0);
+  ASSERT_TRUE(u.fix_zeroed_colors(kNewuserColors, kNewuserBwColors));
+  for (int i = 0; i <= 9; i++) {
+    EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
+    EXPECT_EQ(kNewuserBwColors[i], u.bwcolor(i));
+  }
+}
+
+TEST(UserTest, FixZeroedColors_Color0Zero) {
+  User u;
+  for (int i = 0; i <= 9; i++) {
+    u.color(i, kNewuserColors[i]);
+    u.bwcolor(i, kNewuserBwColors[i]);
+  }
+  u.color(0, 0);
+  ASSERT_TRUE(u.fix_zeroed_colors(kNewuserColors, kNewuserBwColors));
+  EXPECT_EQ(kNewuserColors[0], u.raw_color(0));
+  for (int i = 1; i <= 9; i++) {
+    EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
+  }
+}
