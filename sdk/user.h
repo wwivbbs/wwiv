@@ -635,6 +635,14 @@ class User final {
     data.bwcolors[nColor] = static_cast<uint8_t>(n);
   }
 
+  /**
+   * Resets any color or b&w color slot that is zero (black on black)
+   * to the matching new-user default, leaving other slots unchanged.
+   * Returns true if any color was changed.
+   */
+  bool fix_zeroed_colors(const std::vector<uint8_t>& newuser_colors,
+                         const std::vector<uint8_t>& newuser_bwcolors);
+
   [[nodiscard]] int votes(int vote_num) const {
     return data.votes[vote_num];
   }
