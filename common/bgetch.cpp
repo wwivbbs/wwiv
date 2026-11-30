@@ -155,7 +155,6 @@ char Input::getkey(bool allow_extended_input) {
       return ch;
     }
   }
-  DLOG(FATAL) << "getkey: Should not happen";
   return 0;
 }
 
