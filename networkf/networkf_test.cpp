@@ -118,4 +118,16 @@ TEST_F(NetworkFTest, RemoveFidoAddr_EmptyAndAddressOnly) {
   EXPECT_EQ(remove_fido_addr(""), "");
   EXPECT_EQ(remove_fido_addr("(21:1/183)"), "");
   EXPECT_EQ(remove_fido_addr(" (21:1/183)"), "");
+  EXPECT_EQ(remove_fido_addr("   "), "");
+}
+
+TEST_F(NetworkFTest, RemoveFidoAddr_KeepsParensInName) {
+  EXPECT_EQ(remove_fido_addr("Bob (Bubba) Smith (1:2/3)"), "Bob (Bubba) Smith");
+  EXPECT_EQ(remove_fido_addr("Bob (Bubba) Smith"), "Bob (Bubba) Smith");
+  EXPECT_EQ(remove_fido_addr("Bob (Bubba) Smith (1:2/3)  "), "Bob (Bubba) Smith");
+}
+
+TEST_F(NetworkFTest, RemoveFidoAddr_UserNumberNeedsSpace) {
+  EXPECT_EQ(remove_fido_addr("Digital Man#1"), "Digital Man#1");
+  EXPECT_EQ(remove_fido_addr("Digital Man #1 (21:1/183)"), "Digital Man");
 }
