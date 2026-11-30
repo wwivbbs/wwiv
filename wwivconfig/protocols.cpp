@@ -142,7 +142,7 @@ static void edit_prot(Protocols& protocols, int index) {
   const auto name = fmt::format("{}. {}", Protocols::number_of(index), builtin.description);
   std::vector<ListBoxItem> choices{{"Built-in", 0, 0}, {"External program...", 0, 1}};
   ListBox choose(curses_out->window(), name, choices);
-  choose.set_selected(c.internal == protocol_driver_t::none ? 1 : 0);
+  choose.set_selected(c.external ? 1 : 0);
   choose.set_help_items({{"Esc", "Cancel"}, {"Enter", "Select"}});
   const auto result = choose.Run();
   if (result.type != ListBoxResultType::SELECTION) {
@@ -150,9 +150,9 @@ static void edit_prot(Protocols& protocols, int index) {
   }
   if (choices[result.selected].data() == 0) {
     // Keep the program's settings, unused, in case it's switched back.
-    c.internal = Protocols::fixed_driver(index);
+    c.external = false;
   } else {
-    c.internal = protocol_driver_t::none;
+    c.external = true;
     edit_external(c, name);
   }
   c.description = builtin.description;
@@ -161,6 +161,14 @@ static void edit_prot(Protocols& protocols, int index) {
 
 void extrn_prots(const std::filesystem::path& datadir) {
   Protocols protocols(datadir);
+  if (!protocols.IsInitialized()) {
+    // Editing would mean saving over it with whatever could be salvaged.
+    messagebox(curses_out->window(),
+               {"data/protocols.json can't be read (see the log for why).",
+                "Fix or remove it, then try again. Until then the BBS",
+                "uses nextern.dat and nintern.dat."});
+    return;
+  }
   auto& list = protocols.protocols();
 
   bool done = false;
@@ -171,7 +179,8 @@ void extrn_prots(const std::filesystem::path& datadir) {
     std::vector<ListBoxItem> items;
     for (auto i = 0; i < wwiv::stl::ssize(list); i++) {
       const auto& p = list[i];
-      const auto kind = p.internal == protocol_driver_t::none ? "External" : "Built-in";
+      const auto kind =
+          wwiv::sdk::active_driver(p) == protocol_driver_t::none ? "External" : "Built-in";
       items.emplace_back(fmt::format("{}. {} ({})", Protocols::number_of(i), p.description, kind),
                          0, i);
     }

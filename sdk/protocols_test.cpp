@@ -108,10 +108,12 @@ TEST(ProtocolsTest, LoadsLegacyDat_SameNumbers) {
   ASSERT_EQ(7u, p.protocols().size());
   expect_builtin(p, 2, protocol_driver_t::xmodem);
   expect_builtin(p, 3, protocol_driver_t::xmodem_crc);
-  // The override became an external Ymodem.
+  // The override became Ymodem's slot running an external program.
   const auto* y = p.by_number(4);
   ASSERT_NE(nullptr, y);
-  EXPECT_EQ(protocol_driver_t::none, y->internal);
+  EXPECT_EQ(protocol_driver_t::ymodem, y->internal);
+  EXPECT_TRUE(y->external);
+  EXPECT_EQ(protocol_driver_t::none, active_driver(*y));
   EXPECT_EQ("Ymodem", y->description);
   EXPECT_EQ("sb %3", y->send_command);
   expect_builtin(p, 6, protocol_driver_t::zmodem);
@@ -136,7 +138,7 @@ TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
     p.protocols().push_back(fdsz);
     // An external program in Ymodem's place.
     auto& y = p.protocols().at(3);
-    y.internal = protocol_driver_t::none;
+    y.external = true;
     y.send_batch_command = "sb @%3";
     ASSERT_TRUE(p.Save());
   }
@@ -146,7 +148,8 @@ TEST(ProtocolsTest, JsonRoundTrip_AndLegacyWritten) {
   ASSERT_NE(nullptr, p.by_number(7));
   EXPECT_EQ("fdsz.sh %Z sz %3", p.by_number(7)->send_command);
   EXPECT_EQ(chain_exec_mode_t::sock_wwivfoss, p.by_number(7)->exec_mode);
-  EXPECT_EQ(protocol_driver_t::none, p.by_number(4)->internal);
+  EXPECT_EQ(protocol_driver_t::ymodem, p.by_number(4)->internal);
+  EXPECT_TRUE(p.by_number(4)->external);
   EXPECT_EQ("sb @%3", p.by_number(4)->send_batch_command);
 
   // Older tools read the .dat files.
@@ -235,6 +238,50 @@ TEST(ProtocolsTest, Json_MissingFixedSlot_Restored) {
   expect_builtin(p, 4, protocol_driver_t::ymodem);
   ASSERT_NE(nullptr, p.by_number(7));
   EXPECT_EQ("sexyz", p.by_number(7)->description);
+}
+
+// Without Zmodem, the first external program must not slide into its
+// place: users' saved protocol numbers would run a different program.
+TEST(ProtocolsTest, Json_MissingZmodem_ExternalsKeepTheirNumbers) {
+  FileHelper helper;
+  const auto dir = helper.TempDir();
+  {
+    TextFile f(FilePath(dir, PROTOCOLS_JSON), "wt");
+    f.Write(R"json({"version": 1, "protocols": [
+      {"description": "ASCII", "internal": "ascii"},
+      {"description": "Xmodem", "internal": "xmodem"},
+      {"description": "Xmodem-CRC", "internal": "xmodem_crc"},
+      {"description": "Ymodem", "internal": "ymodem"},
+      {"description": "sexyz", "send_command": "sexyz %h sz %3"},
+      {"description": "fdsz", "send_command": "fdsz.sh %Z sz %3"}]})json");
+  }
+  const Protocols p(dir);
+  expect_builtin(p, 6, protocol_driver_t::zmodem);
+  ASSERT_NE(nullptr, p.by_number(7));
+  EXPECT_EQ("sexyz", p.by_number(7)->description);
+  ASSERT_NE(nullptr, p.by_number(8));
+  EXPECT_EQ("fdsz", p.by_number(8)->description);
+}
+
+// A protocols.json that can't be read isn't replaced by the legacy files.
+TEST(ProtocolsTest, Json_Unreadable_NotOverwritten) {
+  FileHelper helper;
+  const auto dir = helper.TempDir();
+  const auto json_path = FilePath(dir, PROTOCOLS_JSON);
+  const std::string broken = R"json({"version": 1, "protocols": [ {"description": "x",, } ]})json";
+  {
+    TextFile f(json_path, "wt");
+    f.Write(broken);
+  }
+  write_records<newexternalrec>(FilePath(dir, NEXTERN_DAT), {legacy("From DAT", "sz %3", 0)});
+
+  Protocols p(dir);
+  EXPECT_FALSE(p.IsInitialized());
+  // The legacy files keep the BBS going meanwhile.
+  ASSERT_NE(nullptr, p.by_number(7));
+  EXPECT_EQ("From DAT", p.by_number(7)->description);
+  EXPECT_FALSE(p.Save());
+  EXPECT_EQ(broken, helper.ReadFile(json_path));
 }
 
 TEST(ProtocolsTest, ExecFlags) {

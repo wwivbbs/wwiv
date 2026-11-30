@@ -43,6 +43,7 @@ void load_minimal(Archive const&, wwiv::sdk::protocol_driver_t& t, const std::st
 template <class Archive> void serialize(Archive& ar, wwiv::sdk::protocol_t& n) {
   SERIALIZE(n, description);
   SERIALIZE(n, internal);
+  SERIALIZE(n, external);
   SERIALIZE(n, receive_command);
   SERIALIZE(n, send_command);
   SERIALIZE(n, receive_batch_command);

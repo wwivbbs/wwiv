@@ -346,8 +346,10 @@ int try_to_ul(const std::string& file_name) {
 
   sysoplog(fmt::format("Failed to upload {}, moving to TRY2UL dir", file_name));
 
-  const auto src = FilePath(a()->sess().dirs().batch_directory(), file_name);
-  const auto dest = FilePath(FilePath(a()->config()->dloadsdir(), "TRY2UL"), file_name);
+  // file_name is aligned ("NAME    .EXT"); on disk it's unaligned.
+  const auto disk_name = files::unalign(file_name);
+  const auto src = FilePath(a()->sess().dirs().batch_directory(), disk_name);
+  const auto dest = FilePath(FilePath(a()->config()->dloadsdir(), "TRY2UL"), disk_name);
 
   if (File::Exists(dest)) {                        // this is iffy <sp?/who care I choose to
     File::Remove(dest);                           // remove duplicates in try2ul dir, so keep

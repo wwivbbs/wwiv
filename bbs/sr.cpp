@@ -56,6 +56,7 @@ using namespace wwiv::local::io;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
 using wwiv::sdk::Protocols;
+using wwiv::sdk::active_driver;
 using wwiv::sdk::protocol_driver_t;
 using wwiv::sdk::protocol_t;
 
@@ -164,7 +165,7 @@ bool ok_prot(int num, xfertype xt) {
     return false;
   }
   // What each built-in driver can do.
-  switch (p->internal) {
+  switch (active_driver(*p)) {
   case protocol_driver_t::none:
     return has_command(*p, xt);
   case protocol_driver_t::ascii:
@@ -356,23 +357,28 @@ void transfer_file(int num, const std::filesystem::path& path, bool* xferred, do
   if (!p) {
     return;
   }
-  if (p->internal == protocol_driver_t::none) {
+  const auto driver = active_driver(*p);
+  if (driver == protocol_driver_t::none) {
     *xferred = run_external_protocol(*p, path, bSend);
-    return;
-  }
-  if (!a()->sess().incom()) {
-    bout.print("Would use internal {}\r\n", p->description);
     return;
   }
   double unused_percent = 0.0;
   if (!percent) {
     percent = &unused_percent;
   }
-  switch (p->internal) {
-  case protocol_driver_t::ascii:
+  if (driver == protocol_driver_t::ascii) {
+    // Just prints the file, so it works at the local console too.
     if (bSend) {
       ascii_send(path, xferred, percent);
     }
+    return;
+  }
+  if (!a()->sess().incom()) {
+    bout.print("Would use internal {}\r\n", p->description);
+    return;
+  }
+  switch (driver) {
+  case protocol_driver_t::ascii:
     break;
   case protocol_driver_t::xmodem:
     if (bSend) {
@@ -384,7 +390,7 @@ void transfer_file(int num, const std::filesystem::path& path, bool* xferred, do
   case protocol_driver_t::xmodem_crc:
   case protocol_driver_t::ymodem:
     if (bSend) {
-      xymodem_send(path, xferred, percent, true, p->internal == protocol_driver_t::ymodem, false);
+      xymodem_send(path, xferred, percent, true, driver == protocol_driver_t::ymodem, false);
     } else {
       xymodem_receive(path.string(), xferred, true);
     }

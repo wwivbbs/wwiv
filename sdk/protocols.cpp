@@ -26,6 +26,7 @@
 #include "sdk/protocols_cereal.h"
 #include "sdk/vardec.h"
 #include <array>
+#include <exception>
 #include <vector>
 
 using namespace wwiv::core;
@@ -117,10 +118,10 @@ int Protocols::max_number() const {
 
 void Protocols::ensure_fixed() {
   for (auto i = 0; i < kNumFixed; i++) {
-    // A slot holds its own driver, or an external program in its place.
-    if (i < static_cast<int>(protocols_.size()) &&
-        (protocols_[i].internal == fixed_driver(i) ||
-         protocols_[i].internal == protocol_driver_t::none)) {
+    // Each fixed slot names its protocol (even when it runs an external
+    // program), so a missing one is put back where it belongs and the
+    // numbers after it don't move.
+    if (i < static_cast<int>(protocols_.size()) && protocols_[i].internal == fixed_driver(i)) {
       continue;
     }
     LOG(WARNING) << "protocols.json: no " << fixed_slots.at(i).name << " in place " << i + 1
@@ -131,17 +132,31 @@ void Protocols::ensure_fixed() {
 
 bool Protocols::Load() {
   protocols_.clear();
-  if (!LoadFromJSON()) {
+  json_unreadable_ = false;
+  const auto json_path = FilePath(datadir_, PROTOCOLS_JSON);
+  if (!File::Exists(json_path)) {
+    LoadFromDat();
+  } else if (!LoadFromJSON()) {
+    // Don't treat it as missing: saving would replace it, and its exec
+    // modes and anything nextern.dat can't hold, with the legacy files.
+    LOG(ERROR) << "Unable to read " << json_path << "; using " << NEXTERN_DAT
+               << " until it's fixed, and not saving over it.";
+    json_unreadable_ = true;
     protocols_.clear();
     LoadFromDat();
   }
   ensure_fixed();
-  return true;
+  return !json_unreadable_;
 }
 
 bool Protocols::LoadFromJSON() {
-  JsonFile json(FilePath(datadir_, PROTOCOLS_JSON), "protocols", protocols_, 1);
-  return json.Load();
+  try {
+    JsonFile json(FilePath(datadir_, PROTOCOLS_JSON), "protocols", protocols_, 1);
+    return json.Load();
+  } catch (const std::exception& e) {
+    LOG(ERROR) << "Error reading " << PROTOCOLS_JSON << ": " << e.what();
+    return false;
+  }
 }
 
 void Protocols::LoadFromDat() {
@@ -165,6 +180,8 @@ void Protocols::LoadFromDat() {
     if ((r.othr & othr_override_internal) && has_command) {
       const auto slot = legacy_override_slots[i];
       p.description = fixed_slots.at(slot).name;
+      p.internal = fixed_slots.at(slot).driver;
+      p.external = true;
       protocols_[slot] = p;
     }
   }
@@ -179,6 +196,10 @@ void Protocols::LoadFromDat() {
 }
 
 bool Protocols::Save() {
+  if (json_unreadable_) {
+    LOG(ERROR) << "Not saving the protocols: " << PROTOCOLS_JSON << " couldn't be read.";
+    return false;
+  }
   ensure_fixed();
   const auto dat = SaveToDat();
   const auto json = SaveToJSON();
@@ -214,7 +235,7 @@ bool Protocols::SaveToDat() {
   auto any = false;
   for (const auto slot : legacy_override_slots) {
     newexternalrec r{};
-    if (const auto& p = protocols_.at(slot); p.internal == protocol_driver_t::none) {
+    if (const auto& p = protocols_.at(slot); p.external) {
       r = to_legacy(p);
       r.othr |= othr_override_internal;
       any = true;

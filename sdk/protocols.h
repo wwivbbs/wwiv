@@ -36,9 +36,13 @@ enum class protocol_driver_t : uint8_t { none = 0, ascii, xmodem, xmodem_crc, ym
  */
 struct protocol_t {
   std::string description;
-  // internal != none: the BBS's own driver, and the command lines are
-  // ignored. none: the program in the command lines.
+  // Which built-in protocol this is: always set on the fixed slots (ASCII
+  // ... Zmodem), so a slot keeps its identity even while it runs an
+  // external program; none for the other protocols, which are programs.
   protocol_driver_t internal{protocol_driver_t::none};
+  // Fixed slots only: run the program in the command lines in place of
+  // the built-in driver.
+  bool external{false};
   // Command lines: %1 = com port speed, %2 = port number, %3 = file (or,
   // for batch, the list of files to send), %4 = modem speed, %5 = list of
   // files to receive (batch uploads). One left empty isn't offered.
@@ -61,6 +65,14 @@ struct protocol_t {
 };
 
 /**
+ * The built-in driver to run p with, or none to run the program in its
+ * command lines.
+ */
+[[nodiscard]] inline protocol_driver_t active_driver(const protocol_t& p) {
+  return p.external ? protocol_driver_t::none : p.internal;
+}
+
+/**
  * The BBS's file transfer protocols, in protocols.json.
  *
  * Users pick protocols by number, and save that number (their default, and
@@ -72,7 +84,9 @@ struct protocol_t {
  *
  * Without protocols.json, the legacy nextern.dat and nintern.dat are read
  * instead. Save writes protocols.json, and rewrites those two from it for
- * older tools.
+ * older tools. If protocols.json exists but can't be read, the legacy
+ * files are used for now, IsInitialized() is false, and Save refuses to
+ * write, so a typo in the file can't cost its settings.
  */
 class Protocols final {
 public:
@@ -118,6 +132,7 @@ public:
 private:
   bool LoadFromJSON();
   void LoadFromDat();
+  bool json_unreadable_{false};
   bool SaveToJSON();
   bool SaveToDat();
   // Puts the fixed slots back if a hand-edited file lost or moved them.

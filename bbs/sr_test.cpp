@@ -65,3 +65,15 @@ TEST_F(GetProtocolTest, Zero_ClearsDefaultViaCaller) {
   helper.user()->default_protocol(i);
   EXPECT_EQ(0, helper.user()->default_protocol());
 }
+
+// ASCII just prints the file, so it works without a remote caller (at the
+// local console) as well; the other built-in protocols need one.
+TEST_F(GetProtocolTest, AsciiSend_LocalConsole) {
+  const auto path = helper.files().CreateTempFile("ascii.txt", "Hello ASCII");
+  helper.io()->Clear();
+  auto sent = false;
+  auto percent = 0.0;
+  transfer_file(1, path, &sent, &percent, true);
+  EXPECT_TRUE(sent);
+  EXPECT_NE(std::string::npos, helper.io()->captured().find("Hello ASCII"));
+}

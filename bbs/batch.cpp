@@ -625,7 +625,10 @@ static void run_cmd(const std::string& orig_commandline, uint32_t exec_flags,
   bout.localIO()->Puts(message);
   if (a()->sess().incom()) {
     File::Remove(a()->dsz_logfile_name_, true);
-    ExecuteExternalProgram(cl, exec_flags | EFLAG_BATCH_DIR);
+    // Batch programs run in the batch directory, which is where the BBS
+    // looks for what they received. ExecuteExternalProgram prefers
+    // EFLAG_TEMP_DIR (which NetFoss's exec mode sets), so clear it.
+    ExecuteExternalProgram(cl, (exec_flags & ~EFLAG_TEMP_DIR) | EFLAG_BATCH_DIR);
     if (!uplist.empty()) {
       // Before the DSZLOG is read: WWIV looks received files up by their
       // lower case names.
@@ -695,7 +698,7 @@ void batch_download(int prot, bool hangup_after_dl) {
   if (!p) {
     return;
   }
-  switch (p->internal) {
+  switch (active_driver(*p)) {
   case protocol_driver_t::ymodem:
     ymbatchdl(hangup_after_dl);
     break;
@@ -786,7 +789,8 @@ int batchdl(int mode) {
         int i = get_protocol(xfertype::xf_up_batch);
         if (i > 0) {
           // Only external programs do batch uploads.
-          if (const auto* p = protocol(i); p && p->internal == protocol_driver_t::none) {
+          if (const auto* p = protocol(i);
+              p && active_driver(*p) == protocol_driver_t::none) {
             dszbatchul(hangup_after_dl, *p);
           }
           if (!hangup_after_dl) {

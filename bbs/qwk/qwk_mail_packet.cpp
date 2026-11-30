@@ -639,7 +639,7 @@ static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
   default:
     // Not ASCII: a QWK packet is binary.
     if (const auto* p = ::protocol(protocol);
-        p && p->internal != protocol_driver_t::ascii) {
+        p && active_driver(*p) != protocol_driver_t::ascii) {
       double percent = 0.0;
       transfer_file(protocol, fn, sent, &percent, true);
     }
