@@ -519,17 +519,18 @@ static bool iter_starts_with(const C& c, I& iter, const std::string& expected) {
 
 
 std::string remove_fido_addr(const std::string& to_user) {
-  std::string to_user_new;
-
-  for (auto i = 0; i < ssize(to_user); i++) {
-    if (to_user[i] == '(' ||
-        (to_user[i] == ' ' && i + 1 < ssize(to_user) && to_user[i + 1] == '#')) {
-      break;
+  auto name = StringTrimEnd(to_user);
+  // Only a final "(...)" group is an address; earlier parens are part of the name.
+  if (name.ends_with(')')) {
+    if (const auto open = name.rfind('('); open != std::string::npos) {
+      name.resize(open);
     }
-    to_user_new += to_user[i];
   }
-  StringTrim(&to_user_new);
-  return to_user_new;
+  if (const auto idx = name.find(" #"); idx != std::string::npos) {
+    name.resize(idx);
+  }
+  StringTrim(&name);
+  return name;
 }
 
 std::optional<std::string> NetworkF::create_ftn_packet(const FidoAddress& dest,
@@ -595,12 +596,8 @@ std::optional<std::string> NetworkF::create_ftn_packet(const FidoAddress& dest,
     CleanupWWIVName(sender_name);
     vh.from_user_name = sender_name;
     vh.subject = title;
-    if (!to_user_name.empty()) {
-      const auto username_only = remove_fido_addr(to_user_name);
-      vh.to_user_name = properize(username_only);
-    } else {
-      vh.to_user_name = "All";
-    }
+    const auto username_only = remove_fido_addr(to_user_name);
+    vh.to_user_name = username_only.empty() ? "All" : properize(username_only);
 
     FtnMessageDupe dupe(datadir_, true);
     auto msgid = FtnMessageDupe::GetMessageIDFromWWIVText(raw_text);
