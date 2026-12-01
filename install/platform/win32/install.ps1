@@ -24,11 +24,6 @@ function Say {
   Write-host $args -ForegroundColor DarkCyan
 }
 
-function WWIV-Unzip {
-  Param($ZipFile, $Dir)
-  Say .\unzip.exe -qq -o $ZipFile -d $Dir
-}
-
 function YesNo {
   Param ($Prompt)
     while("y","n" -notcontains $answer)
@@ -38,13 +33,33 @@ function YesNo {
     return ($Answer -eq 'y')
 }
 
-function UnzipFiles {
-    WWIV-Unzip -ZipFile inifiles.zip -Dir .
-    WWIV-Unzip -ZipFile gfiles.zip -Dir gfiles
-    WWIV-Unzip -ZipFile scripts.zip -Dir scripts
-    WWIV-Unzip -ZipFile data.zip -Dir data
-    WWIV-Unzip -ZipFile regions.zip -Dir data
-    WWIV-Unzip -ZipFile zip-city.zip -Dir data
+# Returns the WWIV directory as a plain file system path. Resolve-Path's
+# .Path can be provider-qualified, such as
+# Microsoft.PowerShell.Core\FileSystem::\\server\share\wwiv, when the
+# script runs from a UNC share. .ProviderPath never is.
+function WWIV-GetInstallDir {
+  Param($Location = '.')
+  return (Resolve-Path -LiteralPath $Location).ProviderPath
+}
+
+# Returns the cmd.exe arguments and working directory for the shortcut.
+# A local path is passed only as WorkingDirectory, never on the cmd.exe
+# command line, so a % in the path is not expanded by cmd.exe. cmd.exe
+# cannot use a UNC path as its current directory, so for a UNC path the
+# shortcut starts in the Windows directory and runs pushd, which maps a
+# drive letter to the share.
+function WWIV-GetShortcutCommand {
+  Param($Dir)
+  if ($Dir.StartsWith('\\')) {
+    return @{
+      Arguments = '/k pushd "' + $Dir + '"'
+      WorkingDirectory = $env:SystemRoot
+    }
+  }
+  return @{
+    Arguments = '/k'
+    WorkingDirectory = $Dir
+  }
 }
 
 # Creates or updates a desktop shortcut that opens a command prompt in the
@@ -64,8 +79,9 @@ function WWIV-CreateCommandPromptShortcut {
     $w = New-Object -ComObject WScript.Shell
     $s = $w.CreateShortcut($lnkPath)
     $s.TargetPath = Join-Path $env:WINDIR 'system32\cmd.exe'
-    $s.Arguments = '/k cd /d "' + $Dir + '"'
-    $s.WorkingDirectory = $Dir
+    $cmd = WWIV-GetShortcutCommand -Dir $Dir
+    $s.Arguments = $cmd.Arguments
+    $s.WorkingDirectory = $cmd.WorkingDirectory
     $s.WindowStyle = 1
     $s.Description = 'WWIV Command Prompt'
     $icon = Join-Path $Dir 'wwivconfig.exe'
@@ -85,9 +101,11 @@ function WWIV-CreateCommandPromptShortcut {
   }
 }
 
-$wwivDir = (Resolve-Path -LiteralPath .).Path
+$wwivDir = WWIV-GetInstallDir
 
-if (Test-Path config.dat) {
+# WWIV 5.x keeps its settings in config.json. config.dat is from older
+# installs.
+if ((Test-Path -LiteralPath config.json) -or (Test-Path -LiteralPath config.dat)) {
   Write-Host "Looks like there's already a WWIV install."  -ForegroundColor Red
   Write-Host "If you really meant to install, please check the target directory"  -ForegroundColor Red
   Write-Host "before trying again.  Aborting the install."  -ForegroundColor Red
@@ -102,11 +120,17 @@ if (!(YesNo -Prompt "Do you want to install WWIV 5?")) {
     Exit
 }
 
-UnzipFiles
-Say wwivconfig.exe
 WWIV-CreateCommandPromptShortcut -Dir $wwivDir
 
-Write-Host "Installation Complete" -ForegroundColor Green
+# This script does not unzip the data files or run wwivconfig itself.
+# wwivconfig unpacks the data files and creates the BBS the first time
+# it runs.
+Write-Host ""
+Write-Host "To finish the install, open the WWIV Command Prompt shortcut on your" -ForegroundColor Green
+Write-Host "desktop (or a command prompt in this directory) and run:" -ForegroundColor Green
+Write-Host "  wwivconfig"
+Write-Host "The first time it runs, wwivconfig unpacks the data files and creates" -ForegroundColor Green
+Write-Host "your BBS." -ForegroundColor Green
 Write-Host ""
 Write-Host "NetFoss isn't included with WWIV. To run DOS doors with NetFoss," -ForegroundColor Yellow
 Write-Host "download NETF125.ZIP from:" -ForegroundColor Yellow
