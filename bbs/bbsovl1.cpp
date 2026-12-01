@@ -255,7 +255,7 @@ void feedback(bool bNewUserFeedback) {
     bout.nl();
     bout.print("|#1Feedback to ({}): ", onek_str);
     ch = onek(onek_str, true);
-    if (ch == key_quit) {
+    if (ch == key_quit || ch == 0) {
       return;
     }
     bout.nl();

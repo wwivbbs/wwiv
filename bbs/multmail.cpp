@@ -417,5 +417,5 @@ void slash_e() {
       break;
     }
     a()->CheckForHangup();
-  } while (!done);
+  } while (!done && !a()->sess().hangup());
 }

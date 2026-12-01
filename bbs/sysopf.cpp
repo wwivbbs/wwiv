@@ -144,7 +144,7 @@ static void valuser_manual(User& user) {
       bout.print("|#9AR  : |#2{}\r\n", word_to_arstr(user.ar_int(), ""));
       bout.outstr("|#9Togl? ");
       const auto ch_ar = onek(allowed_ar);
-      if (ch_ar == RETURN) {
+      if (ch_ar == RETURN || ch_ar == 0) {
         break;
       }
       const auto ar = ch_ar - 'A';
@@ -158,7 +158,7 @@ static void valuser_manual(User& user) {
       bout.print("|#9DAR : |#2{}\r\n", word_to_arstr(user.dar_int(), ""));
       bout.outstr("|#9Togl? ");
       const auto ch_dar = onek(allowed_dar);
-      if (ch_dar == RETURN) {
+      if (ch_dar == RETURN || ch_dar == 0) {
         break;
       }
       const auto dar = ch_dar - 'A';
@@ -243,7 +243,7 @@ void valuser(int user_number) {
     return;
   }
   auto user = o.value();
-  while (true) {
+  while (!a()->sess().hangup()) {
     bout.cls();
     bout.litebar("WWIV Quick User Validation");
     bout.nl();
