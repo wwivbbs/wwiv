@@ -84,6 +84,7 @@
 #include "sdk/menus/menu_set.h"
 #include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/net/networks.h"
+#include "sdk/protocols.h"
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -188,6 +189,7 @@ Application::Application(LocalIO* localIO)
   // Set the home directory
   bbs_dir_ = File::current_directory();
   chains = std::make_unique<Chains>();
+  protocols = std::make_unique<Protocols>();
   VLOG(4) << "Application::Application(): EXIT";
 }
 

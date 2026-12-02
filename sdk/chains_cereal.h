@@ -82,6 +82,7 @@ template <class Archive> void serialize(Archive& ar, chain_t& n) {
   SERIALIZE(n, usage);
   SERIALIZE(n, local_console_cp437);
   SERIALIZE(n, pause);
+  SERIALIZE(n, binary);
 }
 
 } // namespace cereal

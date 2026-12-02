@@ -55,6 +55,7 @@
 #include "sdk/filenames.h"
 #include "sdk/files/diz.h"
 #include "sdk/files/files.h"
+#include "sdk/protocols.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -808,28 +809,8 @@ void download() {
   }
   bout.outstr("|#5Hang up after transfer? ");
   const bool had = bin.yesno();
-  const int ip = get_protocol(xfertype::xf_down_batch);
-  if (ip > 0) {
-    switch (ip) {
-    case WWIV_INTERNAL_PROT_YMODEM: {
-      if (!a()->over_intern.empty()
-          && a()->over_intern[2].othr & othr_override_internal
-          && a()->over_intern[2].sendbatchfn[0]) {
-        dszbatchdl(had, a()->over_intern[2].sendbatchfn, prot_name(WWIV_INTERNAL_PROT_YMODEM));
-      } else {
-        ymbatchdl(had);
-      }
-    }
-    break;
-    case WWIV_INTERNAL_PROT_ZMODEM: {
-      zmbatchdl(had);
-    }
-    break;
-    default: {
-      dszbatchdl(had, a()->externs[ip - WWIV_NUM_INTERNAL_PROTOCOLS].sendbatchfn,
-                 a()->externs[ip - WWIV_NUM_INTERNAL_PROTOCOLS].description);
-    }
-    }
+  if (const auto ip = get_protocol(xfertype::xf_down_batch); ip > 0) {
+    batch_download(ip, had);
     if (!had) {
       bout.nl();
       bout.print("Your ratio is now: {}\r\n", a()->user()->ratio());

@@ -21,6 +21,10 @@
 #include <filesystem>
 #include <string>
 
+namespace wwiv::sdk {
+struct protocol_t;
+}
+
 enum class xfertype {
   xf_up,
   xf_down,
@@ -33,13 +37,23 @@ enum class xfertype {
 
 void calc_CRC(unsigned char b);
 char gettimeout(long ds, bool *abort);
-int extern_prot(int nProtocolNum, const std::filesystem::path& path, bool bSending);
+/** Protocol number num, or nullptr (Batch, or no such protocol). */
+const wwiv::sdk::protocol_t* protocol(int num);
 bool ok_prot(int nProtocolNum, xfertype xt);
 std::string prot_name(int num);
+/**
+ * Asks the caller for a protocol for xt. Returns its number, 0 for "Don't
+ * Transfer" (skip this file), or -1 to abort.
+ */
 int  get_protocol(xfertype xt);
 void ascii_send(const std::filesystem::path& path, bool* sent, double* percent);
-void maybe_internal(const std::filesystem::path& path, bool* xferred, double* percent, bool bSend,
-                    int prot);
+/**
+ * Sends or receives path with protocol num: its built-in driver, or the
+ * program in its command lines. *xferred says whether it worked (for an
+ * external receive, whether the file arrived). percent may be nullptr.
+ */
+void transfer_file(int num, const std::filesystem::path& path, bool* xferred, double* percent,
+                   bool sending);
 void send_file(const std::filesystem::path& path, bool* sent, bool* abort,
                const std::string& sfn, int dn, long fs);
 void receive_file(const std::filesystem::path& path, int* received, const std::string& sfn, int dn);

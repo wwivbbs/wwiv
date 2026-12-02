@@ -90,6 +90,14 @@ public:
    */
   void set_exit_grace(std::chrono::milliseconds grace) { exit_grace_ = grace; }
 
+  /**
+   * Puts the caller's RemoteIO in binary mode while pumping (EFLAG_BINARY),
+   * so NUL bytes and the like reach the door unchanged. File transfers
+   * (Zmodem) need it; ordinary doors are better off without it, since many
+   * telnet clients send Enter as CR NUL.
+   */
+  void set_binary(bool binary) { binary_ = binary; }
+
   bool stop_pump();
   static bool process_still_active(EXEC_SOCKET_HANDLE h);
 
@@ -106,6 +114,7 @@ private:
   std::atomic<bool> stop_;
   std::optional<wwivfoss_options_t> wwivfoss_;
   std::chrono::milliseconds exit_grace_{10000};
+  bool binary_{false};
 };
 
 }
