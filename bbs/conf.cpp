@@ -119,7 +119,7 @@ conf_info_t get_conf_info(ConferenceType conftype) {
   }
   bout.print("|#9Select a free conference key (|#1{}|#9): ", allowed);
   const auto key = onek(allowed, true);
-  if (key == ' ' || key == '\r' || key == '\n') {
+  if (key == 0 || key == ' ' || key == '\r' || key == '\n') {
     return std::nullopt;
   }
   return { key };
@@ -314,7 +314,7 @@ static void modify_conf(Conference& conf, char key) {
       bout.nl();
       bout.outstr("|#2New Key: ");
       const auto ch1 = onek("\rABCDEFGHIJKLMNOPQRSTUVWXYZ");
-      if (ch1 == c.key.key() || ch1 == '\r') {
+      if (ch1 == 0 || ch1 == c.key.key() || ch1 == '\r') {
         break;
       }
       if (conf.exists(ch1)) {

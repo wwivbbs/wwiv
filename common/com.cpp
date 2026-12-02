@@ -41,9 +41,14 @@ char onek(const std::string& allowable, bool auto_mpl) {
 
 // Like onek but does not put cursor down a line
 // One key, no carriage return
+// Returns 0 (NUL, not '0') if the session hangs up before an allowable key
+// is pressed.
 char onek_ncr(const std::string& allowable) {
   while (true) {
     wwiv::core::bus().invoke<CheckForHangupEvent>();
+    if (bin.sess().hangup()) {
+      return 0;
+    }
     if (const auto ch = to_upper_case(bin.getkey()); contains(allowable, ch)) {
       return ch;
     }

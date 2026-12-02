@@ -60,6 +60,11 @@ int select_qwk_archiver(bool& abort, bool allow_ask_each_time) {
   }
 
   const auto archiver = onek(allowed);
+  if (archiver == 0) {
+    // Hung up.
+    abort = true;
+    return 0;
+  }
 
   if (archiver == '\r') {
     // default/first archiver

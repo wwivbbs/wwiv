@@ -338,7 +338,7 @@ void GoodBye() {
         a()->Hangup();
         break;
       }
-    } while (cycle == 0);
+    } while (cycle == 0 && !a()->sess().hangup());
   } else {
     bout.nl(2);
     bout.outstr("|#5Log Off? ");
@@ -793,7 +793,7 @@ void UploadFilesBBS() {
   bout.outstr("|#Select Format (1,2,Q) : ");
   char ch = onek("Q12");
   bout.nl();
-  if (ch != 'Q') {
+  if (ch != 'Q' && ch != 0) {
     bout.outstr("|#9Enter Filename (wildcards allowed).\r\n|#7: ");
     bout.mpl(77);
     const auto filespec = bin.input_text(80);

@@ -1581,7 +1581,7 @@ LP_SEARCH_HELP:
 
   auto done = false;
   char x{0};
-  while (!done) {
+  while (!done && !a()->sess().hangup()) {
     bout.goxy(1, 15);
     for (auto i = 0; i < 9; i++) {
       bout.goxy(1, 15 + i);

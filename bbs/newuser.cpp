@@ -331,7 +331,9 @@ void input_zipcode() {
 void input_sex() {
   bout.nl();
   bout.outstr("|#2Your gender (M,F) :");
-  a()->user()->gender(onek("MF"));
+  if (const auto g = onek("MF"); g) {
+    a()->user()->gender(g);
+  }
 }
 
 void input_age(User* u) {
@@ -486,6 +488,9 @@ void input_ansistat() {
       bout.nl();
       bout.outstr("|#2Monochrome base color (<C/R>=7)? ");
       char ch = onek("\r123456789");
+      if (ch == 0) {
+        return;
+      }
       if (ch == '\r') {
         ch = '7';
       }
@@ -987,7 +992,9 @@ NewUserItemResult DoGender(NewUserContext& c) {
   bout.SavePosition();
   if (c.user.gender() != 'M' && c.user.gender() != 'F') {
     bout.mpl(1);
-    c.user.gender(onek_ncr("MF"));
+    if (const auto g = onek_ncr("MF"); g) {
+      c.user.gender(g);
+    }
   }
   cln_nu();
   bout.print("|#2{}\r\n", c.user.gender() == 'M' ? "Male" : "Female");

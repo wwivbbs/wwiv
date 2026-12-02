@@ -120,7 +120,7 @@ void ConfigUserMenuSet(const std::string& data) {
     }
   }
 
-  while (!done) {
+  while (!done && !a()->sess().hangup()) {
     bout.nl();
     bout.print("|#11|#9) Menuset      :|#2 {}\r\n", a()->user()->menu_set());
     bout.print("|#12|#9) Use hot keys :|#2 {}\r\n", (a()->user()->hotkeys() ? "Yes" : "No "));

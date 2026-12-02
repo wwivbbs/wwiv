@@ -152,7 +152,7 @@ static std::optional<int> query_network(const std::vector<NetworkAndName>& nets)
   bout.outstr("|#5(|#2Q|#5=|#1Quit|#5) Which network (number): ");
   if (nets.size() < 9) {
     const char ch = onek(onx);
-    if (ch == 'Q') {
+    if (ch == 'Q' || ch == 0) {
       return std::nullopt;
     }
     const int n = ch - '1';
