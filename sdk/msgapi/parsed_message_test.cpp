@@ -195,6 +195,54 @@ TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote) {
             JoinStrings(lines, "|"));
 }
 
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_ContinuesBodyColor) {
+  // A WWIV-style quote line uses color 1 for the initials, color 7 for '>',
+  // and color 5 for the body.  When that line wraps, the continuation must
+  // get the body color after the reattributed prefix.  Otherwise FSED (and
+  // any per-line renderer) draws the continuation in color 7.
+  const std::string text =
+      "\x03"
+      "1R\x03"
+      "7> \x03"
+      "5Oh, in wwiv.ini back in 5.2 or 5.3, I Changed the defaults for the temp\x03"
+      "0\r\n";
+  const WWIVParsedMessageText p(text);
+  parsed_message_lines_style_t style{};
+  style.line_length = 40;
+  style.reattribute_quotes = true;
+  style.add_wrapping_marker = false;
+  const auto lines = p.to_lines(style);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  EXPECT_THAT(lines[0], StartsWith("\x03"
+                                   "1R\x03"
+                                   "7> \x03"
+                                   "5"))
+      << JoinStrings(lines, "\n");
+  EXPECT_THAT(lines[1], StartsWith("\x03"
+                                   "1R\x03"
+                                   "7> \x03"
+                                   "5"))
+      << JoinStrings(lines, "\n");
+}
+
+TEST(WWIVParsedMessageTest, ToLines_Wrap_ContinuesMidLineColor) {
+  // A long line that switches to color 2 must start the wrapped remainder
+  // in color 2, not the default color 0.
+  const std::string text =
+      std::string("Start default then \x03") + "2" +
+      "RED TEXT THAT GOES ON AND ON AND ON AND ON AND ON AND ON AND ON AND ON end\r\n";
+  const WWIVParsedMessageText p(text);
+  parsed_message_lines_style_t style{};
+  style.line_length = 40;
+  style.reattribute_quotes = true;
+  style.add_wrapping_marker = false;
+  const auto lines = p.to_lines(style);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  EXPECT_THAT(lines[1], StartsWith("\x03"
+                                   "2"))
+      << JoinStrings(lines, "\n");
+}
+
 TEST(WWIVParsedMessageTest, ToLines_Hang) {
   const std::string cz(1, static_cast<char>(CZ));
   //TextFile f(R"(U:\wwiv\gfiles\message-from-jim-killed-quoting.txt)", "rt");
