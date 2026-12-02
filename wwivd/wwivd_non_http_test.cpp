@@ -20,8 +20,8 @@
 #include "core/fake_clock.h"
 #include "core/file.h"
 #include "core/strings.h"
-#include "core/textfile.h"
 #include "core/test/file_helper.h"
+#include "core/textfile.h"
 #include "sdk/wwivd_config.h"
 #include "wwivd/wwivd_non_http.h"
 
@@ -489,4 +489,26 @@ TEST(LoadMailerScreensTest, NoFiles) {
   EXPECT_TRUE(s.prompt.empty());
   EXPECT_TRUE(s.frames.empty());
   EXPECT_TRUE(s.expired.empty());
+}
+
+TEST(LoadScreenTest, AnsOrMsg) {
+  wwiv::core::test::FileHelper helper;
+  helper.CreateTempFile("matrix.ans", "ANSI\n");
+  helper.CreateTempFile("matrix.msg", "TEXT\n");
+  helper.CreateTempFile("textonly.msg", "ONLY TEXT");
+  EXPECT_EQ("ANSI\r\n", LoadScreen(helper.TempDir(), "matrix", true));
+  EXPECT_EQ("TEXT\r\n", LoadScreen(helper.TempDir(), "matrix", false));
+  // No .ans, so ANSI callers get the .msg.
+  EXPECT_EQ("ONLY TEXT", LoadScreen(helper.TempDir(), "textonly", true));
+  EXPECT_EQ("", LoadScreen(helper.TempDir(), "missing", true));
+  EXPECT_EQ("", LoadScreen(helper.TempDir(), "", true));
+}
+
+// wwivd can't translate WWIV color codes, so a .msg goes out without them.
+TEST(LoadScreenTest, MsgWithoutColorCodes) {
+  wwiv::core::test::FileHelper helper;
+  helper.CreateTempFile("colors.msg", "\x03"
+                                      "1Hello |#2there |09friend\x1b[1;31m!\n");
+  EXPECT_EQ("Hello there friend!\r\n", LoadScreen(helper.TempDir(), "colors", false));
+  EXPECT_EQ("Hello there friend!\r\n", LoadScreen(helper.TempDir(), "colors", true));
 }
