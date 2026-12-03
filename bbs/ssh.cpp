@@ -106,6 +106,28 @@ bool Key::Create() {
   return true;
 }
 
+// Retry only on transient handshake conditions. CRYPT_ERROR_TIMEOUT is a
+// read or write timeout while the client is still connected;
+// CRYPT_ERROR_INCOMPLETE means the handshake is still in progress. Other
+// cryptlib errors (CRYPT_ERROR_BADDATA, CRYPT_ERROR_READ, CRYPT_ERROR_WRITE,
+// CRYPT_ERROR_NOTAVAIL, and so on) mean a failed handshake or a dead peer,
+// and retrying only delays exit.
+static bool is_retryable_ssh_status(int status) {
+  return status == CRYPT_ERROR_TIMEOUT || status == CRYPT_ERROR_INCOMPLETE;
+}
+
+static std::string crypt_error_message(CRYPT_HANDLE handle) {
+  char message[512];
+  int length = 0;
+  if (!OK(cryptGetAttributeString(handle, CRYPT_ATTRIBUTE_ERRORMESSAGE, message, &length))) {
+    return {};
+  }
+  if (length <= 0 || length >= static_cast<int>(sizeof(message))) {
+    return {};
+  }
+  return {message, static_cast<std::string::size_type>(length)};
+}
+
 static bool GetSSHUserNameAndPassword(CRYPT_HANDLE session, std::string& username, std::string& password) {
   char username_str[CRYPT_MAX_TEXTSIZE + 1];
   char password_str[CRYPT_MAX_TEXTSIZE + 1];
@@ -163,6 +185,9 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
     status = cryptSetAttribute(session_, CRYPT_SESSINFO_AUTHRESPONSE, 1);
     if (!OK(status)) {
       VLOG(1) << "Error setting CRYPT_SESSINFO_AUTHRESPONSE " << status;
+      if (!is_retryable_ssh_status(status)) {
+        break;
+      }
       continue;
     }
     status = cryptSetAttribute(session_, CRYPT_SESSINFO_ACTIVE, 1);
@@ -170,8 +195,10 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
       VLOG(1) << "Success setting CRYPT_SESSINFO_ACTIVE " << status;
       success = true;
       break;
-    } else {
-      VLOG(1) << "Error setting CRYPT_SESSINFO_ACTIVE " << status;
+    }
+    VLOG(1) << "Error setting CRYPT_SESSINFO_ACTIVE " << status;
+    if (!is_retryable_ssh_status(status)) {
+      break;
     }
   }
 
@@ -181,7 +208,12 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
 #endif  // PAUSE_ON_SSH_CONNECT_FOR_DEBUGGER
 
   if (!success) {
-    VLOG(1) << "We don't have a valid SSH connection here!";
+    const auto message = crypt_error_message(session_);
+    if (message.empty()) {
+      LOG(ERROR) << "Failed to activate SSH session; cryptlib status " << status;
+    } else {
+      LOG(ERROR) << "Failed to activate SSH session; cryptlib status " << status << ": " << message;
+    }
   } else {
     // Clear out any remaining control messages.
     int bytes_received = 0;
