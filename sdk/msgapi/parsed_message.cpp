@@ -20,6 +20,7 @@
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
+#include <cctype>
 #include <functional>
 #include <string>
 #include <utility>
@@ -188,6 +189,65 @@ static bool has_quote(const std::string& text) {
   return false;
 }
 
+// Returns the last WWIV heart (^Cn) or pipe (|#n / |nn) color code in s,
+// or an empty string if none is present.
+static std::string last_wwiv_color_code(const std::string& s) {
+  std::string last;
+  for (std::string::size_type i = 0; i < s.size();) {
+    if (s[i] == 0x03 && i + 1 < s.size() &&
+        std::isdigit(static_cast<unsigned char>(s[i + 1]))) {
+      last = s.substr(i, 2);
+      i += 2;
+      continue;
+    }
+    if (s[i] == '|' && i + 2 < s.size() && s[i + 1] == '#' &&
+        std::isdigit(static_cast<unsigned char>(s[i + 2]))) {
+      last = s.substr(i, 3);
+      i += 3;
+      continue;
+    }
+    if (s[i] == '|' && i + 2 < s.size() &&
+        std::isdigit(static_cast<unsigned char>(s[i + 1])) &&
+        std::isdigit(static_cast<unsigned char>(s[i + 2]))) {
+      last = s.substr(i, 3);
+      i += 3;
+      continue;
+    }
+    ++i;
+  }
+  return last;
+}
+
+static bool starts_with_wwiv_color(const std::string& s) {
+  if (s.size() >= 2 && s[0] == 0x03 &&
+      std::isdigit(static_cast<unsigned char>(s[1]))) {
+    return true;
+  }
+  if (s.size() >= 3 && s[0] == '|' && s[1] == '#' &&
+      std::isdigit(static_cast<unsigned char>(s[2]))) {
+    return true;
+  }
+  if (s.size() >= 3 && s[0] == '|' &&
+      std::isdigit(static_cast<unsigned char>(s[1])) &&
+      std::isdigit(static_cast<unsigned char>(s[2]))) {
+    return true;
+  }
+  return false;
+}
+
+// If the remainder of a wrapped line does not already start with a color
+// code, put the color that was active at the wrap point back on it.  Quote
+// wrapping copies the "RF>" prefix (and its ^C1/^C7 colors) onto the next
+// line, but not the body color that followed the '>'.  Without this, the
+// continuation is drawn in color 7 (the '>' color) instead of the body
+// color (usually 5, or 0 for default text).
+static void continue_color_after_wrap(std::string& remainder, const std::string& color) {
+  if (color.empty() || starts_with_wwiv_color(remainder)) {
+    return;
+  }
+  remainder = StrCat(color, remainder);
+}
+
 std::vector<std::string>
 ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
   std::vector<std::string> out;
@@ -231,12 +291,20 @@ ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
           out.push_back(l.substr(0, style.line_length));
           break;
         }
+        // Don't split a heart color code (^C + digit) at the wrap point.
+        if (pos > 0 && l[pos - 1] == 0x03) {
+          --pos;
+        }
         auto subset_of_l = l.substr(0, pos);
         l = l.substr(pos);
         if (!l.empty() && l.front() == ' ') {
           // Trim any leading space char that may have been wrapped from last line.
           l = l.substr(1);
         }
+        // Color active at the end of the first segment, to re-apply after
+        // the wrap (and after any reattributed "XX> " prefix).
+        const auto color_to_continue = last_wwiv_color_code(subset_of_l);
+        auto reattributed = false;
         if (style.reattribute_quotes) {
           // Here we try to re-attribute quote by looking for quote markers
           // and adding them to the wrapped lines.
@@ -248,14 +316,25 @@ ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
                 possible_quote_start != std::string::npos) {
               possible_quote = possible_quote.substr(possible_quote_start + 1);
               // Trim trailing space on quote.
-              if (possible_quote.back() == ' ') {
+              if (!possible_quote.empty() && possible_quote.back() == ' ') {
                 possible_quote.pop_back();
               }
             }
-            l = StrCat(possible_quote, " ", l);
+            // Put the body color after the prefix.  The prefix already starts
+            // with ^C1, so prepending the color to the whole line would be a
+            // no-op (or leave the text in color 7 from the '>').
+            if (!color_to_continue.empty() && !starts_with_wwiv_color(l)) {
+              l = StrCat(possible_quote, " ", color_to_continue, l);
+            } else {
+              l = StrCat(possible_quote, " ", l);
+            }
+            reattributed = true;
             // Remove any space from before the non-wrapped line so it matches.
             StringTrimBegin(&subset_of_l);
           }
+        }
+        if (!reattributed) {
+          continue_color_after_wrap(l, color_to_continue);
         }
         if (style.add_wrapping_marker) {
           // A ^A at the end of the line means it was soft wrapped.
