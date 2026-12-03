@@ -106,14 +106,17 @@ bool Key::Create() {
   return true;
 }
 
-// Retry only on transient handshake conditions. CRYPT_ERROR_TIMEOUT is a
-// read or write timeout while the client is still connected;
-// CRYPT_ERROR_INCOMPLETE means the handshake is still in progress. Other
-// cryptlib errors (CRYPT_ERROR_BADDATA, CRYPT_ERROR_READ, CRYPT_ERROR_WRITE,
-// CRYPT_ERROR_NOTAVAIL, and so on) mean a failed handshake or a dead peer,
-// and retrying only delays exit.
+// Retry only on conditions that mean the handshake is still in progress.
+// CRYPT_ENVELOPE_RESOURCE is the normal SSH-server signal that the client
+// has offered credentials and the caller must set CRYPT_SESSINFO_AUTHRESPONSE
+// before activating the session again. CRYPT_ERROR_TIMEOUT is a read or write
+// timeout while the client is still connected; CRYPT_ERROR_INCOMPLETE means
+// the handshake has not finished. Other cryptlib errors (CRYPT_ERROR_BADDATA,
+// CRYPT_ERROR_READ, CRYPT_ERROR_WRITE, CRYPT_ERROR_NOTAVAIL, and so on) mean
+// a failed handshake or a dead peer, and retrying only delays exit.
 static bool is_retryable_ssh_status(int status) {
-  return status == CRYPT_ERROR_TIMEOUT || status == CRYPT_ERROR_INCOMPLETE;
+  return status == CRYPT_ENVELOPE_RESOURCE || status == CRYPT_ERROR_TIMEOUT ||
+         status == CRYPT_ERROR_INCOMPLETE;
 }
 
 static std::string crypt_error_message(CRYPT_HANDLE handle) {
