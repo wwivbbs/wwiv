@@ -47,6 +47,9 @@ static int ExecuteExternalProgramNoScript(wwiv::bbs::CommandLine& commandLine, u
 
   // get ready to run it
   if (a()->sess().IsUserOnline()) {
+    // Pick up any sysop edit made while this user was online before writing
+    // the user for the external program, which would otherwise overwrite it.
+    check_for_user_changed_semaphore();
     a()->WriteCurrentUser();
     write_qscn(a()->sess().user_num(), a()->sess().qsc, false);
   }

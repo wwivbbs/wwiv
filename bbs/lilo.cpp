@@ -1026,6 +1026,10 @@ void logoff() {
       smwFile.set_length(w * sizeof(shortmsgrec));
     }
   }
+  // Pick up any sysop edit made while this user was online before the final
+  // write, which would otherwise overwrite it, and before the scratch
+  // directory (and any unread readuser.wwiv) is cleaned up.
+  check_for_user_changed_semaphore();
   a()->WriteCurrentUser();
   write_qscn(a()->sess().user_num(), a()->sess().qsc, false);
 }
