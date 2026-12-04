@@ -243,6 +243,7 @@ void valuser(int user_number) {
     return;
   }
   auto user = o.value();
+  auto user_changed = false;
   while (!a()->sess().hangup()) {
     bout.cls();
     bout.litebar("WWIV Quick User Validation");
@@ -261,17 +262,17 @@ void valuser(int user_number) {
     if (a()->config()->newuser_config().use_computer_type != newuser_item_type_t::unused) {
       bout.print("|#9Comp: |#2{}\r\n", ctypes(user.computer_type()));
     }
-    if (user.note().empty()) {
+    if (!user.note().empty()) {
       bout.print("|#9Note: |#2{}\r\n", user.note());
     }
     bout.print("|#9SL  : |#2{}\r\n", user.sl());
-    bout.print("|#9DSL : |#2{}\r\n", user.sl());
+    bout.print("|#9DSL : |#2{}\r\n", user.dsl());
     bout.nl(2);
     bout.outstr("|#9(|#2Q|#9=|#1Quit|#9) (|#2D|#9)elete, (|#2M|#9)anual, (|#2A|#9)utoval : ");
     switch (onek("ADMQ", true)) { 
     case 'A':
       valuser_auto(user);
-      write_semaphore_if_user_online(*a()->config(), user.usernum());
+      user_changed = true;
       break;
     case 'D':
       if (valuser_delete(user_number)) {
@@ -280,7 +281,7 @@ void valuser(int user_number) {
       break;
     case 'M':
       valuser_manual(user);
-      write_semaphore_if_user_online(*a()->config(), user.usernum());
+      user_changed = true;
       break;
     case 'Q':
       bout.nl(2);
@@ -289,6 +290,11 @@ void valuser(int user_number) {
     if (!a()->users()->writeuser(&user, user_number)) {
       bout.print("|#6Error writing user #{}\r\n", user_number);
       bout.pausescr();
+    } else if (user_changed) {
+      // Signal only after the record is on disk, so the node that is online
+      // with this user cannot reload the old record.
+      write_semaphore_if_user_online(*a()->config(), user.usernum());
+      user_changed = false;
     }
   }
 }
