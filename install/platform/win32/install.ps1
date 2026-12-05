@@ -84,13 +84,13 @@ function WWIV-CreateCommandPromptShortcut {
     $s.WorkingDirectory = $cmd.WorkingDirectory
     $s.WindowStyle = 1
     $s.Description = 'WWIV Command Prompt'
-    $icon = Join-Path $Dir 'wwivconfig.exe'
+    # wwiv.ico is in the WWIV directory. If it is missing, use the
+    # command prompt's own icon.
+    $icon = Join-Path $Dir 'wwiv.ico'
     if (-not (Test-Path -LiteralPath $icon)) {
-      $icon = Join-Path $Dir 'bbs.exe'
+      $icon = $s.TargetPath
     }
-    if (Test-Path -LiteralPath $icon) {
-      $s.IconLocation = $icon + ',0'
-    }
+    $s.IconLocation = $icon + ',0'
     $s.Save()
     Write-Host "Created or updated the WWIV Command Prompt shortcut on your desktop." -ForegroundColor Green
     Write-Host "Use it to run wwivconfig, wwivd, and bbs from the WWIV directory." -ForegroundColor Green
@@ -106,9 +106,11 @@ $wwivDir = WWIV-GetInstallDir
 # WWIV 5.x keeps its settings in config.json. config.dat is from older
 # installs.
 if ((Test-Path -LiteralPath config.json) -or (Test-Path -LiteralPath config.dat)) {
-  Write-Host "Looks like there's already a WWIV install."  -ForegroundColor Red
-  Write-Host "If you really meant to install, please check the target directory"  -ForegroundColor Red
-  Write-Host "before trying again.  Aborting the install."  -ForegroundColor Red
+  Write-Host "WWIV is already installed in this directory, so there is nothing to" -ForegroundColor Green
+  Write-Host "install. Only the WWIV Command Prompt shortcut will be refreshed." -ForegroundColor Green
+  Write-Host "To install a new BBS, unzip WWIV into an empty directory and run" -ForegroundColor Green
+  Write-Host "install.cmd there." -ForegroundColor Green
+  Write-Output ""
   WWIV-CreateCommandPromptShortcut -Dir $wwivDir
   Exit
 }
@@ -127,7 +129,8 @@ WWIV-CreateCommandPromptShortcut -Dir $wwivDir
 # it runs.
 Write-Host ""
 Write-Host "To finish the install, open the WWIV Command Prompt shortcut on your" -ForegroundColor Green
-Write-Host "desktop (or a command prompt in this directory) and run:" -ForegroundColor Green
+Write-Host "desktop (or a command prompt in this directory if there is no shortcut)" -ForegroundColor Green
+Write-Host "and run:" -ForegroundColor Green
 Write-Host "  wwivconfig"
 Write-Host "The first time it runs, wwivconfig unpacks the data files and creates" -ForegroundColor Green
 Write-Host "your BBS." -ForegroundColor Green
