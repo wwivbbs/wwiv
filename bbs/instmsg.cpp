@@ -19,11 +19,11 @@
 #include "bbs/instmsg.h"
 
 #include "bbs/bbs.h"
+#include "bbs/confutil.h"
 #include "common/datetime.h"
 #include "common/output.h"
 #include "core/datafile.h"
 #include "core/file.h"
-#include "core/findfiles.h"
 #include "core/log.h"
 #include "core/os.h"
 #include "core/strings.h"
@@ -32,6 +32,7 @@
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
 #include "sdk/names.h"
+#include "sdk/usermanager.h"
 
 #include <chrono>
 #include <string>
@@ -101,6 +102,47 @@ static void handle_inst_msg(const instance_message_t& ih) {
   bout.RestoreCurrentLine(line);
 }
 
+constexpr char READUSER_SEMAPHORE[] = "readuser.wwiv";
+
+/*
+ * Checks for the readuser.wwiv semaphore that wwivconfig and the ! validator
+ * write into this node's scratch directory after a sysop edits a user who is
+ * online (#960, #1831). If it is there, the semaphore is removed and only the
+ * sysop-editable fields of the user record on disk are merged into the
+ * in-memory current user, so the counters and preferences this session has
+ * changed are kept. The effective SL and the cached sub and conference lists
+ * are then refreshed, the same way the F1 online editor does.
+ *
+ * Unlike process_inst_msgs(), this is not throttled, so it can be called right
+ * before the current user is written to disk.
+ */
+bool check_for_user_changed_semaphore() {
+  const auto semaphore = FilePath(a()->sess().dirs().scratch_directory(), READUSER_SEMAPHORE);
+  if (!File::Exists(semaphore)) {
+    return false;
+  }
+  if (!a()->sess().IsUserOnline() || a()->sess().user_num() < 1) {
+    // No user is online on this node, so there is nothing to merge.
+    File::Remove(semaphore);
+    return false;
+  }
+
+  User disk;
+  if (!a()->users()->readuser(&disk, a()->sess().user_num())) {
+    // Leave the semaphore in place so a later check can try again.
+    LOG(ERROR) << "Unable to read user #" << a()->sess().user_num() << " for the readuser semaphore";
+    return false;
+  }
+  if (!File::Remove(semaphore)) {
+    LOG(WARNING) << "Failed to delete semaphore: " << semaphore;
+  }
+  LOG(INFO) << "Merging sysop-editable fields of current user";
+  a()->user()->copy_sysop_editable_fields_from(disk);
+  a()->reset_effective_sl();
+  changedsl();
+  return true;
+}
+
 void process_inst_msgs() {
   if (!inst_msg_waiting()) {
     return;
@@ -109,15 +151,7 @@ void process_inst_msgs() {
   const auto oiia = setiia(std::chrono::milliseconds(0));
 
   // Handle semaphores
-  const auto sem_fnd = FilePath(a()->sess().dirs().scratch_directory(), "*.wwiv");
-  FindFiles ffs(sem_fnd, FindFiles::FindFilesType::files, FindFiles::WinNameType::long_name);
-  for (const auto& f : ffs) {
-   if (f.name == "readuser.wwiv") {
-     LOG(INFO) << "Reread current user";
-     File::Remove(FilePath(a()->sess().dirs().scratch_directory(), f.name));
-     a()->ReadCurrentUser();
-   }
-  }
+  check_for_user_changed_semaphore();
 
   auto messages = read_all_instance_messages(*a()->config(), a()->sess().instance_number(), 1000);
   for (const auto& m : messages) {

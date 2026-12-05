@@ -1056,6 +1056,20 @@ class User final {
    */
   [[nodiscard]] float ratio() const;
 
+  /**
+   * Copies the fields a sysop can change from outside this session (in
+   * wwivconfig or the ! validator) from 'source', which is this user's record
+   * as it is on disk, into this user. Everything else, including the counters
+   * and preferences this session changes, keeps its in-memory value.
+   *
+   * Rule for name and password: both are taken from disk. Only a sysop edit
+   * writes the readuser.wwiv semaphore that triggers this merge, so the disk
+   * copy is the sysop's intended value. The user's own password change is
+   * saved to disk when Defaults exits, so it is not lost unless the sysop
+   * saved an older copy of the record from wwivconfig.
+   */
+  void copy_sysop_editable_fields_from(const User& source);
+
   ///////////////////////////////////////////////////////////////////////////
   // Static Helper Methods
 
