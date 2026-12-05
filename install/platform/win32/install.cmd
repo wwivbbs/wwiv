@@ -20,10 +20,12 @@ rem Keep the window open on an error, and when cmd.exe was started with /c,
 rem so the messages can be read. Double-clicking starts it that way, but so
 rem does running install.cmd from PowerShell or another program, so those
 rem runs also wait for a key. Delayed expansion keeps an & in the folder
-rem path from being treated as a command separator.
+rem path from being treated as a command separator. The quotes are removed
+rem first because the comparison fails on Explorer's quoted command line.
 if not "%WWIV_RC%"=="0" set WWIV_PAUSE=1
 setlocal enabledelayedexpansion
-if /i not "!cmdcmdline:/c=!"=="!cmdcmdline!" set WWIV_PAUSE=1
+set "WWIV_CMD=!cmdcmdline:"=!"
+if /i not "!WWIV_CMD:/c=!"=="!WWIV_CMD!" set WWIV_PAUSE=1
 if defined WWIV_PAUSE pause
 endlocal
 endlocal & exit /b %WWIV_RC%
