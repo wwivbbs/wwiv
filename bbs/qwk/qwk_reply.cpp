@@ -52,6 +52,7 @@
 #include "local_io/keycodes.h"
 #include "local_io/wconstants.h"
 #include "sdk/names.h"
+#include "sdk/protocols.h"
 #include "sdk/qwk_config.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
@@ -77,28 +78,19 @@ using namespace wwiv::sdk::msgapi;
 namespace wwiv::bbs::qwk {
 
 static void qwk_receive_file(const std::string& fn, bool* received, int prot_num) {
-  if (prot_num <= 1 || prot_num == 5) {
+  if (prot_num <= 1 || prot_num == Protocols::kBatch) {
     prot_num = get_protocol(xfertype::xf_up_temp);
   }
 
   switch (prot_num) {
   case -1:
   case 0:
-  case WWIV_INTERNAL_PROT_ASCII:
-  case WWIV_INTERNAL_PROT_BATCH:
+  case Protocols::kBatch:
     *received = false;
     break;
-  case WWIV_INTERNAL_PROT_XMODEM:
-  case WWIV_INTERNAL_PROT_XMODEMCRC:
-  case WWIV_INTERNAL_PROT_YMODEM:
-  case WWIV_INTERNAL_PROT_ZMODEM:
-    maybe_internal(fn, received, nullptr, false, prot_num);
-    break;
   default:
-    if (a()->sess().incom()) {
-      extern_prot(prot_num - WWIV_NUM_INTERNAL_PROTOCOLS, fn, 0);
-      *received = File::Exists(fn);
-    }
+    *received = false;
+    transfer_file(prot_num, fn, received, nullptr, false);
     break;
   }
 }

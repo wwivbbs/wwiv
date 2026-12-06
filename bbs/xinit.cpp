@@ -49,6 +49,7 @@
 #include "sdk/gfiles.h"
 #include "sdk/instance.h"
 #include "sdk/names.h"
+#include "sdk/protocols.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
@@ -414,11 +415,8 @@ bool Application::ReadConfig() {
   return true;
 }
 
-void Application::read_nextern() {
-  externs.clear();
-  if (auto externalFile = DataFile<newexternalrec>(FilePath(config()->datadir(), NEXTERN_DAT))) {
-    externalFile.ReadVector(externs, 15);
-  }
+void Application::read_protocols() {
+  protocols = std::make_unique<Protocols>(config()->datadir());
 }
 
 void Application::read_arcs() {
@@ -432,13 +430,6 @@ void Application::read_editors() {
   editors.clear();
   if (auto file = DataFile<editorrec>(FilePath(config()->datadir(), EDITORS_DAT))) {
     file.ReadVector(editors, 10);
-  }
-}
-
-void Application::read_nintern() {
-  over_intern.clear();
-  if (auto file = DataFile<newexternalrec>(FilePath(config()->datadir(), NINTERN_DAT))) {
-    file.ReadVector(over_intern, 3);
   }
 }
 
@@ -602,8 +593,7 @@ bool Application::InitializeBBS(bool cleanup_network) {
   read_chains();
 
   VLOG(1) << "Reading File Transfer Protocols.";
-  read_nextern();
-  read_nintern();
+  read_protocols();
 
   VLOG(1) << "Reading File Archivers.";
   read_arcs();

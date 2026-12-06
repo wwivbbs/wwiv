@@ -137,6 +137,7 @@ bool Chains::LoadFromDat() {
     c.ansi = (o.ansir & ansir_ansi);
     c.local_only = (o.ansir & ansir_local_only);
     c.multi_user = (o.ansir & ansir_multi_user);
+    c.binary = (o.ansir & ansir_binary);
 
     if (i < wwiv::stl::ssize(reg)) {
       // We have a chain.reg entry
@@ -258,6 +259,9 @@ uint16_t Chains::to_ansir(const chain_t& c) {
   if (c.multi_user) {
     r |= ansir_multi_user;
   }
+  if (c.binary) {
+    r |= ansir_binary;
+  }
   return r;
 }
 
@@ -266,7 +270,16 @@ uint32_t Chains::to_exec_flags(const chain_t& c) {
   if (c.dir == chain_exec_dir_t::temp) {
     r |= EFLAG_TEMP_DIR;
   }
+  if (c.binary) {
+    r |= EFLAG_BINARY;
+  }
   return r;
+}
+
+// static
+bool Chains::binary_applies(chain_exec_mode_t m) {
+  return m == chain_exec_mode_t::stdio || m == chain_exec_mode_t::sock_port ||
+         m == chain_exec_mode_t::sock_unix || m == chain_exec_mode_t::sock_wwivfoss;
 }
 
 // static

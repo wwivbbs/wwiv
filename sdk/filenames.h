@@ -49,6 +49,7 @@ constexpr auto DROPFILE_CHAIN_TXT = "chain.txt";
 constexpr auto CHAINS_DAT = "chains.dat";
 constexpr auto CHAINS_REG = "chains.reg";
 constexpr auto CHAINS_JSON = "chains.json";
+constexpr auto PROTOCOLS_JSON = "protocols.json";
 
 #define CHAINS_NOEXT "chains"
 

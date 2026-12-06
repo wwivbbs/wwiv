@@ -54,6 +54,7 @@
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 #include "sdk/ansi/makeansi.h"
+#include "sdk/protocols.h"
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -633,24 +634,16 @@ static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
 
     break;
   case 0:
-  case WWIV_INTERNAL_PROT_ASCII:
+  case Protocols::kBatch:
     break;
-
-  case WWIV_INTERNAL_PROT_XMODEM:
-  case WWIV_INTERNAL_PROT_XMODEMCRC:
-  case WWIV_INTERNAL_PROT_YMODEM:
-  case WWIV_INTERNAL_PROT_ZMODEM: {
-    double percent = 0.0;
-    maybe_internal(fn, sent, &percent, true, protocol);
-  } break;
-
-  default: {
-    const auto exit_code = extern_prot(protocol - WWIV_NUM_INTERNAL_PROTOCOLS, fn, 1);
-    *abort = false;
-    if (exit_code == a()->externs[protocol - WWIV_NUM_INTERNAL_PROTOCOLS].ok1) {
-      *sent = true;
+  default:
+    // Not ASCII: a QWK packet is binary.
+    if (const auto* p = ::protocol(protocol);
+        p && active_driver(*p) != protocol_driver_t::ascii) {
+      double percent = 0.0;
+      transfer_file(protocol, fn, sent, &percent, true);
     }
-  } break;
+    break;
   }
 }
 

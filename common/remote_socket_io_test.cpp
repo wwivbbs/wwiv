@@ -24,6 +24,11 @@
 #include <deque>
 #include <string>
 
+#ifndef _WIN32
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 using namespace wwiv::common;
 using namespace testing;
 
@@ -90,3 +95,24 @@ TEST(RemoteSocketIOTest, TwoFFAtEnd) {
 //  EXPECT_EQ(21, pos.value().x);
 //  EXPECT_EQ(12, pos.value().y);
 //}
+
+#ifndef _WIN32
+// put() sends exactly the byte it's given: a NUL too (it used strlen and
+// sent nothing, which broke Ymodem's block 0 and Xmodem's binary data),
+// and an IAC escaped as FF FF.
+TEST(RemoteSocketIOTest, Put_SendsNulAndEscapesIAC) {
+  int fds[2];
+  ASSERT_EQ(0, socketpair(AF_UNIX, SOCK_STREAM, 0, fds));
+  {
+    RemoteSocketIO io(fds[0], true);
+    EXPECT_EQ(1u, io.put('\0'));
+    EXPECT_EQ(1u, io.put('a'));
+    EXPECT_EQ(2u, io.put(0xff));
+  }
+  char buf[16]{};
+  const auto n = recv(fds[1], buf, sizeof(buf), MSG_DONTWAIT);
+  EXPECT_EQ(std::string("\0a\xff\xff", 4), std::string(buf, n > 0 ? n : 0));
+  ::close(fds[0]);
+  ::close(fds[1]);
+}
+#endif

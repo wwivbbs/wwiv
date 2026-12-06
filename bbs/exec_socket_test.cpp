@@ -70,6 +70,7 @@ public:
     return count;
   }
   unsigned int read(char* buffer, unsigned int count) override {
+    read_in_binary = read_in_binary || binary_mode();
     const auto n = std::min<size_t>(count, input.size());
     input.copy(buffer, n);
     input.erase(0, n);
@@ -100,6 +101,8 @@ public:
   bool purged{false};
   // How long each write() takes, to make the pump fall behind the door.
   microseconds write_delay{0};
+  // Whether any read() happened in binary mode.
+  bool read_in_binary{false};
 };
 
 // Reads from sock until want returns true for what was received, or it
@@ -736,4 +739,26 @@ TEST(ExecSocketWWIVFossTest, DoorExits_OutputStillDelivered) {
 
   EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
   EXPECT_EQ(size, io.output.size());
+}
+
+// EFLAG_BINARY (a chain's Binary option, or a protocol): the caller's input
+// is read in binary mode while the door runs, and the mode is put back.
+TEST(ExecSocketTest, Binary_SetWhilePumping) {
+  for (const auto binary : {false, true}) {
+    ExecSocket es(0);
+    ASSERT_TRUE(es.listening());
+    es.set_binary(binary);
+    FakeCallerIO io;
+    io.typed = "k";
+    io.typed_at = steady_clock::now() + milliseconds(100);
+
+    const auto r = run_door(es, io, [](int sock) {
+      return read_until(sock, [](const auto& s) { return !s.empty(); });
+    });
+
+    EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
+    EXPECT_EQ("k", r.door_received);
+    EXPECT_EQ(binary, io.read_in_binary);
+    EXPECT_FALSE(io.binary_mode());
+  }
 }
