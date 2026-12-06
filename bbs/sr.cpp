@@ -35,13 +35,11 @@
 #include "common/output.h"
 #include "core/numbers.h"
 #include "core/scope_exit.h"
-#include "core/stl.h"
 #include "core/strings.h"
 #include "sdk/protocols.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
 #include "local_io/local_io.h"
-#include "local_io/wconstants.h"
 
 #include <algorithm>
 #include <chrono>
@@ -53,7 +51,6 @@ using namespace std::chrono;
 using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::local::io;
-using namespace wwiv::stl;
 using namespace wwiv::strings;
 using wwiv::sdk::Protocols;
 using wwiv::sdk::active_driver;
@@ -175,8 +172,14 @@ bool ok_prot(int num, xfertype xt) {
     return false;
   case protocol_driver_t::xmodem_crc:
     return xt != xfertype::xf_up_batch && xt != xfertype::xf_down_batch;
-  case protocol_driver_t::ymodem:
   case protocol_driver_t::zmodem:
+    // INTERNALZMODEM = N in wwiv.ini turns off the built-in Zmodem. An
+    // external program in Zmodem's place is still offered.
+    if (!a()->IsUseInternalZmodem()) {
+      return false;
+    }
+    [[fallthrough]];
+  case protocol_driver_t::ymodem:
     // Batch downloads too, but no batch uploads.
     return xt != xfertype::xf_up_batch;
   }

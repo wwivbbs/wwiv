@@ -296,10 +296,10 @@ void zmodem_send(const std::filesystem::path& path, bool *sent, double *percent)
   *sent = false;
   *percent = 0.0;
 
-  const auto old_binary_mode = bout.remoteIO()->binary_mode();
-  bout.remoteIO()->set_binary_mode(true);
-  const auto result = NewZModemSendFile(path);
-  bout.remoteIO()->set_binary_mode(old_binary_mode);
+  const auto result = [&] {
+    ScopedBinaryMode binary_mode(*bout.remoteIO());
+    return NewZModemSendFile(path);
+  }();
 
   if (result) {
     *sent = true;

@@ -80,18 +80,13 @@ newexternalrec to_legacy(const protocol_t& p) {
 
 } // namespace
 
-Protocols::Protocols(const std::filesystem::path& datadir) : datadir_(datadir) {
-  initialized_ = Load();
-}
+Protocols::Protocols(const std::filesystem::path& datadir) : datadir_(datadir) { Load(); }
 
 Protocols::Protocols() {
   for (auto i = 0; i < kNumFixed; i++) {
     protocols_.push_back(builtin(i));
   }
 }
-
-// static
-protocol_driver_t Protocols::fixed_driver(int i) { return fixed_slots.at(i).driver; }
 
 // static
 protocol_t Protocols::builtin(int i) {
@@ -104,11 +99,14 @@ protocol_t Protocols::builtin(int i) {
 // static
 int Protocols::number_of(int index) { return index < kBatch - 1 ? index + 1 : index + 2; }
 
+// static
+int Protocols::index_of(int num) { return num < kBatch ? num - 1 : num - 2; }
+
 const protocol_t* Protocols::by_number(int num) const {
   if (num < 1 || num == kBatch) {
     return nullptr;
   }
-  const auto index = static_cast<size_t>(num < kBatch ? num - 1 : num - 2);
+  const auto index = static_cast<size_t>(index_of(num));
   return index < protocols_.size() ? &protocols_[index] : nullptr;
 }
 
@@ -121,7 +119,7 @@ void Protocols::ensure_fixed() {
     // Each fixed slot names its protocol (even when it runs an external
     // program), so a missing one is put back where it belongs and the
     // numbers after it don't move.
-    if (i < static_cast<int>(protocols_.size()) && protocols_[i].internal == fixed_driver(i)) {
+    if (i < static_cast<int>(protocols_.size()) && protocols_[i].internal == fixed_slots.at(i).driver) {
       continue;
     }
     LOG(WARNING) << "protocols.json: no " << fixed_slots.at(i).name << " in place " << i + 1
@@ -179,8 +177,8 @@ void Protocols::LoadFromDat() {
                              !p.send_batch_command.empty();
     if ((r.othr & othr_override_internal) && has_command) {
       const auto slot = legacy_override_slots[i];
-      p.description = fixed_slots.at(slot).name;
-      p.internal = fixed_slots.at(slot).driver;
+      p.description = protocols_[slot].description;
+      p.internal = protocols_[slot].internal;
       p.external = true;
       protocols_[slot] = p;
     }
@@ -259,10 +257,7 @@ uint32_t Protocols::exec_flags(const protocol_t& p, uint32_t spawn_option) {
   }
   // The exec mode replaces only how the program reaches the caller; the
   // rest of the spawn option (NOHUP, NOSCRIPT, TEMP_DIR, ...) still applies.
-  static constexpr uint32_t connection_flags = EFLAG_COMIO | EFLAG_SYNC_FOSSIL | EFLAG_NETFOSS |
-                                               EFLAG_STDIO | EFLAG_LISTEN_SOCK | EFLAG_UNIX_SOCK |
-                                               EFLAG_WWIVFOSS;
-  return (spawn_option & ~connection_flags) | Chains::to_exec_flags(p.exec_mode) | EFLAG_BINARY;
+  return (spawn_option & ~EFLAG_CONNECTION_MASK) | Chains::to_exec_flags(p.exec_mode) | EFLAG_BINARY;
 }
 
 } // namespace wwiv::sdk

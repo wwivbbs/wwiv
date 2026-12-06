@@ -320,7 +320,7 @@ static void bihangup() {
   }
 }
 
-void zmbatchdl(bool bHangupAfterDl) {
+static void zmbatchdl(bool bHangupAfterDl) {
   int cur = 0;
 
   if (!a()->sess().incom()) {
@@ -452,7 +452,7 @@ static void end_ymodem_batch() {
   bout.localIO()->GotoXY(oldx, oldy);
 }
 
-void ymbatchdl(bool bHangupAfterDl) {
+static void ymbatchdl(bool bHangupAfterDl) {
   int cur = 0;
 
   if (!a()->sess().incom()) {
@@ -599,7 +599,7 @@ static std::filesystem::path make_dl_batch_list() {
   return list_filename;
 }
 
-static void run_cmd(const std::string& orig_commandline, uint32_t exec_flags,
+static void run_cmd(const protocol_t& prot, const std::string& orig_commandline,
                     const std::string& downlist, const std::string& uplist,
                     const std::string& dl, bool bHangupAfterDl) {
   if (orig_commandline.empty()) {
@@ -628,6 +628,7 @@ static void run_cmd(const std::string& orig_commandline, uint32_t exec_flags,
     // Batch programs run in the batch directory, which is where the BBS
     // looks for what they received. ExecuteExternalProgram prefers
     // EFLAG_TEMP_DIR (which NetFoss's exec mode sets), so clear it.
+    const auto exec_flags = Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_BATCH));
     ExecuteExternalProgram(cl, (exec_flags & ~EFLAG_TEMP_DIR) | EFLAG_BATCH_DIR);
     if (!uplist.empty()) {
       // Before the DSZLOG is read: WWIV looks received files up by their
@@ -652,10 +653,9 @@ static void run_cmd(const std::string& orig_commandline, uint32_t exec_flags,
 }
 
 
-static void dszbatchdl(bool bHangupAfterDl, const protocol_t& prot,
-                       const std::string& description) {
+static void dszbatchdl(bool bHangupAfterDl, const protocol_t& prot) {
   auto download_log_entry = fmt::format("{} BATCH Download: Files - {}, Time - ()", 
-        description, a()->batch().size(), ctim(a()->batch().dl_time_in_secs()));
+        prot.description, a()->batch().size(), ctim(a()->batch().dl_time_in_secs()));
   if (bHangupAfterDl) {
     download_log_entry += ", HAD";
   }
@@ -666,9 +666,8 @@ static void dszbatchdl(bool bHangupAfterDl, const protocol_t& prot,
 
   write_inst(INST_LOC_DOWNLOAD, a()->current_user_dir().subnum, INST_FLAGS_NONE);
   const auto list_filename = make_dl_batch_list();
-  run_cmd(prot.send_batch_command,
-          Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_BATCH)),
-          list_filename.string(), "", download_log_entry, bHangupAfterDl);
+  run_cmd(prot, prot.send_batch_command, list_filename.string(), "", download_log_entry,
+          bHangupAfterDl);
 }
 
 static void dszbatchul(bool bHangupAfterDl, const protocol_t& prot) {
@@ -686,9 +685,8 @@ static void dszbatchul(bool bHangupAfterDl, const protocol_t& prot) {
   const auto list_filename = make_ul_batch_list();
 
   const auto ti = std::chrono::system_clock::now();
-  run_cmd(prot.receive_batch_command,
-          Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_BATCH)), "",
-          list_filename, download_log_entry, bHangupAfterDl);
+  run_cmd(prot, prot.receive_batch_command, "", list_filename, download_log_entry,
+          bHangupAfterDl);
   const auto time_used = std::chrono::system_clock::now() - ti;
   a()->user()->add_extratime(time_used);
 }
@@ -706,7 +704,7 @@ void batch_download(int prot, bool hangup_after_dl) {
     zmbatchdl(hangup_after_dl);
     break;
   case protocol_driver_t::none:
-    dszbatchdl(hangup_after_dl, *p, p->description);
+    dszbatchdl(hangup_after_dl, *p);
     break;
   default:
     // get_protocol() doesn't offer the other drivers for batches.

@@ -25,10 +25,6 @@
 #include <string>
 #include <vector>
 
-namespace wwiv::sdk {
-struct protocol_t;
-}
-
 /**
  * One Batch Upload/Download entry.
  */
@@ -126,8 +122,6 @@ void upload(int dn);
 void batch_download(int prot, bool hangup_after_dl);
 int batchdl(int mode);
 void didnt_upload(const BatchEntry& b);
-void ymbatchdl(bool bHangupAfterDl);
-void zmbatchdl(bool bHangupAfterDl);
 
 std::chrono::seconds time_to_transfer(int32_t file_size, int32_t modem_speed);
 

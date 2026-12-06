@@ -236,6 +236,7 @@ public:
   [[nodiscard]] wwiv::sdk::net::Network& mutable_current_net();
 
   [[nodiscard]] bool IsUseInternalZmodem() const { return internal_zmodem_; }
+  void set_use_internal_zmodem(bool b) { internal_zmodem_ = b; }
   [[nodiscard]] bool IsUseInternalFsed() const; 
 
   [[nodiscard]] int GetNumMessagesInCurrentMessageArea() const { return num_msgs_current_sub_; }

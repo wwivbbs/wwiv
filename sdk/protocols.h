@@ -103,7 +103,7 @@ public:
   // Just the built-in protocols.
   Protocols();
 
-  [[nodiscard]] bool IsInitialized() const { return initialized_; }
+  [[nodiscard]] bool IsInitialized() const { return !json_unreadable_; }
   [[nodiscard]] std::vector<protocol_t>& protocols() { return protocols_; }
   [[nodiscard]] const std::vector<protocol_t>& protocols() const { return protocols_; }
 
@@ -113,8 +113,8 @@ public:
   [[nodiscard]] int max_number() const;
   /** The number of the protocol at position index in protocols(). */
   [[nodiscard]] static int number_of(int index);
-  /** The built-in driver fixed slot i (0 to kNumFixed - 1) is for. */
-  [[nodiscard]] static protocol_driver_t fixed_driver(int i);
+  /** The position in protocols() of protocol number num (not kBatch). */
+  [[nodiscard]] static int index_of(int num);
   /** Fixed slot i using its built-in driver. */
   [[nodiscard]] static protocol_t builtin(int i);
 
@@ -132,7 +132,6 @@ public:
 private:
   bool LoadFromJSON();
   void LoadFromDat();
-  bool json_unreadable_{false};
   bool SaveToJSON();
   bool SaveToDat();
   // Puts the fixed slots back if a hand-edited file lost or moved them.
@@ -140,7 +139,7 @@ private:
 
   std::filesystem::path datadir_;
   std::vector<protocol_t> protocols_;
-  bool initialized_{false};
+  bool json_unreadable_{false};
 };
 
 } // namespace wwiv::sdk

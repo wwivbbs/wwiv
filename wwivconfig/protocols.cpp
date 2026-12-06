@@ -18,8 +18,6 @@
 /**************************************************************************/
 #include "wwivconfig/protocols.h"
 
-#include "core/datafile.h"
-#include "core/file.h"
 #include "core/stl.h"
 #include "core/strings.h"
 #include "core/wwivport.h"
@@ -30,7 +28,6 @@
 #include "localui/wwiv_curses.h"
 #include "sdk/protocols.h"
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -222,8 +219,7 @@ void extrn_prots(const std::filesystem::path& datadir) {
           messagebox(window, fmt::format("Invalid entry: {}", num));
           break;
         }
-        // Numbers from kFirstExternal are positions kNumFixed and up.
-        const auto index = num - first + Protocols::kNumFixed;
+        const auto index = Protocols::index_of(num);
         insert_at(list, index, protocol_t{.description = "New protocol"});
         edit_prot(protocols, index);
       } break;

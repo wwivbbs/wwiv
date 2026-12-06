@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "bbs/received_files.h"
 
+#include "core/findfiles.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include <string>
@@ -26,7 +27,6 @@
 
 namespace wwiv::bbs {
 
-using wwiv::strings::iequals;
 using wwiv::strings::ToStringLowerCase;
 
 int lowercase_received_files(const std::filesystem::path& dir) {
@@ -68,18 +68,17 @@ bool find_received_file(const std::filesystem::path& path) {
   if (std::filesystem::exists(path, ec)) {
     return true;
   }
-  const auto want = path.filename().string();
-  for (const auto& e : std::filesystem::directory_iterator(path.parent_path(), ec)) {
-    if (e.is_regular_file(ec) && iequals(e.path().filename().string(), want)) {
-      std::filesystem::rename(e.path(), path, ec);
-      if (ec) {
-        LOG(WARNING) << "Unable to rename received file " << e.path() << ": " << ec.message();
-        return false;
-      }
-      return true;
-    }
+  // FindFile matches case-insensitively and returns the name as it is on disk.
+  const auto found = wwiv::core::FindFile(path);
+  if (!found) {
+    return false;
   }
-  return false;
+  std::filesystem::rename(*found, path, ec);
+  if (ec) {
+    LOG(WARNING) << "Unable to rename received file " << *found << ": " << ec.message();
+    return false;
+  }
+  return true;
 }
 
 } // namespace wwiv::bbs

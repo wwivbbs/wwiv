@@ -45,7 +45,6 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/format.h"
-#include "local_io/wconstants.h"
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
 #include "sdk/qscan.h"
@@ -628,22 +627,14 @@ static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
   } else {
     protocol = a()->user()->data.qwk_protocol;
   }
-  switch (protocol) {
-  case -1:
+  if (protocol == -1) {
     *abort = true;
-
-    break;
-  case 0:
-  case Protocols::kBatch:
-    break;
-  default:
-    // Not ASCII: a QWK packet is binary.
-    if (const auto* p = ::protocol(protocol);
-        p && active_driver(*p) != protocol_driver_t::ascii) {
-      double percent = 0.0;
-      transfer_file(protocol, fn, sent, &percent, true);
-    }
-    break;
+    return;
+  }
+  // Not ASCII: a QWK packet is binary. Batch and 0 have no protocol.
+  if (const auto* p = ::protocol(protocol);
+      p && active_driver(*p) != protocol_driver_t::ascii) {
+    transfer_file(protocol, fn, sent, nullptr, true);
   }
 }
 

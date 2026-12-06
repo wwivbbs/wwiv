@@ -50,7 +50,6 @@
 #include "core/wwivport.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
-#include "local_io/wconstants.h"
 #include "sdk/names.h"
 #include "sdk/protocols.h"
 #include "sdk/qwk_config.h"
@@ -81,18 +80,9 @@ static void qwk_receive_file(const std::string& fn, bool* received, int prot_num
   if (prot_num <= 1 || prot_num == Protocols::kBatch) {
     prot_num = get_protocol(xfertype::xf_up_temp);
   }
-
-  switch (prot_num) {
-  case -1:
-  case 0:
-  case Protocols::kBatch:
-    *received = false;
-    break;
-  default:
-    *received = false;
-    transfer_file(prot_num, fn, received, nullptr, false);
-    break;
-  }
+  *received = false;
+  // transfer_file ignores numbers that aren't protocols (-1, 0, Batch).
+  transfer_file(prot_num, fn, received, nullptr, false);
 }
 
 static std::filesystem::path ready_reply_packet(const std::string& packet_name, const std::string& msg_name) {

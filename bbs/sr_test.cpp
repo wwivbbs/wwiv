@@ -57,6 +57,17 @@ TEST_F(GetProtocolTest, Ascii_NotForUploads) {
   EXPECT_TRUE(ok_prot(1, xfertype::xf_down));
 }
 
+// INTERNALZMODEM = N in wwiv.ini turns off the built-in Zmodem.
+TEST_F(GetProtocolTest, InternalZmodem_Off) {
+  EXPECT_TRUE(ok_prot(6, xfertype::xf_down));
+  EXPECT_TRUE(ok_prot(6, xfertype::xf_down_batch));
+  a()->set_use_internal_zmodem(false);
+  EXPECT_FALSE(ok_prot(6, xfertype::xf_down));
+  EXPECT_FALSE(ok_prot(6, xfertype::xf_up));
+  EXPECT_FALSE(ok_prot(6, xfertype::xf_down_batch));
+  EXPECT_TRUE(ok_prot(4, xfertype::xf_down));  // Ymodem
+}
+
 // The default protocol can be cleared with 0, as the defaults menu says.
 TEST_F(GetProtocolTest, Zero_ClearsDefaultViaCaller) {
   helper.user()->default_protocol(6);
