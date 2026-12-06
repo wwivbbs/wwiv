@@ -90,11 +90,6 @@ static void edit_external(protocol_t& c, const std::string& fixed_name) {
     items.add(new StringEditItem<std::string&>(45, c.description, EditLineMode::ALL), 2, y++);
   }
   items.add(new Label("Xfer OK code:"), new NumberEditItem<uint16_t>(&c.ok_exit_code), 1, y++);
-  items.add(new Label("Error correcting:"), new BooleanEditItem(&c.error_correcting),
-            "The protocol checks for errors itself. Kept for older tools; WWIV doesn't use it.",
-            1, y++);
-  items.add(new Label("BiModem:"), new BooleanEditItem(&c.bimodem),
-            "Sends and receives at once. Kept for older tools; WWIV doesn't use it.", 1, y++);
   items.add(new Label("Exec mode:"),
             new ToggleEditItem<chain_exec_mode_t>(exec_modes(c.exec_mode), &c.exec_mode),
             "How the program reaches the caller. Socket modes pass the socket as %Z and "
@@ -126,20 +121,20 @@ An empty command line isn't offered. Batch protocols >MUST< support DSZLOG.)""""
 static void edit_prot(Protocols& protocols, int index) {
   auto& list = protocols.protocols();
   auto c = list.at(index);
-  if (index >= Protocols::kNumFixed) {
+  if (!Protocols::is_fixed(c.number)) {
     edit_external(c, "");
     list.at(index) = c;
     return;
   }
 
-  // A fixed slot (ASCII ... Zmodem) keeps its number: it's that built-in
+  // A fixed protocol (ASCII, Xmodem-CRC, Ymodem, Zmodem) is that built-in
   // protocol, which has nothing to set, or an external program used in
   // its place. Ask which first.
-  const auto builtin = Protocols::builtin(index);
-  const auto name = fmt::format("{}. {}", Protocols::number_of(index), builtin.description);
+  const auto builtin = Protocols::builtin(c.number);
+  const auto name = fmt::format("{}. {}", c.number, builtin.description);
   std::vector<ListBoxItem> choices{{"Built-in", 0, 0}, {"External program...", 0, 1}};
   ListBox choose(curses_out->window(), name, choices);
-  choose.set_selected(c.external ? 1 : 0);
+  choose.set_selected(c.driver == protocol_driver_t::none ? 1 : 0);
   choose.set_help_items({{"Esc", "Cancel"}, {"Enter", "Select"}});
   const auto result = choose.Run();
   if (result.type != ListBoxResultType::SELECTION) {
@@ -147,12 +142,11 @@ static void edit_prot(Protocols& protocols, int index) {
   }
   if (choices[result.selected].data() == 0) {
     // Keep the program's settings, unused, in case it's switched back.
-    c.external = false;
+    c.driver = builtin.driver;
   } else {
-    c.external = true;
+    c.driver = protocol_driver_t::none;
     edit_external(c, name);
   }
-  c.description = builtin.description;
   list.at(index) = c;
 }
 
@@ -174,29 +168,26 @@ void extrn_prots(const std::filesystem::path& datadir) {
   do {
     curses_out->Cls(ACS_CKBOARD);
     std::vector<ListBoxItem> items;
-    for (auto i = 0; i < wwiv::stl::ssize(list); i++) {
+    for (auto i = 0; i < ssize(list); i++) {
       const auto& p = list[i];
-      const auto kind =
-          wwiv::sdk::active_driver(p) == protocol_driver_t::none ? "External" : "Built-in";
-      items.emplace_back(fmt::format("{}. {} ({})", Protocols::number_of(i), p.description, kind),
-                         0, i);
+      const auto kind = p.driver == protocol_driver_t::none ? "External" : "Built-in";
+      items.emplace_back(fmt::format("{}. {} ({})", p.number, p.description, kind), 0, i);
     }
     CursesWindow* window(curses_out->window());
     ListBox list_box(window, "Select Protocol", items);
     list_box.set_selected(std::min<int>(selected, size_int(items) - 1));
 
     list_box.selection_returns_hotkey(true);
-    list_box.set_additional_hotkeys("DI");
-    list_box.set_help_items({{"Esc", "Exit"}, {"Enter", "Edit"}, {"D", "Delete"}, {"I", "Insert"} });
+    list_box.set_additional_hotkeys("DA");
+    list_box.set_help_items({{"Esc", "Exit"}, {"Enter", "Edit"}, {"D", "Delete"}, {"A", "Add"}});
     auto result = list_box.Run();
     selected = result.selected;
-    const auto num_external = ssize(list) - Protocols::kNumFixed;
 
     if (result.type == ListBoxResultType::HOTKEY) {
       switch (result.hotkey) {
       case 'D': {
         const auto index = items[result.selected].data();
-        if (index < Protocols::kNumFixed) {
+        if (Protocols::is_fixed(list.at(index).number)) {
           messagebox(window, "The built-in protocols can't be deleted; set them to "
                              "an external program instead.");
           break;
@@ -206,22 +197,15 @@ void extrn_prots(const std::filesystem::path& datadir) {
         }
         erase_at(list, index);
       } break;
-      case 'I': {
-        if (num_external >= Protocols::kMaxLegacyExternal) {
-          messagebox(window, "Too many external protocols.");
-          break;
-        }
-        const auto first = Protocols::kFirstExternal;
-        const auto last = Protocols::number_of(ssize(list));
-        const auto prompt = fmt::format("Insert before which ({}-{}) ? ", first, last);
-        const auto num = dialog_input_number(window, prompt, first, last);
-        if (num < first || num > last) {
-          messagebox(window, fmt::format("Invalid entry: {}", num));
-          break;
-        }
-        const auto index = Protocols::index_of(num);
-        insert_at(list, index, protocol_t{.description = "New protocol"});
-        edit_prot(protocols, index);
+      case 'A': {
+        // Always a new number, so callers' saved protocol numbers keep
+        // meaning the protocol they picked.
+        protocol_t added{};
+        added.number = protocols.next_number();
+        added.description = "New protocol";
+        list.push_back(added);
+        selected = size_int(list) - 1;
+        edit_prot(protocols, selected);
       } break;
       }
     } else if (result.type == ListBoxResultType::SELECTION) {
@@ -231,7 +215,6 @@ void extrn_prots(const std::filesystem::path& datadir) {
     }
   } while (!done);
 
-  // protocols.json, and nextern.dat and nintern.dat rebuilt from it.
   if (!protocols.Save()) {
     messagebox(curses_out->window(), "Unable to save the protocols.");
   }

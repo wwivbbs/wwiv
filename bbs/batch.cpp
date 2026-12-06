@@ -696,7 +696,7 @@ void batch_download(int prot, bool hangup_after_dl) {
   if (!p) {
     return;
   }
-  switch (active_driver(*p)) {
+  switch (p->driver) {
   case protocol_driver_t::ymodem:
     ymbatchdl(hangup_after_dl);
     break;
@@ -788,7 +788,7 @@ int batchdl(int mode) {
         if (i > 0) {
           // Only external programs do batch uploads.
           if (const auto* p = protocol(i);
-              p && active_driver(*p) == protocol_driver_t::none) {
+              p && p->driver == protocol_driver_t::none) {
             dszbatchul(hangup_after_dl, *p);
           }
           if (!hangup_after_dl) {

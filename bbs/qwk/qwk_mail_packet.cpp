@@ -633,7 +633,7 @@ static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
   }
   // Not ASCII: a QWK packet is binary. Batch and 0 have no protocol.
   if (const auto* p = ::protocol(protocol);
-      p && active_driver(*p) != protocol_driver_t::ascii) {
+      p && p->driver != protocol_driver_t::ascii) {
     transfer_file(protocol, fn, sent, nullptr, true);
   }
 }

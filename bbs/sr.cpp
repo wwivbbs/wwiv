@@ -53,7 +53,6 @@ using namespace wwiv::core;
 using namespace wwiv::local::io;
 using namespace wwiv::strings;
 using wwiv::sdk::Protocols;
-using wwiv::sdk::active_driver;
 using wwiv::sdk::protocol_driver_t;
 using wwiv::sdk::protocol_t;
 
@@ -162,14 +161,11 @@ bool ok_prot(int num, xfertype xt) {
     return false;
   }
   // What each built-in driver can do.
-  switch (active_driver(*p)) {
+  switch (p->driver) {
   case protocol_driver_t::none:
     return has_command(*p, xt);
   case protocol_driver_t::ascii:
     return xt == xfertype::xf_down || xt == xfertype::xf_down_temp;
-  case protocol_driver_t::xmodem:
-    // Stop using the legacy XModem
-    return false;
   case protocol_driver_t::xmodem_crc:
     return xt != xfertype::xf_up_batch && xt != xfertype::xf_down_batch;
   case protocol_driver_t::zmodem:
@@ -360,7 +356,7 @@ void transfer_file(int num, const std::filesystem::path& path, bool* xferred, do
   if (!p) {
     return;
   }
-  const auto driver = active_driver(*p);
+  const auto driver = p->driver;
   if (driver == protocol_driver_t::none) {
     *xferred = run_external_protocol(*p, path, bSend);
     return;
@@ -382,13 +378,6 @@ void transfer_file(int num, const std::filesystem::path& path, bool* xferred, do
   }
   switch (driver) {
   case protocol_driver_t::ascii:
-    break;
-  case protocol_driver_t::xmodem:
-    if (bSend) {
-      xymodem_send(path, xferred, percent, false, false, false);
-    } else {
-      xymodem_receive(path.string(), xferred, false);
-    }
     break;
   case protocol_driver_t::xmodem_crc:
   case protocol_driver_t::ymodem:
