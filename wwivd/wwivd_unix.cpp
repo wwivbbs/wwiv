@@ -185,9 +185,11 @@ bool SwitchToNonRootUser(const std::string& wwiv_user) {
   const std::string name{pw->pw_name};
   const auto uid = pw->pw_uid;
   const auto gid = pw->pw_gid;
-  if (uid == 0) {
-    LOG(WARNING) << "wwiv_user '" << wwiv_user << "' is root; wwivd will keep running as root.";
-    return true;
+  if (uid == 0 || gid == 0) {
+    LOG(ERROR) << "wwiv_user '" << wwiv_user << "' has uid " << uid << " and gid " << gid
+               << "; wwivd won't run as root or in the root group. Set --wwiv_user (or "
+                  "WWIV_USER) to the user that owns the BBS.";
+    return false;
   }
 
   // Groups first, since only root may change them.
@@ -206,7 +208,7 @@ bool SwitchToNonRootUser(const std::string& wwiv_user) {
   }
   // As root, setuid sets the real, effective and saved uids, so there is no
   // way back. Make sure of it.
-  if (geteuid() == 0 || getuid() == 0 || setuid(0) == 0) {
+  if (geteuid() == 0 || getuid() == 0 || getegid() == 0 || getgid() == 0 || setuid(0) == 0) {
     LOG(ERROR) << "Still able to become root after switching to '" << name << "'.";
     return false;
   }

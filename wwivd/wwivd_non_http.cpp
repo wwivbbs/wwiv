@@ -843,7 +843,9 @@ void ConnectionHandler::HandleBinkPConnection() {
 
 // ReSharper disable once CppMemberFunctionMayBeConst
 ConnectionHandler::MailerModeResult ConnectionHandler::DoMailerMode() {
-  SocketConnection conn(sock_.get(), SocketConnection::ExitMode::RESET_TO_BLOCKING);
+  // The caller keeps using sock_, and launch_node restores blocking mode before
+  // handing it to the node, so leave the mode alone here.
+  SocketConnection conn(sock_.get(), SocketConnection::ExitMode::LEAVE_SOCKET_OPEN);
   VLOG(1) << "In DoMailerMode.";
   const auto& b = data.c->blocking;
   if (b.mailer_check_ansi) {

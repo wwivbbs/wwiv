@@ -154,7 +154,7 @@ TEST_F(NetTest, CreateListenSocket_IsCloseOnExec) {
   EXPECT_TRUE(flags & FD_CLOEXEC);
 }
 
-bool is_nonblocking(int fd) { return (fcntl(fd, F_GETFL) & O_NONBLOCK) != 0; }
+static bool is_nonblocking(int fd) { return (fcntl(fd, F_GETFL) & O_NONBLOCK) != 0; }
 
 TEST(SetBlockingModeTest, ClearsNonBlocking) {
   const auto [a, b] = make_socketpair();
