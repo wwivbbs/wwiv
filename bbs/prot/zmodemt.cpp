@@ -582,6 +582,7 @@ int SkipFile(ZModem* info) {
 #if defined(_DEBUG)
   zmodemlog("SkipFile[{}]\n", sname(info));
 #endif
+  info->fileSkipped = 1;
   fclose(info->file);
   return ZmDone;
 }
