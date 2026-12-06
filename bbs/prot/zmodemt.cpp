@@ -75,6 +75,7 @@ int GotSendAck(ZModem* info);
 int GotSendDoneAck(ZModem* info);
 int GotSendNak(ZModem* info);
 int GotSendWaitAck(ZModem* info);
+int FileDone(ZModem* info);
 int SkipFile(ZModem* info);
 int GotSendPos(ZModem* info);
 int SendFileData(ZModem* info);
@@ -170,12 +171,11 @@ StateTable SendWaitOps[] = {
 
 /* sent ZEOF, waiting for new RINIT */
 StateTable SendEofOps[] = {
-    {ZRINIT, SkipFile, 1, 0, TStart}, /* successful completion */
+    {ZRINIT, FileDone, 1, 0, TStart}, /* receiver wrote the file */
     {ZACK, Ignore, 0, 0, SendEof},    /* probably ACK from last packet */
     {ZRPOS, GotSendPos, 1, 1, SendWait},
     {ZSKIP, SkipFile, 1, 1, TStart},
     {ZNAK, ResendEof, 1, 0, SendEof},
-    {ZRINIT, sendFilename, 1, 1, FileWait}, /* rcvr confused, retry file */
     {ZABORT, GotAbort, 1, 1, TFinish},
     {ZFERR, GotAbort, 1, 1, TFinish},
     {99, ZPF, 0, 0, SendEof},
@@ -576,6 +576,17 @@ int GotSendNak(ZModem* info) {
   return SendMoreFileData(info);
 }
 
+/* done with this file: it was sent (ZRINIT after ZEOF), or the receiver
+ * refused it (ZSKIP, see SkipFile).  */
+
+int FileDone(ZModem* info) {
+#if defined(_DEBUG)
+  zmodemlog("FileDone[{}]\n", sname(info));
+#endif
+  fclose(info->file);
+  return ZmDone;
+}
+
 /* got a ZSKIP, receiver doesn't want this file.  */
 
 int SkipFile(ZModem* info) {
@@ -583,8 +594,7 @@ int SkipFile(ZModem* info) {
   zmodemlog("SkipFile[{}]\n", sname(info));
 #endif
   info->fileSkipped = 1;
-  fclose(info->file);
-  return ZmDone;
+  return FileDone(info);
 }
 
 /* got a ZRPOS packet in the middle of sending a file,
