@@ -49,6 +49,7 @@
 
 #include <cstring>
 #include <filesystem>
+#include <regex>
 
 using namespace wwiv::core;
 using namespace wwiv::local::ui;
@@ -81,7 +82,7 @@ void write_and_log(UIWindow* window, const std::string& m) {
 
 int final_wwiv_config_dat_version() {
   // TODO(rushfan): Update when we add a new version.
-  return 6;
+  return kConfigRevisionDisplayFileVariants;
 }
 
 
@@ -524,6 +525,73 @@ bool convert_to_v6(UIWindow* window, Config& config) {
   return true;
 }
 
+std::vector<display_file_rename_t> rename_width_display_files(const std::filesystem::path& dir) {
+  // Only names printfile could display: the base has no dots.
+  static const std::regex width_re(R"(^([^.]+)\.(\d{1,6})\.(ans|b&w|msg)$)", std::regex::icase);
+  // FindFiles lists the whole directory before any file is renamed.
+  std::vector<display_file_rename_t> results;
+  for (const auto& f : FindFiles(FilePath(dir, "*"), FindFiles::FindFilesType::files,
+                                 FindFiles::WinNameType::long_name)) {
+    std::smatch m;
+    if (!std::regex_match(f.name, m, width_re)) {
+      continue;
+    }
+    const auto from = FilePath(dir, f.name);
+    const auto to =
+        FilePath(dir, StrCat(m[1].str(), ".c", to_number<int>(m[2].str()), ".", m[3].str()));
+    if (File::Exists(to)) {
+      results.push_back({from, to, display_file_rename_result_t::exists});
+    } else {
+      results.push_back({from, to,
+                         File::Rename(from, to) ? display_file_rename_result_t::renamed
+                                                : display_file_rename_result_t::failed});
+    }
+  }
+  return results;
+}
+
+// Display file random and size variants. See docs/proposals/random-screens.md
+bool convert_to_v7(UIWindow* window, Config& config) {
+  ShowBanner(window, "Updating to 5.10+ v7 format...");
+
+  std::vector<std::filesystem::path> dirs{config.gfilesdir()};
+  for (const auto& d :
+       FindFiles(FilePath(config.menudir(), "*"), FindFiles::FindFilesType::directories)) {
+    const auto menu_set_dir = FilePath(config.menudir(), d.name);
+    dirs.push_back(menu_set_dir);
+    dirs.push_back(FilePath(menu_set_dir, "gfiles"));
+  }
+
+  for (const auto& dir : dirs) {
+    for (const auto& r : rename_width_display_files(dir)) {
+      switch (r.result) {
+      case display_file_rename_result_t::renamed:
+        write_and_log(window,
+                      StrCat("Renamed ", r.from.string(), " to ", r.to.filename().string()));
+        break;
+      case display_file_rename_result_t::exists:
+        write_and_log(window, StrCat("Not renaming ", r.from.string(), ": ",
+                                     r.to.filename().string(), " already exists"));
+        break;
+      case display_file_rename_result_t::failed:
+        write_and_log(
+            window, StrCat("Unable to rename ", r.from.string(), " to ", r.to.filename().string()));
+        break;
+      }
+    }
+    if (File::Exists(FilePath(dir, "welcome.0"))) {
+      write_and_log(window, StrCat("Note: ", dir.string(),
+                                   " has random welcome screens named welcome.0, welcome.1, "
+                                   "...; consider renaming them to welcome.ans, welcome.1.ans, "
+                                   "... (or .msg)"));
+    }
+  }
+
+  // Mark config.dat as upgraded.
+  config.config_revision_number(kConfigRevisionDisplayFileVariants);
+  return true;
+}
+
 static config_upgrade_state_t ensure_latest_5x_config(UIWindow* window, Config& config) {
   const auto config_revision_number = config.config_revision_number();
   VLOG(1) << "ensure_latest_5x_config: desired version=" << config_revision_number;
@@ -561,6 +629,11 @@ static config_upgrade_state_t ensure_latest_5x_config(UIWindow* window, Config& 
     // Newuser info by-field.
     LOG(INFO) << "ensure_latest_5x_config: converting to v6";
     convert_to_v6(window, config);
+  }
+  if (config_revision_number < kConfigRevisionDisplayFileVariants) {
+    // Display file random and size variants.
+    LOG(INFO) << "ensure_latest_5x_config: converting to v7";
+    convert_to_v7(window, config);
   }
   VLOG(1) << "ensure_latest_5x_config: UPGRADED";
   return config_upgrade_state_t::upgraded;

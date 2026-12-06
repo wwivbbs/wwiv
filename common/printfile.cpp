@@ -27,9 +27,13 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "local_io/keycodes.h"
+#include "sdk/config.h"
+#include <algorithm>
 #include <chrono>
-#include <regex>
+#include <iterator>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace wwiv::common {
@@ -41,78 +45,197 @@ using namespace wwiv::sdk;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
 
-std::filesystem::path CreateFullPathToPrintWithCols(const std::filesystem::path& filename,
-                                                    int screen_length) {
-  // this shouldn't happen but let's warn about it
-  if (filename.empty() || !File::Exists(filename)) {
-    LOG(WARNING) << "CreateFullPathToPrintWithCols: filename does not exist: "
-                 << filename.string();
-    return filename;
-  }
+namespace {
 
-  const auto base = filename.stem();
-  const auto ext = filename.extension();
-  const auto dir = filename.parent_path();
-
-  // u8string didn' twork with regex_match on C++20
-  const std::regex pieces_regex(fmt::format("{}\\.(\\d+)\\{}", filename.stem().string(), ext.string()));
-  std::smatch pieces_match;
-  std::map<int, std::filesystem::path> col_fn_map;
-  for (const auto& f : std::filesystem::directory_iterator(dir)) {
-    auto fname = f.path().filename().string();
-    if (std::regex_match(fname, pieces_match, pieces_regex)) {
-      col_fn_map[wwiv::strings::to_number<int>(pieces_match[1].str())] = f.path();
-    }
-  }
-
-  // be explicit that we need this to be non-empty.
-  if (col_fn_map.empty()) {
-    return filename;
-  }
-
-  for (auto it = std::rbegin(col_fn_map); it != std::rend(col_fn_map); it++) {
-    if (it->first <= screen_length) {
-      return it->second;
-    }
-  }
-  return filename;
+bool is_number(const std::string& s) {
+  // Limit the length so to_number can't overflow.
+  return !s.empty() && s.size() <= 6 &&
+         std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
-std::filesystem::path CreateFullPathToPrint(const std::vector<std::filesystem::path>& dirs,
-                                            const User& user, const std::string& basename) {
-  for (const auto& base : dirs) {
-    auto file{FilePath(base, basename)};
-    if (basename.find('.') != std::string::npos) {
-      // We have a file with extension.
+// Parses "c<cols>" or "c<cols>x<lines>".
+bool parse_size(const std::string& s, int& cols, int& lines) {
+  if (s.size() < 2 || (s.front() != 'c' && s.front() != 'C')) {
+    return false;
+  }
+  const auto rest = s.substr(1);
+  const auto x = rest.find_first_of("xX");
+  const auto c = rest.substr(0, x);
+  if (!is_number(c)) {
+    return false;
+  }
+  cols = to_number<int>(c);
+  lines = 0;
+  if (x == std::string::npos) {
+    return true;
+  }
+  const auto l = rest.substr(x + 1);
+  if (!is_number(l)) {
+    return false;
+  }
+  lines = to_number<int>(l);
+  return true;
+}
+
+std::vector<std::string> split_dots(const std::string& s) {
+  std::vector<std::string> parts;
+  std::string::size_type start = 0;
+  for (auto pos = s.find('.'); pos != std::string::npos; pos = s.find('.', start)) {
+    parts.push_back(s.substr(start, pos - start));
+    start = pos + 1;
+  }
+  parts.push_back(s.substr(start));
+  return parts;
+}
+
+// Display file extensions, best first, that the caller can display.
+std::vector<std::string> display_file_types(const display_file_request_t& r) {
+  if (r.ansi && r.color) {
+    return {"ans", "b&w", "msg"};
+  }
+  if (r.ansi) {
+    return {"b&w", "msg"};
+  }
+  return {"msg"};
+}
+
+struct display_file_candidate_t {
+  std::filesystem::path path;
+  display_file_name_t name;
+};
+
+// Picks the size class, then a random version within it.
+std::filesystem::path choose_display_file(std::vector<display_file_candidate_t> candidates,
+                                          const display_file_request_t& r,
+                                          const random_number_fn& random) {
+  using size_class = std::pair<int, int>;
+  std::optional<size_class> best_fit;
+  std::optional<size_class> smallest;
+  for (const auto& c : candidates) {
+    const size_class sc{c.name.cols, c.name.lines};
+    if (c.name.cols <= r.cols && c.name.lines <= r.lines && (!best_fit || sc > *best_fit)) {
+      best_fit = sc;
+    }
+    if (!smallest || sc < *smallest) {
+      smallest = sc;
+    }
+  }
+  const auto chosen = best_fit.value_or(*smallest);
+  std::erase_if(candidates, [&](const display_file_candidate_t& c) {
+    return size_class{c.name.cols, c.name.lines} != chosen;
+  });
+  // Sort so the same random number always picks the same file.
+  std::ranges::sort(candidates, [](const auto& a, const auto& b) {
+    return std::tie(a.name.version, a.path) < std::tie(b.name.version, b.path);
+  });
+  const auto max_index = static_cast<int>(candidates.size()) - 1;
+  const auto index = max_index > 0 ? std::clamp(random(max_index), 0, max_index) : 0;
+  return candidates.at(index).path;
+}
+
+} // namespace
+
+std::optional<display_file_name_t> ParseDisplayFileName(const std::string& base,
+                                                        const std::string& filename,
+                                                        bool bare_number_is_width) {
+#if defined(_WIN32) || defined(__OS2__)
+  // Case-insensitive file systems.
+  const auto b = ToStringLowerCase(base);
+  const auto fn = ToStringLowerCase(filename);
+#else
+  const auto& b = base;
+  const auto& fn = filename;
+#endif
+  if (b.empty() || fn.size() <= b.size() + 1 || !fn.starts_with(b) || fn[b.size()] != '.') {
+    return std::nullopt;
+  }
+  auto parts = split_dots(fn.substr(b.size() + 1));
+  display_file_name_t n{};
+  n.ext = parts.back();
+  parts.pop_back();
+  if (n.ext != "ans" && n.ext != "b&w" && n.ext != "msg") {
+    return std::nullopt;
+  }
+  switch (parts.size()) {
+  case 0:
+    return n;
+  case 1:
+    if (is_number(parts[0])) {
+      if (bare_number_is_width) {
+        n.cols = to_number<int>(parts[0]);
+      } else {
+        n.version = to_number<int>(parts[0]);
+      }
+      return n;
+    }
+    if (parse_size(parts[0], n.cols, n.lines)) {
+      return n;
+    }
+    return std::nullopt;
+  case 2:
+    // <n>.c<cols>[x<lines>] is unambiguous, so it's read the same way either way.
+    if (is_number(parts[0]) && parse_size(parts[1], n.cols, n.lines)) {
+      n.version = to_number<int>(parts[0]);
+      return n;
+    }
+    return std::nullopt;
+  default:
+    return std::nullopt;
+  }
+}
+
+std::filesystem::path ResolveDisplayFile(const std::vector<std::filesystem::path>& dirs,
+                                         const std::string& basename,
+                                         const display_file_request_t& request,
+                                         const random_number_fn& random) {
+  const auto has_extension = basename.find('.') != std::string::npos;
+  const auto types = display_file_types(request);
+  for (const auto& dir : dirs) {
+    const auto file = FilePath(dir, basename);
+    if (has_extension) {
+      // An explicit file name is shown as-is.
       if (File::Exists(file)) {
         return file;
       }
-      // Since no wwiv file names contain embedded dots skip to the next directory.
       continue;
     }
-    auto candidate{file};
-    if (user.ansi()) {
-      if (user.color()) {
-        // ANSI and color
-        candidate.replace_extension(".ans");
-        if (File::Exists(candidate)) {
-          return CreateFullPathToPrintWithCols(candidate, user.screen_width());
-        }
-      }
-      // ANSI.
-      candidate.replace_extension(".b&w");
-      if (File::Exists(candidate)) {
-        return CreateFullPathToPrintWithCols(candidate, user.screen_width());
+
+    // One directory scan finds every variant of every type.
+    const auto base = file.filename().string();
+    std::vector<display_file_candidate_t> found;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(file.parent_path(), ec), end; !ec && it != end;
+         it.increment(ec)) {
+      auto n =
+          ParseDisplayFileName(base, it->path().filename().string(), request.bare_number_is_width);
+      if (std::error_code fec; n && it->is_regular_file(fec)) {
+        found.push_back({it->path(), std::move(n.value())});
       }
     }
-    // ANSI/Color optional
-    candidate.replace_extension(".msg");
-    if (File::Exists(candidate)) {
-      return CreateFullPathToPrintWithCols(candidate, user.screen_width());
+
+    for (const auto& type : types) {
+      std::vector<display_file_candidate_t> of_type;
+      std::ranges::copy_if(found, std::back_inserter(of_type),
+                           [&](const auto& c) { return c.name.ext == type; });
+      if (!of_type.empty()) {
+        return choose_display_file(std::move(of_type), request, random);
+      }
     }
   }
   // Nothing matched, return the input.
   return basename;
+}
+
+std::filesystem::path CreateFullPathToPrint(const std::vector<std::filesystem::path>& dirs,
+                                            const User& user, const Config& config,
+                                            const std::string& basename) {
+  display_file_request_t r{};
+  r.ansi = user.ansi();
+  r.color = user.color();
+  r.cols = user.screen_width();
+  r.lines = user.screen_lines();
+  r.bare_number_is_width = config.config_revision_number() < kConfigRevisionDisplayFileVariants;
+  return ResolveDisplayFile(dirs, basename, r, os::random_number);
 }
 
 class printfile_opts {
@@ -236,7 +359,8 @@ bool Output::printfile(const std::string& data, bool abortable, bool force_pause
   const std::vector<std::filesystem::path> dirs{sess().dirs().current_menu_gfiles_directory(), 
     sess().dirs().gfiles_directory()};
 
-  const auto full_path_name = CreateFullPathToPrint(dirs, context().u(), opts.data());
+  const auto full_path_name =
+      CreateFullPathToPrint(dirs, context().u(), context().config(), opts.data());
   return printfile_path(full_path_name, abortable, force_pause);
 }
 

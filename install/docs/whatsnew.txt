@@ -17,6 +17,18 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! Every display file (gfiles, menu sets, and menus) can now have random
+  versions and terminal-size versions, named
+  <base>[.<n>][.c<cols>[x<lines>]].<ext>. For example logoff.ans,
+  logoff.1.ans and logoff.2.ans are shown at random, and logoff.c132.ans
+  is shown to callers at least 132 columns wide (logoff.c160x50.ans: at
+  least 160x50). Size is picked first, then a random version of that size.
+  Width-specific files used to be named logoff.132.ans; run wwivconfig,
+  which renames them to logoff.c132.ans in gfiles and in each menu set
+  (and its gfiles directory). Until you do, the BBS keeps reading
+  logoff.132.ans as a width. Old random welcome screens (welcome.0,
+  welcome.1, ...) still work when there's no welcome.ans or welcome.msg;
+  consider renaming them to welcome.ans, welcome.1.ans, ...
 + Windows: install.ps1 now creates a "WWIV Command Prompt" shortcut
   on the current user's desktop, opening a command prompt in the
   WWIV directory so you can run wwivconfig, wwivd, and bbs. Running

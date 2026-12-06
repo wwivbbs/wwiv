@@ -1,6 +1,6 @@
 # Proposal: random and terminal-size variants for every display file
 
-Status: draft
+Status: implemented
 
 ## Problem
 
@@ -50,7 +50,7 @@ An explicit name with an extension (`printfile("foo.ans")`) is still shown as-is
 
 ## Where it applies
 
-Everything that goes through `CreateFullPathToPrint` in `common/printfile.cpp`: `printfile()`, menu-set menus (`bbs/menus/mainmenu.cpp`), help files, and so on. Every screen gets random and size variants with no per-screen code. `Output::printfile_random` and its one call at logon go away; the welcome screen becomes a normal `printfile("welcome")`.
+Everything that goes through `CreateFullPathToPrint` in `common/printfile.cpp`: `printfile()`, menu-set menus (`bbs/menus/mainmenu.cpp`), help files, and so on. Every screen gets random and size variants with no per-screen code. The welcome screen becomes a normal `printfile("welcome")`; `Output::printfile_random` stays only as the fallback for old extensionless `welcome.N` files (see Compatibility).
 
 ## Compatibility
 
@@ -65,9 +65,9 @@ wwivconfig converts existing files as a new upgrade step (config revision 7, `co
 
 ## Work
 
-- [ ] Replace `CreateFullPathToPrint` / `CreateFullPathToPrintWithCols` with one resolver (one directory scan per lookup, not one `stat` per candidate). Take the random source as a parameter so it can be tested.
-- [ ] Unit tests in `bbs/printfile_test.cpp` for type, size, random, mixed sets, gaps, no-fit fallback, and bare-number-as-width before revision 7.
-- [ ] Make logon use `printfile("welcome")`, keeping `printfile_random` only as the fallback for old extensionless `welcome.N` files.
-- [ ] `convert_to_v7` in `wwivconfig/convert.cpp`: rename old width files, log conflicts, and bump `final_wwiv_config_dat_version()` to 7. Tests in `wwivconfig/convert_test.cpp`.
-- [ ] Rename `install/gfiles/fs_msgread.120.msg` to `fs_msgread.c120.msg`.
-- [ ] Document the naming on the "Displaying Text" docs page.
+- [x] Replace `CreateFullPathToPrint` / `CreateFullPathToPrintWithCols` with one resolver (one directory scan per lookup, not one `stat` per candidate). Take the random source as a parameter so it can be tested.
+- [x] Unit tests in `bbs/printfile_test.cpp` for type, size, random, mixed sets, gaps, no-fit fallback, and bare-number-as-width before revision 7.
+- [x] Make logon use `printfile("welcome")`, keeping `printfile_random` only as the fallback for old extensionless `welcome.N` files.
+- [x] `convert_to_v7` in `wwivconfig/convert.cpp`: rename old width files, log conflicts, and bump `final_wwiv_config_dat_version()` to 7. Tests in `wwivconfig/convert_test.cpp`.
+- [x] Rename `install/gfiles/fs_msgread.120.msg` to `fs_msgread.c120.msg`.
+- [x] Document the naming on the "Displaying Text" docs page.

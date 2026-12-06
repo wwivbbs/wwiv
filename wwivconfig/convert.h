@@ -20,6 +20,8 @@
 #define INCLUDED_WWIVCONFIG_CONVERT_H
 
 #include <filesystem>
+#include <string>
+#include <vector>
 
 namespace wwiv::local::ui {
   class UIWindow;
@@ -36,6 +38,20 @@ bool ensure_offsets_are_updated(local::ui::UIWindow* window, const sdk::Config43
 bool convert_config_424_to_430(local::ui::UIWindow* window, const std::filesystem::path& config_filename);
 config_upgrade_state_t convert_config_to_52(local::ui::UIWindow* window, const std::filesystem::path& config_filename);
 int final_wwiv_config_dat_version();
+
+enum class display_file_rename_result_t { renamed, exists, failed };
+
+struct display_file_rename_t {
+  std::filesystem::path from;
+  std::filesystem::path to;
+  display_file_rename_result_t result;
+};
+
+/**
+ * Renames old-style width display files in dir (<base>.<N>.<ext> for ext ans, b&w or msg)
+ * to <base>.c<N>.<ext>. A file whose new name already exists is left alone.
+ */
+std::vector<display_file_rename_t> rename_width_display_files(const std::filesystem::path& dir);
 
 ShouldContinue do_wwiv_upgrades(local::ui::UIWindow* window, const std::string& bbsdir);
 
