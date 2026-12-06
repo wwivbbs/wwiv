@@ -40,6 +40,20 @@ What's New in WWIV 5.10.0 (2026)
   received files went to the BBS directory instead of the upload one.
 * "0 Don't Transfer" at the protocol prompt skips the file again instead
   of aborting, and 0 clears your default protocol again.
++ Windows: install.ps1 now creates a "WWIV Command Prompt" shortcut
+  on the current user's desktop, opening a command prompt in the
+  WWIV directory so you can run wwivconfig, wwivd, and bbs. Running
+  the script again on an existing install (config.json or config.dat)
+  updates the shortcut. The script now tells you to run wwivconfig to
+  finish the install, instead of printing unzip and wwivconfig
+  commands that it never ran.
++ Windows: new install.cmd runs install.ps1 with PowerShell's
+  execution policy bypassed for that one run, so double-clicking it
+  works on a default Windows 10 or 11 system, where running
+  install.ps1 directly fails with "running scripts is disabled on
+  this system". The WWIV Command Prompt shortcut now uses the new
+  wwiv.ico, which is installed in the WWIV directory. If wwiv.ico is
+  missing, the shortcut uses the command prompt's icon.
 * Logon resets any of a user's color or b&w color slots that are zero
   (black on black) to the new-user defaults, leaving the other slots
   as they are. This can happen in a converted or hand-edited user file.
@@ -76,6 +90,11 @@ What's New in WWIV 5.10.0 (2026)
   in use, so the next caller was put on it and waited a minute to fail.
 + wwivd (Windows, pipe mode): a node still running 60 seconds after its
   caller hung up is ended.
+* wwivd: "Matrix Filename" in wwivconfig works now. It wasn't saved, and
+  wwivd never showed it. gfiles/NAME.ans (to ANSI callers) or NAME.msg is
+  shown before the matrix logon menu, which appears when more than one
+  BBS is set up. wwivd sends a .msg (for this and the fake mailer) as
+  plain text, without its heart or pipe color codes; put color in the .ans.
 * wwivd: the ANSI check before the matrix logon menu no longer always
   waits 3 seconds, and isn't fooled by a telnet client's own bytes.
 ! wwivd now hangs up every caller when it stops (SIGTERM, Ctrl-C, or

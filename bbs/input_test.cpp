@@ -19,6 +19,7 @@
 #include "gtest/gtest.h"
 
 #include "bbs/bbs_helper.h"
+#include "common/com.h"
 #include "common/input.h"
 #include "common/output.h"
 #include "local_io/keycodes.h"
@@ -274,4 +275,22 @@ TEST(InputTypeAheadTest, TooManyKeys_AreDropped) {
   }
   EXPECT_EQ(static_cast<int>(sizeof(bin.charbuffer)) - 2, n);
   bin.charbufferpointer_ = 0;
+}
+
+// Once the session has hung up, getkey returns 0 (NUL, not '0') instead of aborting or
+// waiting (#1758).
+TEST(InputHangupTest, GetKey_AfterHangup_ReturnsZero) {
+  BbsHelper helper{};
+  helper.SetUp();
+  helper.sess().hangup(true);
+  EXPECT_EQ(0, bin.getkey());
+}
+
+// onek_ncr loops until it gets an allowable key; after a hangup getkey only
+// returns 0 (NUL), so it must return 0 instead of spinning forever.
+TEST(InputHangupTest, OnekNcr_AfterHangup_ReturnsZero) {
+  BbsHelper helper{};
+  helper.SetUp();
+  helper.sess().hangup(true);
+  EXPECT_EQ(0, onek_ncr("YN"));
 }

@@ -329,6 +329,41 @@ int years_old(const User* u, Clock& clock) {
                          u->birthday_year(), clock);
 }
 
+void User::copy_sysop_editable_fields_from(const User& source) {
+  // Access and restrictions.
+  sl(source.sl());
+  dsl(source.dsl());
+  ar_int(source.ar_int());
+  dar_int(source.dar_int());
+  restriction(source.restriction());
+  exempt(source.exempt());
+  data.inact = source.data.inact;
+
+  // Name and password (see the rule in user.h).
+  set_name(source.name());
+  password(source.password());
+
+  // Contact and personal information.
+  real_name(source.real_name_or_empty());
+  street(source.street());
+  city(source.city());
+  state(source.state());
+  zip_code(source.zip_code());
+  country(source.country());
+  data.month = source.data.month;
+  data.day = source.data.day;
+  data.year = source.data.year;
+  voice_phone(source.voice_phone());
+  data_phone(source.data_phone());
+  computer_type(source.computer_type());
+  data.sex = source.data.sex;
+  wwiv_regnum(source.wwiv_regnum());
+  email_address(source.email_address());
+
+  // Sysop note.
+  note(source.note());
+}
+
 float User::ratio() const {
   if (dk() == 0) {
     return 99.999f;

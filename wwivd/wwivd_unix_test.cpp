@@ -45,6 +45,7 @@
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -315,7 +316,45 @@ TEST(DetectAnsiTest, NoAnswer) {
 }
 
 namespace {
+std::vector<wwivd_matrix_entry_t> two_bbses() {
+  wwivd_matrix_entry_t a{};
+  a.key = 'A';
+  a.name = "Alpha";
+  wwivd_matrix_entry_t b{};
+  b.key = 'B';
+  b.name = "Beta";
+  return {a, b};
+}
+} // namespace
 
+// The matrix_filename screen comes before the menu.
+TEST(RunMatrixMenuTest, ScreenThenMenu) {
+  caller_t caller;
+  caller.type("b");
+  const auto picked = RunMatrixMenu(*caller.conn, two_bbses(), false, "WELCOME\r\n");
+  ASSERT_TRUE(picked);
+  EXPECT_EQ("Beta", picked->name);
+  const auto s = caller.screen();
+  EXPECT_EQ(0u, s.find("WELCOME\r\nMatrix Logon Menu")) << s;
+  EXPECT_NE(std::string::npos, s.find("B) Beta"));
+}
+
+// A screen without a final line break doesn't run into the menu header.
+TEST(RunMatrixMenuTest, ScreenWithoutLineBreak) {
+  caller_t caller;
+  caller.type("a");
+  EXPECT_TRUE(RunMatrixMenu(*caller.conn, two_bbses(), false, "ART"));
+  EXPECT_EQ(0u, caller.screen().find("ART\r\nMatrix Logon Menu"));
+}
+
+TEST(RunMatrixMenuTest, NoScreen) {
+  caller_t caller;
+  caller.type("!");
+  EXPECT_FALSE(RunMatrixMenu(*caller.conn, two_bbses(), false, ""));
+  EXPECT_EQ(0u, caller.screen().find("Matrix Logon Menu"));
+}
+
+namespace {
 // Starts `sleep 30` as the leader of its own process group, as wwivd starts
 // a node.
 pid_t start_sleeper() {

@@ -229,3 +229,53 @@ TEST(UserTest, FixZeroedColors_Color0Zero) {
     EXPECT_EQ(kNewuserColors[i], u.raw_color(i));
   }
 }
+
+TEST(UserTest, CopySysopEditableFieldsFrom) {
+  User session{};
+  session.sl(10);
+  session.dsl(10);
+  session.set_name("OLDHANDLE");
+  session.password("OLDPASS");
+  session.logons(5);
+  session.messages_posted(7);
+  session.increment_uploaded();
+
+  User disk{};
+  disk.sl(50);
+  disk.dsl(40);
+  disk.ar_int(0x0003);
+  disk.dar_int(0x0005);
+  disk.restriction(0x0009);
+  disk.exempt(0x0001);
+  disk.set_inact(User::userInactive);
+  disk.set_name("NEWHANDLE");
+  disk.password("NEWPASS");
+  disk.real_name("New Real Name");
+  disk.city("Springfield");
+  disk.note("Sysop note");
+  disk.email_address("new@example.com");
+  disk.logons(1);
+  disk.messages_posted(1);
+
+  session.copy_sysop_editable_fields_from(disk);
+
+  // Sysop-editable fields come from disk.
+  EXPECT_EQ(50, session.sl());
+  EXPECT_EQ(40, session.dsl());
+  EXPECT_EQ(0x0003, session.ar_int());
+  EXPECT_EQ(0x0005, session.dar_int());
+  EXPECT_EQ(0x0009, session.restriction());
+  EXPECT_EQ(0x0001, session.exempt());
+  EXPECT_TRUE(session.inactive());
+  EXPECT_EQ("NEWHANDLE", session.name());
+  EXPECT_EQ("NEWPASS", session.password());
+  EXPECT_EQ("New Real Name", session.real_name_or_empty());
+  EXPECT_EQ("Springfield", session.city());
+  EXPECT_EQ("Sysop note", session.note());
+  EXPECT_EQ("new@example.com", session.email_address());
+
+  // Session-owned counters stay as they were in memory.
+  EXPECT_EQ(5, session.logons());
+  EXPECT_EQ(7, session.messages_posted());
+  EXPECT_EQ(1, session.uploaded());
+}

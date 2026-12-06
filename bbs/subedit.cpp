@@ -269,6 +269,9 @@ static void modify_sub(int n) {
       allowed.push_back(Y);
       allowed.push_back(N);
       char ch2 = onek(allowed, true);
+      if (ch2 == 0) {
+        break;
+      }
       if (ch2 == N) {
         ch2 = 0;
       } else if (ch2 == Y) {

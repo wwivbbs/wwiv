@@ -21,6 +21,8 @@
 #include <string>
 
 char onek(const std::string& allowable, bool auto_mpl = false);
+// Returns 0 (NUL, not '0') if the session hangs up before an allowable key
+// is pressed.
 char onek_ncr(const std::string& allowable);
 
 #endif

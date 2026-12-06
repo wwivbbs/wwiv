@@ -94,6 +94,7 @@ set(test_sources
   "ssm_test.cpp"
   "subxtr_test.cpp"
   "user_test.cpp"
+  "wwivd_config_test.cpp"
 
   "acs/ar_test.cpp"
   "acs/expr_test.cpp"

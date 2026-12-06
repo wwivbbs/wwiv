@@ -135,8 +135,10 @@ void ShowNetworkfHelp(const NetworkCommandLine& cmdline);
 // specified in ftn format by ftn_date.
 int ftn_date_days_old(const core::Clock& clock, const std::string& ftn_date);
 
-// Removes a trailing FidoNet address "(zone:net/node)" or WWIV user number " #N"
-// from a recipient name and trims surrounding whitespace.
+// Removes a trailing FidoNet address "(zone:net/node)" and a WWIV user number
+// " #N" (the space before '#' is required) from a recipient name, and trims
+// surrounding whitespace. Parentheses earlier in the name are kept, and an
+// "@node" suffix is not removed.
 std::string remove_fido_addr(const std::string& to_user);
 
 } // namespace wwiv::net::networkf
