@@ -39,7 +39,7 @@ At logon, in `check_ansi()` (`bbs/bbsutl.cpp`), next to the existing cursor-posi
 
 - Send **DA1** (`ESC [ c`) immediately followed by the existing **DSR** (`ESC [ 6 n`). Terminals answer in order, so when the DSR reply (`ESC [ row ; col R`) arrives we know any DA1 reply has already arrived. Terminals that ignore DA1 therefore cost no extra timeout.
 - Parse the DA1 reply `ESC [ ? Ps ; Ps ; ... c`. **Attribute `4` means Sixel.**
-- If SyncTERM doesn't list `4`, also recognize it through its CTerm version report and treat CTerm 1.189 or later as Sixel-capable (see Open questions).
+- SyncTERM doesn't send a standard DA1 reply. It answers with its CTerm identification instead: `ESC [ = 67;84;101;114;109;1;326 c` ("CTerm" in ASCII, then version 1.326), with no `ESC [ ?` form and so no attribute `4` (tested against SyncTERM, CTerm 1.326). Parse that form as well, compute the version as major * 1000 + minor, and treat 1189 or later as Sixel-capable, matching Synchronet.
 - Optionally ask for the character cell size in pixels (`CSI 16 t`, reply `CSI 6 ; h ; w t`) so later work can pick an image that fits.
 
 The result is stored on the session (`SessionContext`) as a `TerminalCaps`-style struct (`sixel`, `cell_width_px`, `cell_height_px`). It belongs to the connection, not the user, because the same user may call from different clients. The probe code goes in `common/` next to `screen_position()` in `RemoteSocketIO` / `RemotePipeIO`, with the reply parser as a free function so it can be unit tested without a socket.
@@ -99,14 +99,14 @@ ShowImage <filename>
 
 ## Open questions
 
-- Does SyncTERM report `4` in its DA1 reply? If not, which CTerm query and minimum version should be used? Check against `src/conio/cterm.adoc` in the Synchronet repo and test with a current SyncTERM.
+- Confirm against `src/conio/cterm.adoc` that CTerm 1.189 is still the right minimum for Sixel, and whether SyncTERM draws Sixel while its RIP mode is on (RIP and Sixel callers will often be the same people).
 - Where should the per-user Auto/On/Off setting live? `vardec.h` user records can't change layout, so it needs a spare field or a separate store.
 - Should there be a pipe code for inline images, and if so, how should `print_sixel` be reached from inside `outstr()` without MCI touching the data?
 - Should the sysop console show anything better than a placeholder (e.g. render to a Windows/X11 window)? Probably not.
 
 ## Work
 
-- [ ] DA1 reply parser (and CTerm version parser if needed) as free functions in `common/`, with unit tests for xterm, mlterm, Windows Terminal, SyncTERM and no-reply cases.
+- [ ] DA1 reply parser and CTerm version parser as free functions in `common/`, with unit tests for xterm, mlterm, Windows Terminal, SyncTERM (`ESC[=67;84;101;114;109;1;326c`) and no-reply cases.
 - [ ] Send DA1 with the existing DSR probe at logon; store the result on `SessionContext`. Log the detected capabilities at `VLOG(1)`.
 - [ ] Per-user Auto/On/Off setting and a defaults menu entry.
 - [ ] `Output::print_sixel` with DCS trimming, `file_bps` throttling and a local-console placeholder. Tests using a fake remote IO that check the bytes sent are exactly the DCS.
