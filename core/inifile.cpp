@@ -21,6 +21,8 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/textfile.h"
+#include <cctype>
+#include <cstddef>
 #include <initializer_list>
 #include <map>
 #include <string>
@@ -44,6 +46,25 @@ bool StringToBoolean(const std::string& s) {
   }
   const auto ch = to_upper_case<char>(s.front());
   return ch == 'Y' || ch == 'T' || ch == '1';
+}
+
+// Strips an inline `;` comment from an unquoted INI value.
+// A `;` starts a comment only when outside double quotes and either at the
+// start of the value or immediately preceded by whitespace (so ANSI/pipe
+// sequences like `|[10;10HPW:` are preserved while `BAR  ; BAZ` strips `; BAZ`).
+std::string StripUnquotedComment(std::string value) {
+  bool in_quotes = false;
+  for (std::size_t i = 0; i < value.size(); ++i) {
+    if (value[i] == '"') {
+      in_quotes = !in_quotes;
+    } else if (!in_quotes && value[i] == ';' &&
+               (i == 0 || std::isspace(static_cast<unsigned char>(value[i - 1])))) {
+      value.erase(i);
+      StringTrimEnd(&value);
+      break;
+    }
+  }
+  return value;
 }
 
 } // namespace {}
@@ -88,9 +109,8 @@ static bool ParseIniFile(const std::filesystem::path& filename, std::map<std::st
       section = line.substr(1, line.size() - 2);
     } else {
       // Not a section.
-      if (line.find(';') != std::string::npos) {
-        // we have a comment, remove it.
-        line.erase(line.find(';'));
+      if (line.front() == ';') {
+        continue;
       }
 
       const auto equals = line.find('=');
@@ -98,18 +118,34 @@ static bool ParseIniFile(const std::filesystem::path& filename, std::map<std::st
         // not a line of the form full_key = value [; comment]
         continue;
       }
+      if (const auto semi = line.find(';'); semi != std::string::npos && semi < equals) {
+        continue;
+      }
       const auto partial_key = StringTrim(line.substr(0, equals));
       auto value = StringTrim(line.substr(equals + 1));
-      if (const auto mlstart = value.find(R"(""")"); mlstart != std::string::npos) {
-        // We have a multi-line string here.
-        in_multiline_string = true;
-        // Skip """
-        value = value.substr(mlstart + 3);
-      } else {
-        // Trim leading and traling single quotes.
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
-          value = value.substr(1, value.size() - 2);
+      if (starts_with(value, R"(""")")) {
+        // We have a multi-line string here (or a single-line triple-quoted string).
+        value = value.substr(3);
+        if (const auto end = value.find(R"(""")"); end != std::string::npos) {
+          value = value.substr(0, end);
+        } else {
+          in_multiline_string = true;
         }
+      } else if (value.size() >= 2 && value.front() == '"') {
+        if (const auto end_quote = value.find('"', 1); end_quote != std::string::npos) {
+          const auto trailing = StringTrim(value.substr(end_quote + 1));
+          if (trailing.empty() || trailing.front() == ';') {
+            value = value.substr(1, end_quote - 1);
+          } else if (value.back() == '"') {
+            value = value.substr(1, value.size() - 2);
+          } else {
+            value = StripUnquotedComment(std::move(value));
+          }
+        } else {
+          value = StripUnquotedComment(std::move(value));
+        }
+      } else {
+        value = StripUnquotedComment(std::move(value));
       }
       full_key = StrCat(section, ".", partial_key);
       data[full_key] = value;
