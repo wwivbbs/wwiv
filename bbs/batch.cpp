@@ -24,6 +24,7 @@
 #include "bbs/execexternal.h"
 #include "bbs/instmsg.h"
 #include "bbs/make_abs_cmd.h"
+#include "bbs/received_files.h"
 #include "bbs/shortmsg.h"
 #include "bbs/sr.h"
 #include "bbs/srsend.h"
@@ -53,6 +54,7 @@
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include "sdk/files/files.h"
+#include "sdk/protocols.h"
 #include <algorithm>
 #include <chrono>
 #include <iterator>
@@ -195,8 +197,11 @@ static void uploaded(const std::string& file_name, long cps) {
         }
         while (nRecNum != -1 && f.numbytes() != 0);
         if (nRecNum != -1 && f.numbytes() == 0) {
-          const auto source_filename = FilePath(a()->sess().dirs().batch_directory(), file_name);
-          const auto dest_filename = FilePath(a()->dirs()[b.dir()].path, file_name);
+          // file_name is aligned ("NAME    .EXT"); on disk it's unaligned.
+          const auto disk_name = files::FileName(file_name).unaligned_filename();
+          const auto source_filename =
+              FilePath(a()->sess().dirs().batch_directory(), disk_name);
+          const auto dest_filename = FilePath(a()->dirs()[b.dir()].path, disk_name);
           if (source_filename != dest_filename && File::Exists(source_filename)) {
             File::Rename(source_filename, dest_filename);
             File::Remove(source_filename);
@@ -247,7 +252,8 @@ static void uploaded(const std::string& file_name, long cps) {
     sysoplog(fmt::format("!!! Couldn't find \"{}\" in UL batch queue.", file_name));
     bout.print("Deleting - don't know what to do with file {}\r\n", file_name);
 
-    File::Remove(FilePath(a()->sess().dirs().batch_directory(), file_name));
+    File::Remove(FilePath(a()->sess().dirs().batch_directory(),
+                          files::FileName(file_name).unaligned_filename()));
   }
 }
 
@@ -314,7 +320,7 @@ static void bihangup() {
   }
 }
 
-void zmbatchdl(bool bHangupAfterDl) {
+static void zmbatchdl(bool bHangupAfterDl) {
   int cur = 0;
 
   if (!a()->sess().incom()) {
@@ -446,7 +452,7 @@ static void end_ymodem_batch() {
   bout.localIO()->GotoXY(oldx, oldy);
 }
 
-void ymbatchdl(bool bHangupAfterDl) {
+static void ymbatchdl(bool bHangupAfterDl) {
   int cur = 0;
 
   if (!a()->sess().incom()) {
@@ -593,7 +599,8 @@ static std::filesystem::path make_dl_batch_list() {
   return list_filename;
 }
 
-static void run_cmd(const std::string& orig_commandline, const std::string& downlist, const std::string& uplist,
+static void run_cmd(const protocol_t& prot, const std::string& orig_commandline,
+                    const std::string& downlist, const std::string& uplist,
                     const std::string& dl, bool bHangupAfterDl) {
   if (orig_commandline.empty()) {
     if (!downlist.empty()) {
@@ -618,7 +625,16 @@ static void run_cmd(const std::string& orig_commandline, const std::string& down
   bout.localIO()->Puts(message);
   if (a()->sess().incom()) {
     File::Remove(a()->dsz_logfile_name_, true);
-    ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_PROT_BATCH) | EFLAG_BATCH_DIR);
+    // Batch programs run in the batch directory, which is where the BBS
+    // looks for what they received. ExecuteExternalProgram prefers
+    // EFLAG_TEMP_DIR (which NetFoss's exec mode sets), so clear it.
+    const auto exec_flags = Protocols::exec_flags(prot, a()->spawn_option(SPAWNOPT_PROT_BATCH));
+    ExecuteExternalProgram(cl, (exec_flags & ~EFLAG_TEMP_DIR) | EFLAG_BATCH_DIR);
+    if (!uplist.empty()) {
+      // Before the DSZLOG is read: WWIV looks received files up by their
+      // lower case names.
+      wwiv::bbs::lowercase_received_files(a()->sess().dirs().batch_directory());
+    }
     if (bHangupAfterDl) {
       bihangup();
     } else {
@@ -637,9 +653,9 @@ static void run_cmd(const std::string& orig_commandline, const std::string& down
 }
 
 
-void dszbatchdl(bool bHangupAfterDl, const std::string& command_line, const std::string& description) {
+static void dszbatchdl(bool bHangupAfterDl, const protocol_t& prot) {
   auto download_log_entry = fmt::format("{} BATCH Download: Files - {}, Time - ()", 
-        description, a()->batch().size(), ctim(a()->batch().dl_time_in_secs()));
+        prot.description, a()->batch().size(), ctim(a()->batch().dl_time_in_secs()));
   if (bHangupAfterDl) {
     download_log_entry += ", HAD";
   }
@@ -650,12 +666,13 @@ void dszbatchdl(bool bHangupAfterDl, const std::string& command_line, const std:
 
   write_inst(INST_LOC_DOWNLOAD, a()->current_user_dir().subnum, INST_FLAGS_NONE);
   const auto list_filename = make_dl_batch_list();
-  run_cmd(command_line, list_filename.string(), "", download_log_entry, bHangupAfterDl);
+  run_cmd(prot, prot.send_batch_command, list_filename.string(), "", download_log_entry,
+          bHangupAfterDl);
 }
 
-static void dszbatchul(bool bHangupAfterDl, char* command_line, const std::string& description) {
+static void dszbatchul(bool bHangupAfterDl, const protocol_t& prot) {
   auto download_log_entry =
-      fmt::format("{} BATCH Upload: Files - {}", description, a()->batch().size());
+      fmt::format("{} BATCH Upload: Files - {}", prot.description, a()->batch().size());
   if (bHangupAfterDl) {
     download_log_entry += ", HAD";
   }
@@ -668,9 +685,31 @@ static void dszbatchul(bool bHangupAfterDl, char* command_line, const std::strin
   const auto list_filename = make_ul_batch_list();
 
   const auto ti = std::chrono::system_clock::now();
-  run_cmd(command_line, "", list_filename, download_log_entry, bHangupAfterDl);
+  run_cmd(prot, prot.receive_batch_command, "", list_filename, download_log_entry,
+          bHangupAfterDl);
   const auto time_used = std::chrono::system_clock::now() - ti;
   a()->user()->add_extratime(time_used);
+}
+
+void batch_download(int prot, bool hangup_after_dl) {
+  const auto* p = protocol(prot);
+  if (!p) {
+    return;
+  }
+  switch (p->driver) {
+  case protocol_driver_t::ymodem:
+    ymbatchdl(hangup_after_dl);
+    break;
+  case protocol_driver_t::zmodem:
+    zmbatchdl(hangup_after_dl);
+    break;
+  case protocol_driver_t::none:
+    dszbatchdl(hangup_after_dl, *p);
+    break;
+  default:
+    // get_protocol() doesn't offer the other drivers for batches.
+    break;
+  }
 }
 
 int batchdl(int mode) {
@@ -747,8 +786,11 @@ int batchdl(int mode) {
         bout.nl(2);
         int i = get_protocol(xfertype::xf_up_batch);
         if (i > 0) {
-          dszbatchul(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].receivebatchfn,
-                     a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].description);
+          // Only external programs do batch uploads.
+          if (const auto* p = protocol(i);
+              p && p->driver == protocol_driver_t::none) {
+            dszbatchul(hangup_after_dl, *p);
+          }
           if (!hangup_after_dl) {
             bout.printf("Your ratio is now: %-6.3f\r\n", a()->user()->ratio());
           }
@@ -774,21 +816,8 @@ int batchdl(int mode) {
         bout.outstr("|#5Hang up after transfer? ");
         const auto hangup_after_dl = bin.yesno();
         bout.nl();
-        int i = get_protocol(xfertype::xf_down_batch);
-        if (i > 0) {
-          if (i == WWIV_INTERNAL_PROT_YMODEM) {
-            if (!a()->over_intern.empty() && a()->over_intern[2].othr & othr_override_internal &&
-                a()->over_intern[2].sendbatchfn[0]) {
-              dszbatchdl(hangup_after_dl, a()->over_intern[2].sendbatchfn, prot_name(4));
-            } else {
-              ymbatchdl(hangup_after_dl);
-            }
-          } else if (i == WWIV_INTERNAL_PROT_ZMODEM) {
-            zmbatchdl(hangup_after_dl);
-          } else {
-            dszbatchdl(hangup_after_dl, a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].sendbatchfn,
-                       a()->externs[i - WWIV_NUM_INTERNAL_PROTOCOLS].description);
-          }
+        if (const auto i = get_protocol(xfertype::xf_down_batch); i > 0) {
+          batch_download(i, hangup_after_dl);
           if (!hangup_after_dl) {
             bout.nl();
             bout.printf("Your ratio is now: %-6.3f\r\n", a()->user()->ratio());

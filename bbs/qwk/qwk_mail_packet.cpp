@@ -45,7 +45,6 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/format.h"
-#include "local_io/wconstants.h"
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
 #include "sdk/qscan.h"
@@ -54,6 +53,7 @@
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 #include "sdk/ansi/makeansi.h"
+#include "sdk/protocols.h"
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -627,30 +627,14 @@ static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
   } else {
     protocol = a()->user()->data.qwk_protocol;
   }
-  switch (protocol) {
-  case -1:
+  if (protocol == -1) {
     *abort = true;
-
-    break;
-  case 0:
-  case WWIV_INTERNAL_PROT_ASCII:
-    break;
-
-  case WWIV_INTERNAL_PROT_XMODEM:
-  case WWIV_INTERNAL_PROT_XMODEMCRC:
-  case WWIV_INTERNAL_PROT_YMODEM:
-  case WWIV_INTERNAL_PROT_ZMODEM: {
-    double percent = 0.0;
-    maybe_internal(fn, sent, &percent, true, protocol);
-  } break;
-
-  default: {
-    const auto exit_code = extern_prot(protocol - WWIV_NUM_INTERNAL_PROTOCOLS, fn, 1);
-    *abort = false;
-    if (exit_code == a()->externs[protocol - WWIV_NUM_INTERNAL_PROTOCOLS].ok1) {
-      *sent = true;
-    }
-  } break;
+    return;
+  }
+  // Not ASCII: a QWK packet is binary. Batch and 0 have no protocol.
+  if (const auto* p = ::protocol(protocol);
+      p && p->driver != protocol_driver_t::ascii) {
+    transfer_file(protocol, fn, sent, nullptr, true);
   }
 }
 

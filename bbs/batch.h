@@ -115,11 +115,13 @@ public:
 };
 
 void upload(int dn);
-void dszbatchdl(bool bHangupAfterDl, const std::string& command_line, const std::string& description);
+/**
+ * Sends the batch queue with protocol prot (from get_protocol): the built-in
+ * Ymodem or Zmodem, or an external program's batch send command.
+ */
+void batch_download(int prot, bool hangup_after_dl);
 int batchdl(int mode);
 void didnt_upload(const BatchEntry& b);
-void ymbatchdl(bool bHangupAfterDl);
-void zmbatchdl(bool bHangupAfterDl);
 
 std::chrono::seconds time_to_transfer(int32_t file_size, int32_t modem_speed);
 

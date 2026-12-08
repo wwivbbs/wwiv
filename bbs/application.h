@@ -43,7 +43,6 @@ class Batch;
 class BbsMacroContext;
 struct arcrec;
 struct editorrec;
-struct newexternalrec;
 struct tagrec_t;
 struct usersubrec;
 
@@ -71,6 +70,7 @@ class Config;
 class Conferences;
 class Chains;
 class GFiles;
+class Protocols;
 class Instances;
 class Names;
 class Networks;
@@ -236,6 +236,7 @@ public:
   [[nodiscard]] wwiv::sdk::net::Network& mutable_current_net();
 
   [[nodiscard]] bool IsUseInternalZmodem() const { return internal_zmodem_; }
+  void set_use_internal_zmodem(bool b) { internal_zmodem_ = b; }
   [[nodiscard]] bool IsUseInternalFsed() const; 
 
   [[nodiscard]] int GetNumMessagesInCurrentMessageArea() const { return num_msgs_current_sub_; }
@@ -399,8 +400,8 @@ public:
   std::vector<editorrec> editors;
   std::unique_ptr<wwiv::sdk::Chains> chains;
 
-  std::vector<newexternalrec> externs;
-  std::vector<newexternalrec> over_intern;
+  // The file transfer protocols, by number (see sdk::Protocols).
+  std::unique_ptr<wwiv::sdk::Protocols> protocols;
   std::vector<arcrec> arcs;
   // The current set of subs visible to the user in the current conference.
   // TODO(rusfan): Move into conf
@@ -438,10 +439,9 @@ private:
    * @param ms Modem Speed (may be a locked speed)
    */
   void GotCaller(int ms);
-  void read_nextern();
+  void read_protocols();
   void read_arcs();
   void read_editors();
-  void read_nintern();
   void read_networks();
   bool read_names();
   bool read_dirs();

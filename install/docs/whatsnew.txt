@@ -17,6 +17,34 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! File transfer protocols are now kept in data/protocols.json, imported
+  from nextern.dat and nintern.dat the first time. nextern.dat and
+  nintern.dat are no longer written; tools that read them see the
+  protocols as they were before the import. Protocol numbers don't
+  change: each protocol keeps its number, and new ones get a new number,
+  so callers' saved default and QWK protocols keep meaning the same one.
+  An Xmodem, Xmodem-CRC or Ymodem override that replaced only some of
+  its transfers (say, only Ymodem's batch send) becomes an external
+  program for that protocol, and the transfers it had no command line
+  for aren't offered any more.
+- The built-in Xmodem (checksum) protocol, which wasn't offered, and the
+  unused "error correcting" and "BiModem" protocol settings are gone.
++ Each protocol has its own exec mode, like chains. An external program
+  can run in a socket mode (%Z), for example FDSZ under DOSBox-X through
+  WWIVFOSS, next to native ones like sexyz (%h). Socket modes always run
+  in binary. In wwivconfig, ASCII, Xmodem-CRC, Ymodem and Zmodem are
+  each set to Built-in or to an external program used in its place.
++ Chains have a Binary option (ChainEdit M): socket doors get the caller's
+  bytes unchanged, and STDIO doors' output isn't given CR LF line endings.
+  Turn it on for doors that transfer files (FDSZ, Zmodem).
+* Files a protocol receives are found whatever case it saved them in, and
+  batch uploads are renamed to lower case on Linux. Uploads saved as
+  BATCHUP.BIN used to be lost.
+* Fixed the built-in Xmodem-CRC and Ymodem over telnet: NUL bytes were
+  never sent or were dropped, so transfers failed on every block, and
+  received files went to the BBS directory instead of the upload one.
+* "0 Don't Transfer" at the protocol prompt skips the file again instead
+  of aborting, and 0 clears your default protocol again.
 + Windows: install.ps1 now creates a "WWIV Command Prompt" shortcut
   on the current user's desktop, opening a command prompt in the
   WWIV directory so you can run wwivconfig, wwivd, and bbs. Running

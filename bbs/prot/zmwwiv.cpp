@@ -159,6 +159,13 @@ bool NewZModemSendFile(const std::filesystem::path& path) {
     done = doIO(&info);
   }
 
+  if (info.fileSkipped) {
+    // The receiver refused the file (say, it couldn't create it). The
+    // session still ends normally, but nothing was sent.
+    zmodemlog("NewZModemSendFile: receiver skipped {}\n", file_name);
+    ZModemWindowXferStatus("Receiver skipped: {}", file_name);
+    return false;
+  }
   return done == ZmDone;
 }
 

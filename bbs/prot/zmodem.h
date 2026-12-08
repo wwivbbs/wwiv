@@ -169,6 +169,7 @@ struct ZModem {
   uint32_t zrposOffset; /* last offset specified w/zrpos */
   int ylen, bufp;     /* len,location of last Ymodem packet */
   int fileEof;        /* file eof reached */
+  int fileSkipped;    /* receiver refused the file (ZSKIP) */
   int packetCount;    /* # packets received */
   int errCount;       /* how many data errors? */
   int timeoutCount;   /* how many times timed out? */
