@@ -273,7 +273,7 @@ int Pipe::read() __far {
 
 int Pipe::blocking_read() {
   for (;;) {
-    if (!is_open() || control_code() == 'D') {
+    if (!is_open() || control_code() == 'D' || DosPeekNmPipe(handle_) < 0) {
       return 0x8000;
     }
     int r = read();
