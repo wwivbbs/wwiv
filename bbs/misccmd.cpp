@@ -267,7 +267,12 @@ void list_users(int mode) {
   a()->status_manager()->reload_status();
 
   File userList(FilePath(a()->config()->datadir(), USER_LST));
-  int nNumUserRecords = a()->users()->num_user_records();
+  // When sorted by name we walk names.lst, which has one entry per active
+  // user, so it is shorter than user.lst once any user is deleted. Walking
+  // user.lst's count over it read past the end of the vector.
+  const auto nNumUserRecords = bSortByUserNumber
+                                   ? a()->users()->num_user_records()
+                                   : static_cast<int>(a()->names()->names_vector().size());
 
   for (int i = 0; (i < nNumUserRecords) && !abort && !a()->sess().hangup(); i++) {
     a()->sess().user_num(0);
@@ -315,7 +320,11 @@ void list_users(int mode) {
     int user_number = (bSortByUserNumber) ? i + 1 : a()->names()->names_vector()[i].number;
     a()->users()->readuser(&user, user_number);
     read_qscn(user_number, a()->sess().qsc, false);
-    changedsl();
+    // No changedsl() here. It rebuilds the conference and sub lists from the
+    // logged-on user's access, which does not change in this loop, so calling
+    // it for every record made the list very slow (about 15 users a second)
+    // and reset the current sub, so the * qscan mark checked the wrong sub.
+    // The changedsl() after the loop restores the lists once.
     bool in_qscan = (a()->sess().qsc_q[a()->current_user_sub().subnum / 32] &
                      (1L << (a()->current_user_sub().subnum % 32)))
                         ? true
@@ -341,7 +350,11 @@ void list_users(int mode) {
     }
     if (ok) {
       found = true;
+      // Start the row at column 0, so it replaces the "Searching ..." dots
+      // instead of being printed after them (which wrapped the row).
+      bout.outstr("\r");
       bout.clreol();
+      count = 0;
       if (user.last_bps() > 32767 || user.last_bps() < 300) {
         user.last_bps(33600);
       }
@@ -384,6 +397,7 @@ void list_users(int mode) {
     }
   }
   //bout.backline();
+  bout.outstr("\r");
   bout.clreol();
   bout.ansic(FRAME_COLOR);
   bout.bpla("\xD4\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBE",
