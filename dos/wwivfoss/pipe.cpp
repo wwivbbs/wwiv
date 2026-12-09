@@ -273,6 +273,7 @@ int Pipe::read() __far {
 
 int Pipe::blocking_read() {
   for (;;) {
+    // 'D' on the control pipe signals carrier loss.
     if (!is_open() || control_code() == 'D' || DosPeekNmPipe(handle_) < 0) {
       return 0x8000;
     }
