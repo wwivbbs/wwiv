@@ -315,7 +315,11 @@ void list_users(int mode) {
     int user_number = (bSortByUserNumber) ? i + 1 : a()->names()->names_vector()[i].number;
     a()->users()->readuser(&user, user_number);
     read_qscn(user_number, a()->sess().qsc, false);
-    changedsl();
+    // No changedsl() here. It rebuilds the conference and sub lists from the
+    // logged-on user's access, which does not change in this loop, so calling
+    // it for every record made the list very slow (about 15 users a second)
+    // and reset the current sub, so the * qscan mark checked the wrong sub.
+    // The changedsl() after the loop restores the lists once.
     bool in_qscan = (a()->sess().qsc_q[a()->current_user_sub().subnum / 32] &
                      (1L << (a()->current_user_sub().subnum % 32)))
                         ? true
