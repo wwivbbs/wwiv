@@ -345,7 +345,11 @@ void list_users(int mode) {
     }
     if (ok) {
       found = true;
+      // Start the row at column 0, so it replaces the "Searching ..." dots
+      // instead of being printed after them (which wrapped the row).
+      bout.outstr("\r");
       bout.clreol();
+      count = 0;
       if (user.last_bps() > 32767 || user.last_bps() < 300) {
         user.last_bps(33600);
       }
@@ -388,6 +392,7 @@ void list_users(int mode) {
     }
   }
   //bout.backline();
+  bout.outstr("\r");
   bout.clreol();
   bout.ansic(FRAME_COLOR);
   bout.bpla("\xD4\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBE",
