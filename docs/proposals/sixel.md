@@ -69,7 +69,7 @@ Add `Output::print_sixel(const std::filesystem::path&)`:
 
 `printfile()` then dispatches on the chosen extension: `.six` goes to `print_sixel`, everything else to `printfile_path` as today. So any existing screen (`logon`, `welcome`, `logoff`, menu headers, help files) can get an image version by adding `name.six` next to `name.ans`, with no menu changes. Callers without Sixel never see the `.six` file.
 
-It follows the naming in `random-screens.md`: `welcome.1.six`, `welcome.2.six` are random versions, and `logo.c132.six` is for 132+ column terminals. A sysop can make a wide-terminal image the same way they make wide ANSI art.
+It follows the naming in `random-screens.md`: `welcome.1.six`, `welcome.2.six` are random versions, and `logo.c132.six` is for 132+ column terminals. A sysop can make a wide-terminal image the same way they make wide ANSI art. The type is picked first, so size and random only choose among `.six` files for a Sixel caller and among `.ans` files for everyone else. Version numbers don't have to match between the two: `logon.1.six` and `logon.2.six` can sit next to a single `logon.ans`.
 
 **Menus ("from any menu").** The existing `PrintFile` / `PrintFileNA` menu commands go through `printfile()`, so `PrintFile logo` already picks `logo.six` for Sixel callers and `logo.ans` for everyone else. One new command is added for images that have no text fallback:
 
@@ -110,7 +110,7 @@ ShowImage <filename>
 - [ ] Send DA1 with the existing DSR probe at logon; store the result on `SessionContext`. Log the detected capabilities at `VLOG(1)`.
 - [ ] Per-user Auto/On/Off setting and a defaults menu entry.
 - [ ] `Output::print_sixel` with DCS trimming, `file_bps` throttling and a local-console placeholder. Tests using a fake remote IO that check the bytes sent are exactly the DCS.
-- [ ] `.six` as a display type in `CreateFullPathToPrint`, first in the order only when Sixel is enabled; `printfile()` dispatches on the extension. Tests in `bbs/printfile_test.cpp`.
+- [ ] `.six` as a display type in `CreateFullPathToPrint`, first in the order only when Sixel is enabled; `printfile()` dispatches on the extension. Tests in `bbs/printfile_test.cpp`, including mixed `.six` and `.ans` sets: a Sixel caller gets a random pick from the `.six` files, other callers from the `.ans` files, and a Sixel caller with no `.six` gets the `.ans`.
 - [ ] `ShowImage` menu command in `bbs/menus/menucommands.cpp`.
 - [ ] WWIVbasic binding for `print_sixel` and the capability flag.
 - [ ] Ship a sample `install/gfiles/logon.six` (or a small WWIV logo) so sysops can try it.

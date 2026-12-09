@@ -24,7 +24,7 @@ One grammar for every display file (gfiles, menu sets, and menus):
 | `.<n>` | random version n (any non-negative integer; gaps are fine) | `welcome.1.ans`, `welcome.2.ans` |
 | `.c<cols>` | for terminals at least `cols` wide | `welcome.c132.ans` |
 | `.c<cols>x<lines>` | for terminals at least `cols` wide **and** `lines` tall | `welcome.c132x50.ans` |
-| `<ext>` | `.ans`, `.b&w` or `.msg`, as today | |
+| `<ext>` | `.ans`, `.b&w` or `.msg`, as today, or `.six` for Sixel images (see `sixel.md`) | `logon.2.c132.six` |
 
 The random number always comes before the size, e.g. `welcome.2.c160.ans`.
 
@@ -40,11 +40,13 @@ logoff.c160x50.ans                                              <- 160x50 or lar
 
 Same directory search order as today: the current menu set's `gfiles`, then the main `gfiles` directory. Within the first directory that has any match:
 
-1. **Type**: same priority as today (ANSI+color: `.ans`, then `.b&w`, then `.msg`; ANSI only: `.b&w`, then `.msg`; otherwise `.msg`). A type counts as present if **any** file of that type exists for the base name, so `logoff.1.ans` + `logoff.2.ans` work without a plain `logoff.ans`.
+1. **Type**: same priority as today (ANSI+color: `.ans`, then `.b&w`, then `.msg`; ANSI only: `.b&w`, then `.msg`; otherwise `.msg`). For callers whose terminals draw Sixel, `.six` is tried first, before `.ans`; everyone else keeps today's order and never gets a `.six` file. A type counts as present if **any** file of that type exists for the base name, so `logoff.1.ans` + `logoff.2.ans` work without a plain `logoff.ans`.
 2. **Size**: among files of that type, pick the size class that fits the user's `screen_width()` x `screen_lines()` with the largest width, then the largest height. "No size" counts as 0x0 and always fits. If no class fits (e.g. only `.c132` files and an 80-column user), use the smallest one available rather than showing nothing.
 3. **Random**: pick uniformly among the files in that class. The file with no `.<n>` is version 0 of the pool, so `logoff.ans`, `logoff.1.ans` and `logoff.2.ans` are three equally likely choices.
 
 Size is picked before random, so a wide-terminal user only ever sees art that fits, and each size can have its own number of versions.
+
+Size and random only look at files of the chosen type, so each type has its own pool and version numbers don't have to match between types. With `logon.1.six`, `logon.2.six`, `logon.ans` and `logon.2.ans`, a Sixel caller gets one of the two `.six` files, and any other ANSI caller gets `logon.ans` or `logon.2.ans`. A Sixel caller with no `.six` file for that name gets the `.ans`, as today.
 
 An explicit name with an extension (`printfile("foo.ans")`) is still shown as-is, with no variant lookup.
 
@@ -66,7 +68,7 @@ wwivconfig converts existing files as a new upgrade step (config revision 7, `co
 ## Work
 
 - [ ] Replace `CreateFullPathToPrint` / `CreateFullPathToPrintWithCols` with one resolver (one directory scan per lookup, not one `stat` per candidate). Take the random source as a parameter so it can be tested.
-- [ ] Unit tests in `bbs/printfile_test.cpp` for type, size, random, mixed sets, gaps, no-fit fallback, and bare-number-as-width before revision 7.
+- [ ] Unit tests in `bbs/printfile_test.cpp` for type, size, random, mixed sets (including mixed `.six` and `.ans` sets for Sixel and non-Sixel callers), gaps, no-fit fallback, and bare-number-as-width before revision 7.
 - [ ] Make logon use `printfile("welcome")`, keeping `printfile_random` only as the fallback for old extensionless `welcome.N` files.
 - [ ] `convert_to_v7` in `wwivconfig/convert.cpp`: rename old width files, log conflicts, and bump `final_wwiv_config_dat_version()` to 7. Tests in `wwivconfig/convert_test.cpp`.
 - [ ] Rename `install/gfiles/fs_msgread.120.msg` to `fs_msgread.c120.msg`.
