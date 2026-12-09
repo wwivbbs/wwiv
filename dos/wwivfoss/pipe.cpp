@@ -273,8 +273,11 @@ int Pipe::read() __far {
 
 int Pipe::blocking_read() {
   for (;;) {
+    if (!is_open() || control_code() == 'D') {
+      return 0x8000;
+    }
     int r = read();
-    if (r) {
+    if (r >= 0) {
       return r;
     }
     os_yield();
