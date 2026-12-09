@@ -267,7 +267,12 @@ void list_users(int mode) {
   a()->status_manager()->reload_status();
 
   File userList(FilePath(a()->config()->datadir(), USER_LST));
-  int nNumUserRecords = a()->users()->num_user_records();
+  // When sorted by name we walk names.lst, which has one entry per active
+  // user, so it is shorter than user.lst once any user is deleted. Walking
+  // user.lst's count over it read past the end of the vector.
+  const auto nNumUserRecords = bSortByUserNumber
+                                   ? a()->users()->num_user_records()
+                                   : static_cast<int>(a()->names()->names_vector().size());
 
   for (int i = 0; (i < nNumUserRecords) && !abort && !a()->sess().hangup(); i++) {
     a()->sess().user_num(0);
