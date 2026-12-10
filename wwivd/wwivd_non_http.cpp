@@ -32,6 +32,7 @@
 #include "sdk/ansi/makeansi.h"
 #include "sdk/config.h"
 #include "wwivd/connection_data.h"
+#include "wwivd/country_lookup.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/node_process.h"
 #include "wwivd/proxy.h"
@@ -672,12 +673,13 @@ ConnectionHandler::BlockedConnectionResult ConnectionHandler::CheckForBlockedCon
   }
 
   VLOG(4) << "ConnectionHandler::CheckForBlockedConnection; (5b): " << sock;
-  // Check for country blocking if we have a DNS cc server defined. These only
-  // know IPv4 addresses.
-  if (b.use_dns_cc && remote_peer.find(':') == std::string::npos && !b.dns_cc_server.empty() &&
-      !b.dns_cc_server.ends_with("nerd.dk")) {
+  // Check for country blocking if we have a CC server defined: a DNS zone, which only
+  // knows IPv4 addresses, or an HTTP country API such as http://api.internetdata.io.
+  if (b.use_dns_cc && !b.dns_cc_server.empty() && !b.dns_cc_server.ends_with("nerd.dk") &&
+      (is_http_cc_server(b.dns_cc_server) || remote_peer.find(':') == std::string::npos)) {
     // TODO(rushfan): HACK to disable using nerd.dk which is down.
-    const auto cc = get_dns_cc(remote_peer, b.dns_cc_server);
+    const auto cc = is_http_cc_server(b.dns_cc_server) ? get_http_cc(remote_peer, b.dns_cc_server)
+                                                        : get_dns_cc(remote_peer, b.dns_cc_server);
     LOG(INFO) << "Validating country code for connection on port: " << port_
               << "; from peer: " << remote_peer << "; country code: " << cc;
     if (contains(data.c->blocking.block_cc_countries, cc)) {
