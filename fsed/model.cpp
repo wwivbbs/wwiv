@@ -526,8 +526,16 @@ bool FsedModel::delete_word_left() {
 
 bool FsedModel::delete_right() {
   // TODO keep mode state;
+  // Delete at the end of a line can pull the lines below up, even when the
+  // line count stays the same, and del() redraws through the end of the
+  // message.  Do not narrow that to this line only.
+  const bool at_eol = cx >= size_int(curline());
   del();
-  invalidate_to_eol();
+  if (at_eol) {
+    invalidate_to_eof(curli);
+  } else {
+    invalidate_to_eol();
+  }
   view_->gotoxy(*this);
   return true;
 }
@@ -660,6 +668,56 @@ void FsedModel::toggle_ins_ovr_mode() {
 ins_ovr_mode_t FsedModel::mode() const noexcept { return mode_; }
 
 bool FsedModel::del() {
+  if (cx >= size_int(curline()) && curli + 1 < size_int(lines_)) {
+    // Delete at the end of a line removes the line break after it, so the
+    // next line comes up, like Backspace at column 0 of the next line.
+    const auto start_line = curli;
+    if (size_int(curline()) == 0) {
+      // An empty line: remove it so the next line moves up into its place.
+      remove_line();
+      cx = 0;
+      sync_viewport();
+      invalidate_to_eof(start_line);
+      return true;
+    }
+    if (size_int(line(curli + 1)) == 0) {
+      // The next line is blank: remove that blank line and pull the rest
+      // up.  The current line and the cursor do not change.
+      wwiv::stl::erase_at(lines_, curli + 1);
+      if (curline().wrapped()) {
+        // A stale wrap flag must not join the following paragraph.
+        curline().wrapped(false);
+      }
+      invalidate_to_eof(start_line);
+      return true;
+    }
+    if (curline().wrapped()) {
+      // Soft wrap: the cursor already sits after the space that ends the
+      // wrapped line, so the character to its right is the first character
+      // of the continuation line.  Delete that character and reflow.
+      auto& next = line(curli + 1);
+      const bool next_wrapped = next.wrapped();
+      next.del(0, mode_);
+      if (size_int(line(curli + 1)) == 0) {
+        // The continuation held only that character.  Drop the empty line
+        // and keep the paragraph joined only if it continued further.
+        wwiv::stl::erase_at(lines_, curli + 1);
+        curline().wrapped(next_wrapped);
+      }
+    } else {
+      // Hard break: join the next line, and the rest of its paragraph, to
+      // this one.  Marking this line as wrapped lets reflow_paragraph()
+      // join them; it puts back a separating space when neither side has
+      // one, the same way bs() avoids gluing words like "Maryland.Trying".
+      curline().wrapped(true);
+    }
+    cx = size_int(curline());
+    reflow_paragraph();
+    // The cursor stays at the join point, and the lines below may have
+    // moved up, so redraw through the end of the message.
+    invalidate_to_eof(std::min(start_line, curli));
+    return true;
+  }
   const auto r = curline().del(cx, mode_);
   if (r == line_add_result_t::error) {
     return false;

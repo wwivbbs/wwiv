@@ -1037,3 +1037,386 @@ TEST_F(FsedModelWithViewTest, Enter_AtMaxli_DoesNotAddALine) {
   EXPECT_EQ(1, small.curli);
   EXPECT_EQ(1, small.cx);
 }
+
+// ---------------------------------------------------------------------------
+// Delete at the end of a line pulls the next line up.
+// ---------------------------------------------------------------------------
+
+static std::vector<std::string> all_line_texts(const wwiv::fsed::FsedModel& ed) {
+  std::vector<std::string> out;
+  for (int i = 0; i < wwiv::stl::size_int(ed); i++) {
+    out.push_back(line_text(ed.line(i)));
+  }
+  return out;
+}
+
+static std::string dump_lines(const wwiv::fsed::FsedModel& ed) {
+  std::string out;
+  for (int i = 0; i < wwiv::stl::size_int(ed); i++) {
+    out += fmt::format("[{}]{}\"{}\" ", i, ed.line(i).wrapped() ? "w" : " ", line_text(ed.line(i)));
+  }
+  return out;
+}
+
+// Records every redraw range the model reports.
+struct RangeLog {
+  std::vector<wwiv::fsed::editor_range_t> ranges;
+  void attach(wwiv::fsed::FsedModel& ed) {
+    ed.add_callback(
+        [this](wwiv::fsed::FsedModel&, wwiv::fsed::editor_range_t r) { ranges.push_back(r); });
+  }
+  bool any_to_eof(const wwiv::fsed::FsedModel& ed) const {
+    for (const auto& r : ranges) {
+      if (r.end.line >= wwiv::stl::size_int(ed) - 1 && r.start.line <= ed.curli) {
+        return true;
+      }
+    }
+    return false;
+  }
+};
+
+TEST_F(FsedModelWithViewTest, DeleteEol_LastLine_NoOp) {
+  add("Hello\nWorld");
+  ed.cursor_end();
+  EXPECT_EQ(1, ed.curli);
+  EXPECT_FALSE(ed.del());
+  EXPECT_EQ(1, ed.curli);
+  EXPECT_EQ(5, ed.cx);
+  EXPECT_EQ(2, wwiv::stl::size_int(ed));
+  EXPECT_EQ("World", line_text(ed.line(1)));
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_MidLine_Unchanged) {
+  add("Hello\nWorld");
+  ed.cursor_up();
+  ed.cursor_home();
+  ed.cursor_right();
+  EXPECT_TRUE(ed.del());
+  EXPECT_EQ("Hllo", line_text(ed.line(0)));
+  EXPECT_EQ("World", line_text(ed.line(1)));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(1, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_EmptyCurrentLine_NextLineMovesUp) {
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "");
+  lines.emplace_back(false, "Next line");
+  lines.emplace_back(false, "After");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 0;
+  RangeLog log;
+  log.attach(ed);
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("Next line", line_text(ed.line(0)));
+  EXPECT_EQ("After", line_text(ed.line(1)));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(0, ed.cx);
+  EXPECT_TRUE(log.any_to_eof(ed));
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_BlankNextLine_RemovesBlank) {
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "First");
+  lines.emplace_back(false, "");
+  lines.emplace_back(false, "Second");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 5;
+  RangeLog log;
+  log.attach(ed);
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("First", line_text(ed.line(0)));
+  EXPECT_EQ("Second", line_text(ed.line(1)));
+  EXPECT_FALSE(ed.line(0).wrapped());
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(5, ed.cx);
+  EXPECT_TRUE(log.any_to_eof(ed));
+
+  // A second Delete joins "Second" onto "First".
+  EXPECT_TRUE(ed.del());
+  EXPECT_EQ(1, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("First Second", line_text(ed.line(0)));
+  EXPECT_EQ(5, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_JoinsShortLines) {
+  ed.set_max_line_len(40);
+  add("Hello\nWorld");
+  ed.cursor_up();
+  ed.cursor_end();
+  EXPECT_EQ(5, ed.cx);
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ(1, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("Hello World", line_text(ed.line(0)));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(5, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_KeepsExistingSpace) {
+  ed.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "Hello ");
+  lines.emplace_back(false, "World");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 6;
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ(1, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("Hello World", line_text(ed.line(0)));
+  EXPECT_EQ(6, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_DoesNotGlueWords) {
+  ed.set_max_line_len(wwiv::fsed::editor_wrap_columns(80));
+  add("are from Maryland.\nTrying this");
+  ed.cursor_up();
+  ed.cursor_end();
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ("are from Maryland. Trying this", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ(std::string::npos, joined_text(ed).find("Maryland.Trying"));
+  EXPECT_EQ(static_cast<int>(std::string("are from Maryland.").size()), ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_ReflowsMultiLineParagraph) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "Short one");
+  lines.emplace_back(true, "aaaa bbbb cccc dddd ");
+  lines.emplace_back(false, "eeee ffff");
+  lines.emplace_back(false, "NEXT PARA");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 9;
+
+  EXPECT_TRUE(ed.del());
+
+  // Everything from "Short one" through "eeee ffff" is now one paragraph,
+  // rewrapped at 20 columns, and "NEXT PARA" stays its own paragraph.
+  const auto texts = all_line_texts(ed);
+  std::string para;
+  int next_para = -1;
+  for (int i = 0; i < wwiv::stl::size_int(ed); i++) {
+    EXPECT_LE(wwiv::stl::size_int(ed.line(i)), 20) << dump_lines(ed);
+    if (line_text(ed.line(i)) == "NEXT PARA") {
+      next_para = i;
+    }
+  }
+  ASSERT_GT(next_para, 0) << dump_lines(ed);
+  for (int i = 0; i < next_para; i++) {
+    para += line_text(ed.line(i));
+    if (i < next_para - 1) {
+      EXPECT_TRUE(ed.line(i).wrapped()) << dump_lines(ed);
+    }
+  }
+  EXPECT_FALSE(ed.line(next_para - 1).wrapped()) << dump_lines(ed);
+  EXPECT_EQ("Short one aaaa bbbb cccc dddd eeee ffff", para) << dump_lines(ed);
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(9, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_DeletesFirstCharOfContinuation) {
+  ed.set_max_line_len(20);
+  add("12345 12345 12345 XXXYY");
+  ASSERT_GE(wwiv::stl::size_int(ed), 2);
+  ASSERT_TRUE(ed.line(0).wrapped());
+  while (ed.curli > 0) {
+    ed.cursor_up();
+  }
+  ed.cursor_end();
+  const auto first = line_text(ed.line(0));
+  const auto cont = line_text(ed.line(1));
+  ASSERT_FALSE(cont.empty());
+  const int end_cx = wwiv::stl::size_int(ed.line(0));
+  EXPECT_EQ(end_cx, ed.cx);
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ(0, ed.curli) << dump_lines(ed);
+  const auto after = joined_text(ed);
+  EXPECT_EQ(first + cont.substr(1), after) << dump_lines(ed);
+  EXPECT_TRUE(ed.line(0).wrapped() || wwiv::stl::size_int(ed) == 1) << dump_lines(ed);
+  // The cursor stays at the join point, after the last character of the
+  // wrapped line.
+  EXPECT_EQ(end_cx, ed.cx) << dump_lines(ed);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_TrailingSpaceKeepsWordBoundary) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aaaa bbbb cccc ");
+  lines.emplace_back(true, "dddd eeee ffff ");
+  lines.emplace_back(false, "gggg");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cursor_end();
+
+  EXPECT_TRUE(ed.del());
+
+  // 'd' of "dddd" is deleted; the space before it stays, so no words glue.
+  EXPECT_EQ("aaaa bbbb cccc ddd eeee ffff gggg", joined_text(ed)) << dump_lines(ed);
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(15, ed.cx);
+  for (int i = 0; i < wwiv::stl::size_int(ed); i++) {
+    EXPECT_LE(wwiv::stl::size_int(ed.line(i)), 20) << dump_lines(ed);
+  }
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_SingleCharContinuation_NoStaleWrap) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aaaa bbbb cccc ");
+  lines.emplace_back(false, "d");
+  lines.emplace_back(false, "NEXT PARA");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cursor_end();
+
+  EXPECT_TRUE(ed.del());
+
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("aaaa bbbb cccc ", line_text(ed.line(0)));
+  EXPECT_FALSE(ed.line(0).wrapped()) << dump_lines(ed);
+  EXPECT_EQ("NEXT PARA", line_text(ed.line(1)));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(15, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteRight_EolJoin_RedrawsToEof) {
+  ed.set_max_line_len(40);
+  add("Hello\nWorld\nAgain");
+  ed.cursor_up();
+  ed.cursor_up();
+  ed.cursor_end();
+  ASSERT_EQ(0, ed.curli);
+  RangeLog log;
+  log.attach(ed);
+
+  EXPECT_TRUE(ed.delete_right());
+
+  EXPECT_EQ("Hello World", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("Again", line_text(ed.line(1)));
+  EXPECT_EQ(5, ed.cx);
+  ASSERT_FALSE(log.ranges.empty());
+  // The last redraw request must still cover the lines that moved up.
+  const auto& last = log.ranges.back();
+  EXPECT_GE(last.end.line, wwiv::stl::size_int(ed) - 1);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteRight_MidLine_StillRedrawsToEol) {
+  add("Hello\nWorld");
+  ed.cursor_up();
+  ed.cursor_home();
+  RangeLog log;
+  log.attach(ed);
+
+  EXPECT_TRUE(ed.delete_right());
+
+  EXPECT_EQ("ello", line_text(ed.line(0)));
+  ASSERT_FALSE(log.ranges.empty());
+  EXPECT_EQ(0, log.ranges.back().end.line);
+}
+
+// Delete at the end of the last line of a soft-wrapped paragraph, with the
+// next paragraph right below, joins that paragraph and rewraps the result.
+TEST_F(FsedModelWithViewTest, DeleteEol_EndOfWrappedParagraph_JoinsNextParagraph) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aaaa bbbb cccc ");
+  lines.emplace_back(false, "dddd");
+  lines.emplace_back(false, "eeee ffff");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cursor_end();
+  ASSERT_EQ(4, ed.cx);
+
+  EXPECT_TRUE(ed.del());
+
+  // "dddd" fits after "cccc ", so it moves up.  The cursor stays at the
+  // join point, right after "dddd", which is now on line 0.
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("aaaa bbbb cccc dddd ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_TRUE(ed.line(0).wrapped()) << dump_lines(ed);
+  EXPECT_EQ("eeee ffff", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_FALSE(ed.line(1).wrapped()) << dump_lines(ed);
+  EXPECT_EQ(0, ed.curli) << dump_lines(ed);
+  EXPECT_EQ(static_cast<int>(std::string("aaaa bbbb cccc dddd").size()), ed.cx) << dump_lines(ed);
+}
+
+// Colors travel with their characters when the next line comes up.
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_KeepsColors) {
+  ed.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "\x3"
+                            "1Red");
+  lines.emplace_back(false, "\x3"
+                            "2Blue");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cursor_end();
+
+  EXPECT_TRUE(ed.del());
+
+  ASSERT_EQ(1, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("Red Blue", line_text(ed.line(0)));
+  const auto& cells = ed.line(0).cells();
+  ASSERT_EQ(8u, cells.size());
+  EXPECT_EQ(1, cells[0].wwiv_color);
+  EXPECT_EQ(1, cells[2].wwiv_color);
+  EXPECT_EQ(2, cells[4].wwiv_color);
+  EXPECT_EQ(2, cells[7].wwiv_color);
+  EXPECT_EQ(3, ed.cx);
+}
+
+// An empty line followed by a blank line: the empty current line goes away
+// and the blank line moves up.
+TEST_F(FsedModelWithViewTest, DeleteEol_EmptyCurrentLine_BeforeBlankLine) {
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "Top");
+  lines.emplace_back(false, "");
+  lines.emplace_back(false, "");
+  lines.emplace_back(false, "Bottom");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 0;
+
+  EXPECT_TRUE(ed.del());
+
+  ASSERT_EQ(3, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("Top", line_text(ed.line(0)));
+  EXPECT_EQ("", line_text(ed.line(1)));
+  EXPECT_EQ("Bottom", line_text(ed.line(2)));
+  EXPECT_EQ(1, ed.curli);
+  EXPECT_EQ(0, ed.cx);
+}
+
+// Delete at the end of a line whose next line is the last, blank line
+// removes that blank line.
+TEST_F(FsedModelWithViewTest, DeleteEol_BlankLastLine_RemovesIt) {
+  add("Hello\n");
+  ed.cursor_up();
+  ed.cursor_end();
+  ASSERT_EQ(0, ed.curli);
+  ASSERT_EQ(2, wwiv::stl::size_int(ed));
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ(1, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("Hello", line_text(ed.line(0)));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(5, ed.cx);
+  EXPECT_FALSE(ed.del());
+}
