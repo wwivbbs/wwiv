@@ -59,4 +59,17 @@ typedef int pid_t;
 #endif // __GNUC__ < 14
 #endif // __GNUC__
 
+// Require C++23. MSVC leaves __cplusplus at 199711L unless /Zc:__cplusplus is
+// given, so use _MSVC_LANG there. MSVC's C++23 modes (/std:c++latest and
+// /std:c++23preview) report 202004L rather than 202302L, so test for "newer
+// than C++20" instead of for 202302L.
+#if defined(_MSVC_LANG)
+#define WWIV_CPLUSPLUS _MSVC_LANG
+#else
+#define WWIV_CPLUSPLUS __cplusplus
+#endif
+#if (WWIV_CPLUSPLUS <= 202002L)
+#error "C++23 or later is required (CMAKE_CXX_STANDARD 23)"
+#endif
+
 #endif
