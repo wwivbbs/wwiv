@@ -54,9 +54,9 @@ typedef int pid_t;
 #endif // _MSC_VER
 
 #if defined(__GNUC__) && !defined(__clang__)
-#if (__GNUC__ < 8)
-#error "GNC C++ 8.3 or later is required"
-#endif // __GNUC__ < 8
+#if (__GNUC__ < 14)
+#error "GCC 14 or later is required"
+#endif // __GNUC__ < 14
 #endif // __GNUC__
 
 #endif

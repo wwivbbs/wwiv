@@ -2,7 +2,7 @@
 
 **Goal:** Now that Linux requires GCC 14 and Windows requires Visual Studio 2022 17.14, use what the C++20/23 standard library offers in place of `core/`'s own helpers, and make the foundations everything else is built on safer.
 
-**Platform limit:** OS/2 still builds with GCC 9.2 (`builds/jenkins/wwiv/build-os2.cmd`). Items marked **(C++23)** need a fallback or a `__cpp_lib_*` check while OS/2 has to keep building `core/`.
+**Platforms:** Linux (GCC 14+), OS/2 (GCC 15) and Windows (Visual Studio 2022 17.14) all ship the C++23 standard library, so nothing below needs a fallback.
 
 Some items overlap with `todo-c-isms.md`; they are cross-referenced. Check them off in both files.
 
@@ -74,12 +74,12 @@ Line numbers are as of commit 11adbaf.
 ## Phase 3: Use the standard library's versions
 
 - [ ] **`starts_with` / `ends_with`** (`core/strings.cpp:154`, about 88 callers) → C++20 members `s.starts_with(x)` / `s.ends_with(x)`. Then remove the free functions.
-- [ ] **`wwiv::strings::contains`** (`core/strings.h:299`) → `s.contains(x)` **(C++23)**. Its own comment points to P1679, which added it.
-- [ ] **`wwiv::stl::contains` for maps** (`core/stl.h`) → `m.contains(k)` (C++20). Keep the sequence version, or use `std::ranges::contains` **(C++23)**.
+- [ ] **`wwiv::strings::contains`** (`core/strings.h:299`) → `s.contains(x)` (C++23). Its own comment points to P1679, which added it.
+- [ ] **`wwiv::stl::contains` for maps** (`core/stl.h`) → `m.contains(k)` (C++20). Keep the sequence version, or use `std::ranges::contains` (C++23).
 - [ ] **`enable_if` templates** (`core/strings.h:245-290`) → concepts: `std::unsigned_integral`, `std::signed_integral`, `std::convertible_to<char>`.
 - [ ] **`SplitString`** (`core/strings.cpp:121`) copies the remaining string for every token (`s = s.substr(found + 1)`), which is quadratic. Rewrite with `std::string_view` and positions, or `std::views::split`.
 - [ ] **`SplitOnce` / `SplitOnceLast`** return `std::tuple` → `std::pair` or a named struct.
-- [ ] **`JoinStrings`** → `std::views::join_with` **(C++23)**, or keep it but call `reserve` first.
+- [ ] **`JoinStrings`** → `std::views::join_with` (C++23), or keep it but call `reserve` first.
 - [ ] **`stl::size_int32` / `size_int16` / `size_int8`** → one `checked_narrow<T>(c.size())` built on `std::in_range<T>` (C++20).
 - [ ] **`EventBus`** (`core/eventbus.h:43`):
   - Key handlers by `std::type_index` instead of `typeid(T).name()`.
