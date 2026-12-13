@@ -1420,3 +1420,367 @@ TEST_F(FsedModelWithViewTest, DeleteEol_BlankLastLine_RemovesIt) {
   EXPECT_EQ(5, ed.cx);
   EXPECT_FALSE(ed.del());
 }
+
+// ---------------------------------------------------------------------------
+// Review fixes for Delete at the end of a line (#1849).
+// ---------------------------------------------------------------------------
+
+// Two full-width hard-broken lines that cannot be joined without needing a
+// third line, in a message limited to two lines.  The Delete has to fail and
+// leave everything as it was, including the wrap flag.
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_ReflowFails_RestoresState) {
+  wwiv::fsed::FsedModel small{2};
+  small.set_view(std::make_shared<FakeView>());
+  small.set_max_line_len(10);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "aaaaaaaaaa");
+  lines.emplace_back(false, "bbbbbbbbbb");
+  ASSERT_TRUE(small.set_lines(std::move(lines)));
+  small.curli = 0;
+  small.cx = 10;
+
+  EXPECT_FALSE(small.del());
+
+  ASSERT_EQ(2, wwiv::stl::size_int(small)) << dump_lines(small);
+  EXPECT_EQ("aaaaaaaaaa", line_text(small.line(0)));
+  EXPECT_EQ("bbbbbbbbbb", line_text(small.line(1)));
+  EXPECT_FALSE(small.line(0).wrapped()) << dump_lines(small);
+  EXPECT_FALSE(small.line(1).wrapped()) << dump_lines(small);
+  EXPECT_EQ(0, small.curli);
+  EXPECT_EQ(10, small.cx);
+
+  // The stale wrap flag used to send the next Delete down the soft-wrap path,
+  // which removed the first character of the next line.
+  EXPECT_FALSE(small.del());
+  ASSERT_EQ(2, wwiv::stl::size_int(small)) << dump_lines(small);
+  EXPECT_EQ("aaaaaaaaaa", line_text(small.line(0)));
+  EXPECT_EQ("bbbbbbbbbb", line_text(small.line(1)));
+  EXPECT_FALSE(small.line(0).wrapped()) << dump_lines(small);
+  EXPECT_EQ(0, small.curli);
+  EXPECT_EQ(10, small.cx);
+}
+
+// A failed Delete must not add the separating space either, and must keep
+// the current line's active color.
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_ReflowFails_DoesNotKeepSpaceOrColor) {
+  wwiv::fsed::FsedModel small{2};
+  small.set_view(std::make_shared<FakeView>());
+  small.set_max_line_len(10);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "\x3"
+                            "1aaaa bbbb cccc");
+  lines.emplace_back(false, "\x3"
+                            "2dddd eeee ffff");
+  ASSERT_TRUE(small.set_lines(std::move(lines)));
+  small.curli = 0;
+  small.cx = 14;
+  ASSERT_EQ(1, small.curline().wwiv_color());
+
+  EXPECT_FALSE(small.del());
+
+  ASSERT_EQ(2, wwiv::stl::size_int(small)) << dump_lines(small);
+  EXPECT_EQ("aaaa bbbb cccc", line_text(small.line(0)));
+  EXPECT_EQ("dddd eeee ffff", line_text(small.line(1)));
+  EXPECT_FALSE(small.line(0).wrapped());
+  EXPECT_EQ(1, small.curline().wwiv_color());
+  EXPECT_EQ(14, small.cx);
+}
+
+// The soft-wrap path can fail the same way when the paragraph is wider than
+// the editor, and the continuation line is dropped before the reflow.
+TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_ReflowFails_RestoresDroppedLine) {
+  wwiv::fsed::FsedModel small{2};
+  small.set_view(std::make_shared<FakeView>());
+  small.set_max_line_len(10);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aaaa bbbb cccc dddd eeee ffff ");
+  lines.emplace_back(false, "x");
+  ASSERT_TRUE(small.set_lines(std::move(lines)));
+  small.curli = 0;
+  small.cx = 30;
+
+  EXPECT_FALSE(small.del());
+
+  ASSERT_EQ(2, wwiv::stl::size_int(small)) << dump_lines(small);
+  EXPECT_EQ("aaaa bbbb cccc dddd eeee ffff ", line_text(small.line(0)));
+  EXPECT_TRUE(small.line(0).wrapped()) << dump_lines(small);
+  EXPECT_EQ("x", line_text(small.line(1)));
+  EXPECT_FALSE(small.line(1).wrapped());
+  EXPECT_EQ(0, small.curli);
+  EXPECT_EQ(30, small.cx);
+
+  // Trying again fails the same way and still deletes nothing.
+  EXPECT_FALSE(small.del());
+  ASSERT_EQ(2, wwiv::stl::size_int(small)) << dump_lines(small);
+  EXPECT_EQ("x", line_text(small.line(1)));
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_ReflowFails_RestoresNextLine) {
+  wwiv::fsed::FsedModel small{2};
+  small.set_view(std::make_shared<FakeView>());
+  small.set_max_line_len(10);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aaaa bbbb cccc dddd eeee ffff ");
+  lines.emplace_back(false, "xyz");
+  ASSERT_TRUE(small.set_lines(std::move(lines)));
+  small.curli = 0;
+  small.cx = 30;
+
+  EXPECT_FALSE(small.del());
+
+  ASSERT_EQ(2, wwiv::stl::size_int(small)) << dump_lines(small);
+  EXPECT_EQ("aaaa bbbb cccc dddd eeee ffff ", line_text(small.line(0)));
+  EXPECT_TRUE(small.line(0).wrapped()) << dump_lines(small);
+  EXPECT_EQ("xyz", line_text(small.line(1)));
+  EXPECT_EQ(0, small.curli);
+  EXPECT_EQ(30, small.cx);
+}
+
+// A successful Delete at the limit still works when the paragraph fits.
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_AtMaxli_StillJoinsWhenItFits) {
+  wwiv::fsed::FsedModel small{2};
+  small.set_view(std::make_shared<FakeView>());
+  small.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "Hello");
+  lines.emplace_back(false, "World");
+  ASSERT_TRUE(small.set_lines(std::move(lines)));
+  small.curli = 0;
+  small.cx = 5;
+
+  EXPECT_TRUE(small.del());
+
+  ASSERT_EQ(1, wwiv::stl::size_int(small)) << dump_lines(small);
+  EXPECT_EQ("Hello World", line_text(small.line(0)));
+  EXPECT_EQ(5, small.cx);
+}
+
+// A long word that was split at the right edge has no space where it
+// split.  Delete at the end of the first piece removes the first character
+// of the next piece and must not put a space inside the word.
+TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_LongWordSplit_NoSpaceInserted) {
+  ed.set_max_line_len(10);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "abcdefghij");
+  lines.emplace_back(false, "klmno");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 10;
+
+  EXPECT_TRUE(ed.del());
+
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("abcdefghij", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("lmno", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_EQ("abcdefghijlmno", joined_text(ed));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(10, ed.cx);
+}
+
+// Plain reflow, with no Delete involved, leaves a long split word alone too.
+TEST_F(FsedModelWithViewTest, Add_LongWordSplit_NoSpaceInserted) {
+  ed.set_max_line_len(10);
+  add("abcdefghijklmnopqrstuvwxy");
+
+  EXPECT_EQ("abcdefghijklmnopqrstuvwxy", joined_text(ed)) << dump_lines(ed);
+}
+
+// Backspace at the start of a continuation line reflows without gluing a
+// space into a long word that was split at the right edge.
+TEST_F(FsedModelWithViewTest, Bs_AtContinuationOfLongWordSplit_NoSpaceInserted) {
+  ed.set_max_line_len(10);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "abcdefghij");
+  lines.emplace_back(false, "klmno");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 0;
+
+  EXPECT_TRUE(ed.bs());
+
+  EXPECT_EQ("abcdefghijklmno", joined_text(ed)) << dump_lines(ed);
+}
+
+// Classic WWIV saves a soft wrap as "word\x01" with no trailing space, so two
+// short words on wrapped lines must still get their space back on reflow.
+TEST_F(FsedModelWithViewTest, Bs_AtContinuationOfWrappedWords_KeepsWordsApart) {
+  ed.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "Hello");
+  lines.emplace_back(false, "World");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 0;
+
+  EXPECT_TRUE(ed.bs());
+
+  EXPECT_EQ("Hello World", joined_text(ed)) << dump_lines(ed);
+}
+
+// A hard break between two words still gets exactly one separating space,
+// and the soft wraps in the rest of the paragraph get none.
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_AddsOneSpaceOnly) {
+  ed.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "one");
+  lines.emplace_back(true, "two ");
+  lines.emplace_back(false, "three");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 3;
+
+  EXPECT_TRUE(ed.del());
+
+  ASSERT_EQ(1, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("one two three", line_text(ed.line(0)));
+  EXPECT_EQ(3, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_TrailingSpaceOnly_AddsNoSecondSpace) {
+  ed.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "one ");
+  lines.emplace_back(false, "two");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 4;
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ("one two", line_text(ed.line(0))) << dump_lines(ed);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_LeadingSpaceOnly_AddsNoSecondSpace) {
+  ed.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "one");
+  lines.emplace_back(false, " two");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 3;
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ("one two", line_text(ed.line(0))) << dump_lines(ed);
+}
+
+// Reflow can change lines above the cursor when they have room to spare, for
+// example a message that was wrapped narrower than the editor is now.  The
+// redraw has to start at the first line of the paragraph.
+static std::vector<wwiv::fsed::line_t> narrow_wrapped_paragraph() {
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aa ");
+  lines.emplace_back(true, "bbbb cccc dddd eeee ");
+  lines.emplace_back(false, "ffff");
+  lines.emplace_back(false, "gggg");
+  return lines;
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_Reflow_RedrawsFromParagraphStart) {
+  ed.set_max_line_len(20);
+  ed.set_lines(narrow_wrapped_paragraph());
+  ed.curli = 2;
+  ed.cx = 4;
+  RangeLog log;
+  log.attach(ed);
+
+  EXPECT_TRUE(ed.del());
+
+  // The words moved up into line 0, which sits above the cursor.
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("aa bbbb cccc dddd ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("eeee ffff gggg", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_EQ(1, ed.curli) << dump_lines(ed);
+  ASSERT_FALSE(log.ranges.empty());
+  const auto& last = log.ranges.back();
+  EXPECT_EQ(0, last.start.line);
+  EXPECT_GE(last.end.line, wwiv::stl::size_int(ed) - 1);
+}
+
+TEST_F(FsedModelWithViewTest, Add_Reflow_RedrawsFromParagraphStart) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aa ");
+  lines.emplace_back(true, "bbbb cccc dddd eeee ");
+  lines.emplace_back(false, "ffff");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 20;
+  RangeLog log;
+  log.attach(ed);
+
+  EXPECT_EQ(wwiv::fsed::editor_add_result_t::wrapped, ed.add('x'));
+
+  EXPECT_EQ("aa bbbb cccc dddd ", line_text(ed.line(0))) << dump_lines(ed);
+  ASSERT_FALSE(log.ranges.empty());
+  EXPECT_EQ(0, log.ranges.back().start.line);
+}
+
+TEST_F(FsedModelWithViewTest, Bs_Reflow_RedrawsFromParagraphStart) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "aa ");
+  lines.emplace_back(true, "bbbb cccc dddd eeee ");
+  lines.emplace_back(false, "ffff");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 20;
+  RangeLog log;
+  log.attach(ed);
+
+  EXPECT_TRUE(ed.bs());
+
+  EXPECT_EQ("aa bbbb cccc dddd ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ(1, ed.curli) << dump_lines(ed);
+  ASSERT_FALSE(log.ranges.empty());
+  EXPECT_EQ(0, log.ranges.back().start.line);
+}
+
+// Joining Red (color 1) to Blue (color 2): the next typed character still
+// gets the color that was active before the Delete.
+TEST_F(FsedModelWithViewTest, DeleteEol_HardBreak_KeepsActiveTypingColor) {
+  ed.set_max_line_len(40);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(false, "\x3"
+                            "1Red");
+  lines.emplace_back(false, "\x3"
+                            "2Blue");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cursor_end();
+  ASSERT_EQ(1, ed.curline().wwiv_color());
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ("Red Blue", line_text(ed.line(0)));
+  EXPECT_EQ(1, ed.curline().wwiv_color());
+  EXPECT_EQ(3, ed.cx);
+
+  ed.add('!');
+
+  const auto& cells = ed.line(0).cells();
+  ASSERT_EQ(9u, cells.size());
+  EXPECT_EQ('!', cells[3].ch);
+  EXPECT_EQ(1, cells[3].wwiv_color);
+  // The joined text keeps its own colors.
+  EXPECT_EQ(2, cells[5].wwiv_color);
+}
+
+TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_KeepsActiveTypingColor) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "\x3"
+                           "1Red ");
+  lines.emplace_back(false, "\x3"
+                            "2xBlue");
+  ed.set_lines(std::move(lines));
+  ed.curli = 0;
+  ed.cx = 4;
+  ASSERT_EQ(1, ed.curline().wwiv_color());
+
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ("Red Blue", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ(1, ed.curline().wwiv_color());
+  EXPECT_EQ(2, ed.line(0).cells().back().wwiv_color);
+}
