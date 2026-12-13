@@ -8,7 +8,7 @@ WWIV BBS
 
 | Platform | Compiler | Tools |
 | -------- | -------- | ----- |
-| Windows  | Visual Studio 2022 (17.2) or newer, with the *Desktop development with C++* workload | Git, plus the CMake and Ninja that ship with Visual Studio |
+| Windows  | Visual Studio 2022 (17.14) or newer, with the *Desktop development with C++* workload | Git, plus the CMake and Ninja that ship with Visual Studio |
 | Linux    | GCC 14 or newer | Git, CMake 3.21+ (3.22+ on arm64), Ninja, make, ncurses and zlib dev packages |
 
 CMake 3.21 or newer is needed to use the presets described below.
@@ -72,7 +72,7 @@ If you'd rather not use the ones bundled with Visual Studio, CMake and Ninja are
 powershell -ExecutionPolicy Bypass -File builds\win\check-prereqs.ps1
 ```
 
-It checks for Visual Studio 2022 (17.2) or newer (or the Build Tools) with the
+It checks for Visual Studio 2022 (17.14) or newer (or the Build Tools) with the
 C++ tools, CMake (new enough for the presets), Ninja, Git and the git
 submodules. It prints a PASS or FAIL line for each, with how to fix any
 failures, and exits non-zero if anything is missing.

@@ -34,10 +34,10 @@ typedef uint32_t daten_t;
 #endif
 
 #if defined(_MSC_VER)
-#if (_MSC_VER < 1932)
+#if (_MSC_VER < 1944)
 // See https://docs.microsoft.com/en-us/cpp/preprocessor/predefined-macros
-#error "Visual Studio 2022 version 17.2.0 or later is required"
-#endif // _MSC_VER < 1932
+#error "Visual Studio 2022 version 17.14 or later is required"
+#endif // _MSC_VER < 1944
 
 // cpp-httplib defines ssize_t as __int64 on all Windows builds unless
 // _SSIZE_T_DEFINED is set, so use the same type (on 32-bit too) and the same

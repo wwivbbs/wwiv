@@ -83,10 +83,10 @@ macro(ENSURE_MINIMUM_COMPILER_VERSIONS)
   endif()
 
   if (MSVC)
-    if (${MSVC_VERSION} LESS 1932)
+    if (${MSVC_VERSION} LESS 1944)
       # See https://docs.microsoft.com/en-us/cpp/preprocessor/predefined-macros
       # for versions
-      message(FATAL_ERROR "Require at least Visual Studio 2022 17.2 (MSVC 1932); Found: ${MSVC_VERSION}")
+      message(FATAL_ERROR "Require at least Visual Studio 2022 17.14 (MSVC 1944); Found: ${MSVC_VERSION}")
     endif()
   endif()
 endmacro(ENSURE_MINIMUM_COMPILER_VERSIONS)
