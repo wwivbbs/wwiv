@@ -270,8 +270,10 @@ page):
 
 Some features need a newer version:
 
-* Running doors over a UNIX socket (instead of socket passing or a TCP port)
-  needs Windows 10 version 1803 or later, for `AF_UNIX` support.
+* The *Listen UNIX Socket* door execution mode (set in chainedit) needs
+  Windows 10 version 1803 or later, for `AF_UNIX` support. The other socket
+  modes, *DOOR32 (Socket)*, *Listen Socket Port* and *WWIVFOSS (Socket Port)*,
+  don't use `AF_UNIX` and have no extra requirement.
 
 ***
 Installation and SysOp Instructions
