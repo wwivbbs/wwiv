@@ -75,7 +75,7 @@ jobs:
             -f ref="refs/tags/${WWIV_TAG}" -f sha="${tag_sha}" > /dev/null
 
   wwiv-release:
-    name: Build and Publish
+    name: Build and Publish (${{ matrix.wwiv_distro }})
     needs:
       - wwiv-build-number
     strategy:
@@ -83,7 +83,6 @@ jobs:
           include:
             # GitHub hosted runner (WWIV requires GCC 14 or newer)
             - os: ubuntu-26.04
-              lib_suffix: so
               wwiv_distro: linux-ubuntu2604
               archive_suffix: tar.gz
               compiler_cache: ccache
@@ -91,13 +90,11 @@ jobs:
             # hosted Ubuntu runner.
             - os: ubuntu-26.04
               container: debian:trixie
-              lib_suffix: so
               wwiv_distro: linux-debian13
               archive_suffix: tar.gz
               compiler_cache: ccache
             # GitHub hosted runner
             - os: windows-2022
-              lib_suffix: dll
               wwiv_distro: win-x86
               archive_suffix: zip
               compiler_cache: sccache
@@ -137,6 +134,8 @@ jobs:
       # what checkout, vcpkg, ccache-action and codecov need up front.
       - name: Install container prerequisites
         if: ${{ matrix.container }}
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
