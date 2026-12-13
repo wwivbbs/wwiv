@@ -320,7 +320,8 @@ void sendout_email(EmailData& data) {
       logMessagePart = username_system_net_as_string(data.user_number, a()->net_email_name,
                                                      data.system_number, netname);
     }
-    sysoplog(fmt::format("{}{}", logMessage, logMessagePart));
+    logMessage += logMessagePart;
+    sysoplog(logMessage);
   }
 
   a()->status_manager()->Run([&](Status& status) {
