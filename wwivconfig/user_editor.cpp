@@ -223,21 +223,22 @@ void user_editor(const wwiv::sdk::Config& config) {
   const IniFile ini(FilePath(config.root_directory(), WWIV_INI), {INI_TAG});
   const auto policy = wwiv::sdk::password_policy_from_ini(ini);
   std::string new_password;
-  const auto password_display = [&]() -> std::string {
-    if (!new_password.empty()) {
-      return new_password;
-    }
-    if (wwiv::sdk::has_user_password(user)) {
-      return "(hashed)";
-    }
-    return user.pw;
-  };
+  // The edit buffer starts empty for a hashed user, so that typing never
+  // overwrites the "(hashed)" placeholder, which is only displayed.
   auto* password_field = new CustomEditItem(
-      std::min(policy.max_length, 57), password_display, [&](const std::string& s) {
-        if (!s.empty() && s != password_display()) {
+      std::min(policy.max_length, 57),
+      [&]() -> std::string {
+        return new_password.empty() ? wwiv::sdk::user_password_edit_text(user) : new_password;
+      },
+      [&](const std::string& s) {
+        // An empty or unchanged field never changes the password.
+        if (!s.empty() && (!new_password.empty() || wwiv::sdk::user_password_edit_is_new(user, s))) {
           new_password = s;
         }
       });
+  password_field->set_display_text([&]() -> std::string {
+    return new_password.empty() ? wwiv::sdk::user_password_display_text(user) : new_password;
+  });
 
   auto y = 1;
   EditItems items{};

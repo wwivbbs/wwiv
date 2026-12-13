@@ -12,5 +12,5 @@ set(COMMON_SOURCES
   )
 
 add_library(localui ${COMMON_SOURCES} ${PLATFORM_SOURCES})
-target_link_libraries(localui ${CURSES_LIBRARIES} fmt::fmt-header-only)
+target_link_libraries(localui sdk ${CURSES_LIBRARIES} fmt::fmt-header-only)
 set_max_warnings(localui)

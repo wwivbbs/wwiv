@@ -37,6 +37,7 @@
 #include "sdk/qwk_config.h"
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
+#include "sdk/user_password.h"
 #include "sdk/vardec.h"
 #include "sdk/wwivcolors.h"
 #include "sdk/acs/expr.h"
@@ -164,6 +165,17 @@ config_upgrade_state_t convert_config_to_52(UIWindow* window, const std::filesys
 }
 
 
+void zero_reserved_user_fields(userrec& u) {
+  memset(u.res_byte, 0, sizeof(u.res_byte));
+  memset(u.res_char, 0, sizeof(u.res_char));
+  memset(u.res_float, 0, sizeof(u.res_float));
+  // The password hash was carved out of the front of res_gp, so clear it too.
+  clear_user_password(u);
+  memset(u.res_gp, 0, sizeof(u.res_gp));
+  memset(u.res_long, 0, sizeof(u.res_long));
+  memset(u.res_short, 0, sizeof(u.res_short));
+}
+
 static bool convert_to_v1(UIWindow* window, Config& config) {
   ShowBanner(window, "Updating to 5.2.1+ format...");
 
@@ -194,12 +206,7 @@ static bool convert_to_v1(UIWindow* window, Config& config) {
 
   // zero out the res_xxx records for good housekeeping.
   for (auto& u : users) {
-    memset(u.res_byte, 0, sizeof(u.res_byte));
-    memset(u.res_char, 0, sizeof(u.res_char));
-    memset(u.res_float, 0, sizeof(u.res_float));
-    memset(u.res_gp, 0, sizeof(u.res_gp));
-    memset(u.res_long, 0, sizeof(u.res_long));
-    memset(u.res_short, 0, sizeof(u.res_short));
+    zero_reserved_user_fields(u);
     memset(u.menu_set, 0, sizeof(u.menu_set));
 
     // Set new defaults.

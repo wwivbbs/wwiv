@@ -142,8 +142,6 @@ std::string fold_password_case(const std::string& password) {
   return s;
 }
 
-bool has_user_password(const userrec& u) { return u.pw_hash_version != PASSWORD_HASH_NONE; }
-
 static bool all_zero(const uint8_t* p, std::size_t len) {
   return std::all_of(p, p + len, [](uint8_t b) { return b == 0; });
 }
@@ -158,6 +156,8 @@ bool is_valid_user_password(const userrec& u) {
   }
   return !all_zero(u.pw_salt, sizeof(u.pw_salt)) && !all_zero(u.pw_hash, sizeof(u.pw_hash));
 }
+
+bool has_user_password(const userrec& u) { return is_valid_user_password(u); }
 
 void clear_user_password(userrec& u) {
   u.pw_hash_version = PASSWORD_HASH_NONE;
@@ -232,10 +232,10 @@ password_check_t check_user_password(const userrec& u, const std::string& entere
                                      const password_policy_t& policy) {
   password_check_t r{};
   if (has_user_password(u)) {
-    // Even a hash that is not valid never falls back to the legacy password.
     r.source = password_source_t::hashed;
     r.ok = verify_user_password(u, entered);
     r.needs_rehash = r.ok && u.pw_hash_iterations < policy.iterations;
+    r.hash_case_folded = r.ok && u.pw_hash_version == PASSWORD_HASH_PBKDF2_SHA256_FOLDED;
     return r;
   }
   r.source = password_source_t::legacy;
@@ -246,7 +246,10 @@ password_check_t check_user_password(const userrec& u, const std::string& entere
 logon_password_action_t logon_password_action(const password_policy_t& policy,
                                               const std::string& password,
                                               const password_check_t& check) {
-  if (!password_meets_policy(policy, password)) {
+  // A legacy password and a case folded hash both accept any case, so check
+  // the rules against what is actually stored, not the case that was typed.
+  const auto folded = check.source == password_source_t::legacy || check.hash_case_folded;
+  if (!password_meets_policy(policy, folded ? fold_password_case(password) : password)) {
     if (policy.force_upgrade) {
       return logon_password_action_t::require_upgrade;
     }
@@ -258,6 +261,27 @@ logon_password_action_t logon_password_action(const password_policy_t& policy,
     return logon_password_action_t::migrate;
   }
   return check.needs_rehash ? logon_password_action_t::rehash : logon_password_action_t::none;
+}
+
+std::string user_password_edit_text(const userrec& u) {
+  if (has_user_password(u)) {
+    return {};
+  }
+  return std::string(u.pw, strnlen(u.pw, sizeof(u.pw)));
+}
+
+std::string user_password_display_text(const userrec& u) {
+  if (has_user_password(u)) {
+    return "(hashed)";
+  }
+  return std::string(u.pw, strnlen(u.pw, sizeof(u.pw)));
+}
+
+bool user_password_edit_is_new(const userrec& u, const std::string& edited) {
+  if (edited.empty()) {
+    return false;
+  }
+  return has_user_password(u) || edited != user_password_edit_text(u);
 }
 
 std::string legacy_password_filler() {

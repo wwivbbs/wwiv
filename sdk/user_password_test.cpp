@@ -432,50 +432,59 @@ TEST(UserPasswordCheckTest, MigrateLegacy_FailureLeavesLegacyPassword) {
   EXPECT_TRUE(check_user_password(u, "SECRET", test_policy()).ok);
 }
 
-TEST(UserPasswordCheckTest, InvalidHash_FailsClosed_NeverFallsBackToLegacy) {
+TEST(UserPasswordCheckTest, InvalidHashFields_AreTreatedAsNoHash_AndLegacyStillWorks) {
   const auto policy = test_policy();
   auto good = zeroed_record();
-  wwiv::strings::to_char_array(good.pw, "SECRET");
   ASSERT_TRUE(set_user_password(good, "Right Password", policy));
-  // Put the legacy password back, as an attacker or corruption might.
-  wwiv::strings::to_char_array(good.pw, "SECRET");
+  EXPECT_TRUE(has_user_password(good));
 
-  const auto expect_locked = [&](const userrec& u, const char* what) {
-    EXPECT_TRUE(has_user_password(u)) << what;
+  // Anything that is not a known version, a sane iteration count, and a
+  // non-zero salt and hash is not a hash, so it can not lock out a user whose
+  // record has leftover bytes where the hash now is.
+  const auto expect_no_hash = [&](userrec u, const char* what) {
+    wwiv::strings::to_char_array(u.pw, "SECRET");
+    EXPECT_FALSE(has_user_password(u)) << what;
     EXPECT_FALSE(is_valid_user_password(u)) << what;
     EXPECT_FALSE(verify_user_password(u, "Right Password")) << what;
-    for (const auto* entered : {"Right Password", "SECRET", "secret", ""}) {
-      const auto r = check_user_password(u, entered, policy);
-      EXPECT_FALSE(r.ok) << what << " " << entered;
-      EXPECT_EQ(password_source_t::hashed, r.source) << what;
-    }
+    const auto r = check_user_password(u, "secret", policy);
+    EXPECT_TRUE(r.ok) << what;
+    EXPECT_EQ(password_source_t::legacy, r.source) << what;
+    EXPECT_FALSE(check_user_password(u, "Right Password", policy).ok) << what;
   };
 
   auto u = good;
-  EXPECT_TRUE(is_valid_user_password(u));
-  EXPECT_TRUE(check_user_password(u, "Right Password", policy).ok);
-
-  u = good;
   u.pw_hash_version = 3;
-  expect_locked(u, "unknown version 3");
+  expect_no_hash(u, "unknown version 3");
   u = good;
   u.pw_hash_version = 0xff;
-  expect_locked(u, "unknown version 255");
+  expect_no_hash(u, "unknown version 255");
   u = good;
   u.pw_hash_iterations = 0;
-  expect_locked(u, "zero iterations");
+  expect_no_hash(u, "zero iterations");
   u = good;
   u.pw_hash_iterations = PASSWORD_MAX_ITERATIONS + 1;
-  expect_locked(u, "too many iterations");
+  expect_no_hash(u, "too many iterations");
   u = good;
   u.pw_hash_iterations = 0xffffffffu;
-  expect_locked(u, "huge iterations");
+  expect_no_hash(u, "huge iterations");
   u = good;
   memset(u.pw_salt, 0, sizeof(u.pw_salt));
-  expect_locked(u, "zero salt");
+  expect_no_hash(u, "zero salt");
   u = good;
   memset(u.pw_hash, 0, sizeof(u.pw_hash));
-  expect_locked(u, "zero hash");
+  expect_no_hash(u, "zero hash");
+}
+
+TEST(UserPasswordCheckTest, GarbageInHashFields_DoesNotLockOutLegacyUser) {
+  // A record from before the hash existed, with junk where res_gp used to be.
+  const auto policy = test_policy();
+  auto u = zeroed_record();
+  wwiv::strings::to_char_array(u.pw, "SECRET");
+  memset(&u.pw_hash_version, 0xa5, offsetof(userrec, res_gp) - offsetof(userrec, pw_hash_version));
+  EXPECT_FALSE(has_user_password(u));
+  const auto r = check_user_password(u, "secret", policy);
+  EXPECT_TRUE(r.ok);
+  EXPECT_EQ(password_source_t::legacy, r.source);
 }
 
 TEST(UserPasswordCheckTest, CorruptedHashBytes_DoNotVerify) {
@@ -558,4 +567,133 @@ TEST(UserPasswordLogonActionTest, Hashed) {
   EXPECT_EQ(logon_password_action_t::rehash, logon_password_action(p, "Secret", old));
   p.require_digit = true;
   EXPECT_EQ(logon_password_action_t::offer_upgrade, logon_password_action(p, "Secret", current));
+}
+
+TEST(UserPasswordLogonActionTest, Legacy_PolicyIsCheckedAgainstTheFoldedPassword) {
+  // PW_CASE_SENSITIVE=Y, require upper and lower, forced upgrade. The stored
+  // legacy password is SECRET12, and the user types it as Secret12. The legacy
+  // check ignores case, so the user is not really using a mixed case password.
+  password_policy_t p{};
+  p.case_sensitive = true;
+  p.require_upper = true;
+  p.require_lower = true;
+  p.force_upgrade = true;
+
+  auto u = zeroed_record();
+  wwiv::strings::to_char_array(u.pw, "SECRET12");
+  const auto check = check_user_password(u, "Secret12", p);
+  ASSERT_TRUE(check.ok);
+  EXPECT_EQ(password_source_t::legacy, check.source);
+  // As typed, it would pass the rules.
+  EXPECT_TRUE(password_meets_policy(p, "Secret12"));
+  EXPECT_EQ(logon_password_action_t::require_upgrade, logon_password_action(p, "Secret12", check));
+  // Typed in the stored case it is forced too, and nothing is migrated.
+  const auto exact = check_user_password(u, "SECRET12", p);
+  ASSERT_TRUE(exact.ok);
+  EXPECT_EQ(logon_password_action_t::require_upgrade, logon_password_action(p, "SECRET12", exact));
+}
+
+TEST(UserPasswordLogonActionTest, Legacy_MixedCaseScenario_PromptOnly) {
+  password_policy_t p{};
+  p.require_upper = true;
+  p.require_lower = true;
+  p.prompt_upgrade = true;
+  p.force_upgrade = false;
+  auto u = zeroed_record();
+  wwiv::strings::to_char_array(u.pw, "SECRET12");
+  const auto check = check_user_password(u, "sEcReT12", p);
+  ASSERT_TRUE(check.ok);
+  EXPECT_EQ(logon_password_action_t::offer_upgrade, logon_password_action(p, "sEcReT12", check));
+}
+
+TEST(UserPasswordLogonActionTest, Legacy_ThatMeetsPolicyFolded_StillMigrates) {
+  // Upper case only is enough when only an uppercase letter is required.
+  password_policy_t p{};
+  p.require_upper = true;
+  p.force_upgrade = true;
+  auto u = zeroed_record();
+  wwiv::strings::to_char_array(u.pw, "SECRET12");
+  const auto check = check_user_password(u, "secret12", p);
+  ASSERT_TRUE(check.ok);
+  EXPECT_EQ(logon_password_action_t::migrate, logon_password_action(p, "secret12", check));
+}
+
+TEST(UserPasswordLogonActionTest, FoldedHash_PolicyIsCheckedAgainstTheFoldedPassword) {
+  password_policy_t p = test_policy();
+  p.require_upper = true;
+  p.require_lower = true;
+  p.force_upgrade = true;
+
+  // A migrated legacy password (version 2) accepts any case.
+  auto u = zeroed_record();
+  ASSERT_TRUE(migrate_legacy_password(u, "SECRET12", kTestIterations));
+  const auto check = check_user_password(u, "Secret12", p);
+  ASSERT_TRUE(check.ok);
+  EXPECT_EQ(password_source_t::hashed, check.source);
+  EXPECT_TRUE(check.hash_case_folded);
+  EXPECT_EQ(logon_password_action_t::require_upgrade, logon_password_action(p, "Secret12", check));
+}
+
+TEST(UserPasswordLogonActionTest, CaseSensitiveHash_PolicyIsCheckedAsTyped) {
+  password_policy_t p = test_policy();
+  p.require_upper = true;
+  p.require_lower = true;
+  p.force_upgrade = true;
+
+  auto u = zeroed_record();
+  ASSERT_TRUE(set_user_password(u, "Secret12", p));
+  const auto check = check_user_password(u, "Secret12", p);
+  ASSERT_TRUE(check.ok);
+  EXPECT_FALSE(check.hash_case_folded);
+  EXPECT_EQ(logon_password_action_t::none, logon_password_action(p, "Secret12", check));
+  // A wrong password is not ok, so it never gets as far as the policy.
+  EXPECT_FALSE(check_user_password(u, "SECRET12", p).ok);
+}
+
+TEST(UserPasswordLogonActionTest, FoldedHash_FromCaseInsensitivePolicy_NoSpuriousUpgrade) {
+  // PW_CASE_SENSITIVE=N already folds before checking the rules.
+  auto p = test_policy();
+  p.case_sensitive = false;
+  p.require_upper = true;
+  auto u = zeroed_record();
+  ASSERT_TRUE(set_user_password(u, "lowercase1", p));
+  const auto check = check_user_password(u, "lowercase1", p);
+  ASSERT_TRUE(check.ok);
+  EXPECT_TRUE(check.hash_case_folded);
+  EXPECT_EQ(logon_password_action_t::none, logon_password_action(p, "lowercase1", check));
+}
+
+TEST(UserPasswordEditTest, HashedUser_EditBufferStartsEmpty_DisplayIsHashed) {
+  auto u = zeroed_record();
+  wwiv::strings::to_char_array(u.pw, "SECRET");
+  ASSERT_TRUE(set_user_password(u, "Right Password", test_policy()));
+  EXPECT_EQ("", user_password_edit_text(u));
+  EXPECT_EQ("(hashed)", user_password_display_text(u));
+  // Typing abc into the empty buffer is just abc, not "abcashed)".
+  EXPECT_TRUE(user_password_edit_is_new(u, "abc"));
+  // An untouched (empty) field does not change the password.
+  EXPECT_FALSE(user_password_edit_is_new(u, ""));
+  // The old placeholder text is never what is edited.
+  EXPECT_NE("(hashed)", user_password_edit_text(u));
+}
+
+TEST(UserPasswordEditTest, LegacyUser_ShowsAndEditsTheLegacyPassword) {
+  auto u = zeroed_record();
+  wwiv::strings::to_char_array(u.pw, "SECRET");
+  EXPECT_EQ("SECRET", user_password_edit_text(u));
+  EXPECT_EQ("SECRET", user_password_display_text(u));
+  EXPECT_FALSE(user_password_edit_is_new(u, "SECRET"));
+  EXPECT_FALSE(user_password_edit_is_new(u, ""));
+  EXPECT_TRUE(user_password_edit_is_new(u, "NEWPASS"));
+}
+
+TEST(UserPasswordEditTest, SettingTheEditedPassword_ReplacesTheHash) {
+  const auto policy = test_policy();
+  auto u = zeroed_record();
+  ASSERT_TRUE(set_user_password(u, "Right Password", policy));
+  ASSERT_TRUE(user_password_edit_is_new(u, "abc"));
+  ASSERT_TRUE(set_user_password(u, "abc", policy));
+  EXPECT_TRUE(check_user_password(u, "abc", policy).ok);
+  EXPECT_FALSE(check_user_password(u, "abcashed)", policy).ok);
+  EXPECT_FALSE(check_user_password(u, "Right Password", policy).ok);
 }

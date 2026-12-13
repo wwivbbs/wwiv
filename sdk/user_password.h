@@ -112,7 +112,12 @@ struct password_policy_t {
 /** Upper cases password the same way the legacy password input did. */
 [[nodiscard]] std::string fold_password_case(const std::string& password);
 
-/** True if the user has a password hash (even one that is not valid). */
+/**
+ * True if the user has a usable password hash, that is is_valid_user_password.
+ * A record whose hash fields hold anything else (for example leftover bytes
+ * in what used to be res_gp) is treated as having no hash, so the user keeps
+ * logging on with the legacy userrec::pw.
+ */
 [[nodiscard]] bool has_user_password(const userrec& u);
 
 /**
@@ -163,15 +168,34 @@ struct password_check_t {
   // When ok and hashed, true if it was hashed with fewer iterations than the
   // policy asks for now.
   bool needs_rehash{false};
+  // When ok and hashed, true if the hash is of the upper cased password
+  // (PASSWORD_HASH_PBKDF2_SHA256_FOLDED), so any case was accepted.
+  bool hash_case_folded{false};
 };
 
 /**
- * Checks entered against the user's hash if pw_hash_version is not 0,
- * otherwise against the legacy userrec::pw. A hash that is not valid never
- * falls back to the legacy password.
+ * Checks entered against the user's hash if has_user_password, otherwise
+ * against the legacy userrec::pw.
  */
 [[nodiscard]] password_check_t check_user_password(const userrec& u, const std::string& entered,
                                                    const password_policy_t& policy);
+
+/**
+ * What an editor (the wwivconfig user editor) should start the password field
+ * with: empty for a user with a hash, so that typing does not overwrite
+ * "(hashed)" or any other placeholder, or the legacy userrec::pw otherwise.
+ */
+[[nodiscard]] std::string user_password_edit_text(const userrec& u);
+
+/** What an editor should show for the password: "(hashed)" or the legacy userrec::pw. */
+[[nodiscard]] std::string user_password_display_text(const userrec& u);
+
+/**
+ * True if edited, what the sysop left in the password field, is a new
+ * password to hash. An empty field or the unchanged legacy password is not,
+ * so leaving the field alone never changes the password.
+ */
+[[nodiscard]] bool user_password_edit_is_new(const userrec& u, const std::string& edited);
 
 /** What to do with the password a user just logged on with. */
 enum class logon_password_action_t {
@@ -189,7 +213,13 @@ enum class logon_password_action_t {
   require_upgrade,
 };
 
-/** Decides what to do with password after check found it was correct. */
+/**
+ * Decides what to do with password after check found it was correct. The
+ * policy is checked against the upper cased password when it was only
+ * matched without regard to case (a legacy password or a case folded hash),
+ * so mixing the case when typing can not satisfy PW_REQUIRE_UPPER or
+ * PW_REQUIRE_LOWER.
+ */
 [[nodiscard]] logon_password_action_t logon_password_action(const password_policy_t& policy,
                                                             const std::string& password,
                                                             const password_check_t& check);

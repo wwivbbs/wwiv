@@ -208,7 +208,9 @@ struct userrec {
   wwiv::core::ip_address last_address;
   // Password hash, see sdk/user_password.h. These 53 bytes came out of the
   // old 94 byte res_gp, so a user record that was never given a hashed
-  // password reads as pw_hash_version == 0 (use the legacy pw field).
+  // password reads as pw_hash_version == 0 (use the legacy pw field). Any
+  // other contents that are not a known version, a sane iteration count, and
+  // a non-zero salt and hash are also treated as no hash.
   // 0 = no hash, 1 = PBKDF2-HMAC-SHA256 of the password as typed,
   // 2 = PBKDF2-HMAC-SHA256 of the upper cased password.
   uint8_t pw_hash_version;
