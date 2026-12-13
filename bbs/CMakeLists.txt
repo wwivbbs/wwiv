@@ -210,6 +210,13 @@ set_max_warnings(msgcompare)
 if (WWIV_SSH_CRYPTLIB AND NOT OS2)
   # Copies cl32.dll next to bbs.exe on Windows.
   wwiv_copy_runtime_dlls(bbs)
+  # msgcompare and bbs_tests are built into the same directory. vcpkg's
+  # post-link applocal step opens every DLL there, and bbs_tests copies
+  # cl32.dll there too. Build them after bbs, so cl32.dll is written once
+  # before anything reads it; later copies are no-ops (copy_if_different).
+  # Otherwise a parallel build can fail with "open_for_read(cl32.dll):
+  # permission denied".
+  add_dependencies(msgcompare bbs)
 endif()
 
 ## Tests
@@ -295,6 +302,8 @@ if (WWIV_BUILD_TESTS)
       # Copies cl32.dll next to bbs_tests.exe on Windows, so the tests
       # can be discovered and run without copying it by hand.
       wwiv_copy_runtime_dlls(bbs_tests)
+      # See add_dependencies(msgcompare bbs) above.
+      add_dependencies(bbs_tests bbs)
     endif()
 
     if(APPLE)

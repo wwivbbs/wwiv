@@ -338,28 +338,6 @@ create_spell_dictionary(const std::string& name, const std::vector<std::filesyst
   return std::make_unique<NullSpellDictionary>();
 }
 
-std::string spell_to_utf8(const std::string& in) {
-  // This does not depend on the C locale the way
-  // cp437_to_utf8(const std::string&) (wcstombs) does.
-  std::string out;
-  for (const auto ch : in) {
-    const auto cp = static_cast<uint32_t>(cp437_to_utf8(static_cast<uint8_t>(ch)));
-    if (cp < 0x80) {
-      out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-      out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
-    } else {
-      out.push_back(static_cast<char>(0xe0 | ((cp >> 12) & 0x0f)));
-      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
-    }
-  }
-  return out;
-}
-
-std::string spell_from_utf8(const std::string& in) { return utf8_to_cp437(in); }
-
 std::vector<spell_word_t> misspelled_words(const std::vector<spell_word_t>& words,
                                            const SpellDictionary& dict) {
   std::vector<spell_word_t> out;
@@ -367,7 +345,7 @@ std::vector<spell_word_t> misspelled_words(const std::vector<spell_word_t>& word
     return out;
   }
   for (const auto& w : words) {
-    if (!dict.check(spell_to_utf8(w.word))) {
+    if (!dict.check(cp437_to_utf8(w.word))) {
       out.push_back(w);
     }
   }
