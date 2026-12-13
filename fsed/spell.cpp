@@ -338,10 +338,6 @@ create_spell_dictionary(const std::string& name, const std::vector<std::filesyst
   return std::make_unique<NullSpellDictionary>();
 }
 
-std::string spell_to_utf8(const std::string& in) { return cp437_to_utf8(in); }
-
-std::string spell_from_utf8(const std::string& in) { return utf8_to_cp437(in); }
-
 std::vector<spell_word_t> misspelled_words(const std::vector<spell_word_t>& words,
                                            const SpellDictionary& dict) {
   std::vector<spell_word_t> out;
@@ -349,7 +345,7 @@ std::vector<spell_word_t> misspelled_words(const std::vector<spell_word_t>& word
     return out;
   }
   for (const auto& w : words) {
-    if (!dict.check(spell_to_utf8(w.word))) {
+    if (!dict.check(cp437_to_utf8(w.word))) {
       out.push_back(w);
     }
   }
