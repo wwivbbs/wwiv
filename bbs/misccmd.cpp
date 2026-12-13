@@ -30,6 +30,8 @@
 #include "common/com.h"
 #include "common/datetime.h"
 #include "common/input.h"
+#include "common/value/bbsvalueprovider.h"
+#include "common/value/uservalueprovider.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
@@ -324,7 +326,9 @@ void list_users(int mode) {
     // logged-on user's access, which does not change in this loop, so calling
     // it for every record made the list very slow (about 15 users a second)
     // and reset the current sub, so the * qscan mark checked the wrong sub.
-    // The changedsl() after the loop restores the lists once.
+    // The changedsl() after the loop restores the lists once. The access
+    // checks below evaluate each listed user directly, so they do not need
+    // changedsl() either.
     bool in_qscan = (a()->sess().qsc_q[a()->current_user_sub().subnum / 32] &
                      (1L << (a()->current_user_sub().subnum % 32)))
                         ? true
@@ -333,10 +337,21 @@ void list_users(int mode) {
     if (user.deleted()) {
       ok = false;
     }
-    if (mode == LIST_USERS_MESSAGE_AREA && !wwiv::bbs::check_acs(s.read_acs)) {
-        ok = false;
+    // wwiv::bbs::check_acs() evaluates the logged-on user, but this list needs
+    // the access of the user being listed, so build the user provider from
+    // the record just read into `user`.
+    const auto listed_user_has_acs = [&user](const std::string& expression) {
+      const wwiv::common::value::UserValueProvider user_provider(
+          *a()->config(), user, user.sl(), a()->config()->sl(user.sl()));
+      const wwiv::common::value::BbsValueProvider bbs_provider(*a()->config(), a()->sess());
+      const auto [allowed, debug_lines] =
+          wwiv::sdk::acs::check_acs(*a()->config(), expression, &user_provider, &bbs_provider);
+      return allowed;
+    };
+    if (mode == LIST_USERS_MESSAGE_AREA && !listed_user_has_acs(s.read_acs)) {
+      ok = false;
     }
-    if (mode == LIST_USERS_FILE_AREA && !wwiv::bbs::check_acs(d.acs)) {
+    if (mode == LIST_USERS_FILE_AREA && !listed_user_has_acs(d.acs)) {
       ok = false;
     }
     if (!find_text.empty()) {
@@ -369,6 +384,12 @@ void list_users(int mode) {
                                      properName, FRAME_COLOR, city, FRAME_COLOR, user.laston(),
                                      FRAME_COLOR, user.last_bps(), FRAME_COLOR);
       bout.bpla(line, &abort);
+      // bpla() ends the row with a newline. Once the dots have started, put
+      // the "Searching " label back on the line under the row, so the dots
+      // for the next non-matching records do not start at column 0.
+      if (ncnm > 5) {
+        bout.outstr("|#2Searching ");
+      }
       num++;
       if (in_qscan) {
         numscn++;
