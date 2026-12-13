@@ -304,6 +304,9 @@ bool secure_random_bytes(void* buffer, std::size_t len) {
   }
   return true;
 #else
+  // TODO(OS/2): this is the only random source on non-Linux POSIX, and on OS/2
+  // too. If /dev/urandom is missing there, every password hash fails (no salt),
+  // so add a native OS/2 source or a fallback before shipping the OS/2 port.
   return read_dev_urandom(p, len);
 #endif
 }

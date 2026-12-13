@@ -110,6 +110,9 @@ void create_sysop_account(Config& config) {
     // This also replaces the legacy plain text userrec::pw with random characters.
     if (!set_user_password(u.data, password, policy)) {
       // Fall back to the legacy field so the sysop can still log on.
+      // TODO: this only fails when there is no random source (see the OS/2 TODO
+      // in core/crypto.cpp). A password over 8 chars is silently cut to 8 here,
+      // so the full password won't work at logon. Show an error and ask again.
       u.password(fold_password_case(password.substr(0, LEGACY_PASSWORD_MAX_LENGTH)));
     }
   }

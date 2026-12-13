@@ -1430,6 +1430,10 @@ void newuser() {
   }
   if (!set_user_password(a()->user()->data, password, a()->password_policy())) {
     LOG(ERROR) << "Unable to hash the password for a new user.";
+    // TODO: this only fails when there is no random source (see the OS/2 TODO in
+    // core/crypto.cpp). A password over 8 chars is then stored nowhere, so the
+    // new user can't log on until the sysop sets one in wwivconfig's user editor.
+    // Tell the user and ask for a shorter password (or abort) instead.
     if (ssize(password) <= LEGACY_PASSWORD_MAX_LENGTH) {
       // Fall back to the legacy field so the user can still log on.
       a()->user()->password(fold_password_case(password));
