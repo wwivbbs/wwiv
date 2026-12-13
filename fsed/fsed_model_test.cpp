@@ -1784,3 +1784,47 @@ TEST_F(FsedModelWithViewTest, DeleteEol_SoftWrap_KeepsActiveTypingColor) {
   EXPECT_EQ(1, ed.curline().wwiv_color());
   EXPECT_EQ(2, ed.line(0).cells().back().wwiv_color);
 }
+
+// Ctrl-K at column 0 of a soft-wrapped continuation line empties that line
+// and clears its own wrap flag, but the line above keeps wrapped() == true.
+// Deleting the now-empty line must clear that leftover flag, or the line
+// that moves up (the next paragraph) gets joined to the paragraph above on
+// the next reflow or when saving with to_lines(true).
+TEST_F(FsedModelWithViewTest, DeleteEol_EmptyContinuationAfterCtrlK_DoesNotMergeNextParagraph) {
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "First paragraph wraps here ");
+  lines.emplace_back(false, "onto the next line");
+  lines.emplace_back(false, "Second paragraph");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 0;
+
+  // Ctrl-K empties the continuation line.
+  EXPECT_TRUE(ed.delete_to_eol());
+  ASSERT_EQ(3, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("", line_text(ed.line(1))) << dump_lines(ed);
+  ASSERT_TRUE(ed.line(0).wrapped()) << dump_lines(ed);
+
+  // Delete on the now-empty line.
+  EXPECT_TRUE(ed.del());
+
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ(1, ed.curli);
+  EXPECT_EQ(0, ed.cx);
+  EXPECT_EQ("First paragraph wraps here ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("Second paragraph", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_FALSE(ed.line(ed.curli - 1).wrapped()) << dump_lines(ed);
+
+  // Saving with the wrap markers must keep the two paragraphs apart.
+  const auto saved = ed.to_lines(true);
+  ASSERT_EQ(2u, saved.size());
+  EXPECT_EQ("First paragraph wraps here ", saved[0]);
+  EXPECT_EQ("Second paragraph", saved[1]);
+
+  // A later reflow (typing on the second paragraph) must not pull it up.
+  EXPECT_NE(wwiv::fsed::editor_add_result_t::error, ed.add('X'));
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("First paragraph wraps here ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("XSecond paragraph", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_FALSE(ed.line(0).wrapped()) << dump_lines(ed);
+}

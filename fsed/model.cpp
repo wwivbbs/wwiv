@@ -707,6 +707,11 @@ bool FsedModel::del() {
     if (size_int(curline()) == 0) {
       // An empty line: remove it so the next line moves up into its place.
       remove_line();
+      if (curli > 0 && line(curli - 1).wrapped()) {
+        // A stale wrap flag on the line above must not join the line that
+        // moved up, which may be the next paragraph.
+        line(curli - 1).wrapped(false);
+      }
       cx = 0;
       sync_viewport();
       invalidate_to_eof(start_line);
