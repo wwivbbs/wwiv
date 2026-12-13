@@ -21,7 +21,6 @@ Line numbers are as of commit 11adbaf.
   - Fix: see the `s.copy()` version in Phase 2.
 - [ ] **`core/strings.h:261,277` `to_number` can return 0 for valid input.**
   - `errno` is not reset before `strtol`/`strtoul`, so an `ERANGE` left over from any earlier call makes a valid number come back as 0.
-  - It doesn't check that any digits were parsed.
   - `strtoul("-1")` wraps around to a huge value.
   - `long` is 32-bit on Windows, so `to_number<int64_t>` truncates.
   - Fix: see `std::from_chars` in Phase 2.
@@ -39,9 +38,7 @@ Line numbers are as of commit 11adbaf.
   - `IsColorCode` (`core/strings.cpp:388`)
   - `stripcolors` (`core/strings.cpp:438`)
   - `to_upper_case` / `to_lower_case` (`core/strings.h:246`), and so `properize`.
-- [ ] **Unbounded writes to C strings in `core/strings.cpp`.** Also see the `core/strings.h` C-string API item in `todo-c-isms.md`.
-  - Line 401: `char* stripcolors(const char*)` returns a `static char[255]`. It is not thread-safe (wwivd runs threads), and long input overflows it.
-  - Lines 201, 272: `StringTrim(char*)` and `StringTrimEnd(char*)` `strcpy` into a buffer of unknown size.
+- [ ] **`core/strings.cpp:401` `char* stripcolors(const char*)`** returns a `static char[255]`. It is not thread-safe (wwivd runs threads), and long input overflows it. Also see the `core/strings.h` C-string API item in `todo-c-isms.md`.
 
 ## Phase 2: High-traffic helpers (same signatures, safer insides)
 
@@ -68,8 +65,14 @@ Line numbers are as of commit 11adbaf.
   - [ ] `to_char_array_trim` (becomes the same as `to_char_array`)
   - [ ] Decide on `[[nodiscard]]`: it flags every caller that ignores truncation. Either fix the callers or cast to `void` where truncation is intended.
 - [ ] **Add `from_char_array(const char (&in)[N]) -> std::string_view`** using `std::find(in, in + N, '\0')`. Use it in place of `std::string(rec.field)`, which reads past the end when a field fills all `N` bytes.
-- [ ] **`to_number` on `std::from_chars`.** No `errno`, no locale, an explicit check that the whole string was consumed, and the right range for every integer type. Add a version that returns `std::optional<T>` and keep the current default-on-error signature as a wrapper. Then convert the `atoi` calls (see `todo-c-isms.md`, e.g. `core/datetime.cpp:63,65`).
-- [ ] **`StrCat` as a fold expression** (`core/strings.h:51`, about 450 uses). It builds a new `ostringstream` for each argument, recursively, which is quadratic. Use `(ss << ... << args)` on one stream, which keeps the same output for every type. Don't swap it for `fmt::format("{}{}")`: `char`/`int8_t` and types with only `operator<<` print differently. Also in `todo-c-isms.md`.
+- [ ] **`to_number` on `std::from_chars`.** No `errno`, no locale, and the right range for every integer type.
+  - **Keep `to_number`'s current behavior:** it parses a leading number and ignores the rest (`date_to_daten` passes all of `"MM/DD/YY"` to get the month, `core/datetime.cpp:62`), returns 0 when there are no digits, and saturates at the type's limits (`core/strings_test.cpp:179-195`). Only fix the bugs listed in Phase 1.
+  - **Add a separate strict parser** (e.g. `parse_number<T>` returning `std::optional<T>`) that requires the whole string to be a number and rejects out-of-range values. Use it in new code, and move callers over one by one where strictness is wanted.
+  - Then convert the `atoi` calls (see `todo-c-isms.md`, e.g. `core/datetime.cpp:63,65`).
+- [ ] **`StrCat` as a fold expression** (`core/strings.h:51`, about 450 uses). It builds a new `ostringstream` for each argument, recursively, which is quadratic. Use `(ss << ... << args)` on one stream. Also in `todo-c-isms.md`.
+  - **This is not a drop-in change for manipulators.** Today each argument after the first goes into its own stream, so stream state doesn't carry over: `StrCat(std::hex, 255)` gives `"255"`, but a single stream gives `"ff"`. The same applies to any `operator<<` that changes stream flags.
+  - Before switching, find any callers that pass manipulators (`std::hex`, `std::setw`, `std::setfill`, `std::fixed`, `std::setprecision`, ...) or flag-changing types, and add characterization tests for them.
+  - Don't swap it for `fmt::format("{}{}")` either: `char`/`int8_t` and types with only `operator<<` print differently.
 
 ## Phase 3: Use the standard library's versions
 
@@ -79,7 +82,7 @@ Line numbers are as of commit 11adbaf.
 - [ ] **`enable_if` templates** (`core/strings.h:245-290`) → concepts: `std::unsigned_integral`, `std::signed_integral`, `std::convertible_to<char>`.
 - [ ] **`SplitString`** (`core/strings.cpp:121`) copies the remaining string for every token (`s = s.substr(found + 1)`), which is quadratic. Rewrite with `std::string_view` and positions, or `std::views::split`.
 - [ ] **`SplitOnce` / `SplitOnceLast`** return `std::tuple` → `std::pair` or a named struct.
-- [ ] **`JoinStrings`** → `std::views::join_with` (C++23), or keep it but call `reserve` first.
+- [ ] **`JoinStrings`**: call `reserve` first. Don't replace it with `std::views::join_with`: `JoinStrings` adds `end_of_line` after *every* line, including the last (`core/strings.cpp:310-316`), while `join_with` only puts it between elements. Message serialization relies on that trailing newline (`WWIVParsedMessageTest.ToString_StaysSingleLine`).
 - [ ] **`stl::size_int32` / `size_int16` / `size_int8`** → one `checked_narrow<T>(c.size())` built on `std::in_range<T>` (C++20).
 - [ ] **`EventBus`** (`core/eventbus.h:43`):
   - Key handlers by `std::type_index` instead of `typeid(T).name()`.
