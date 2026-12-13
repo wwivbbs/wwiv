@@ -62,6 +62,7 @@ add_library(
   save_qscan.cpp
   readmail.cpp
   read_message.cpp
+  received_files.cpp
   shortmsg.cpp
   showfiles.cpp
   sr.cpp
@@ -225,6 +226,7 @@ if (WWIV_BUILD_TESTS)
       bbs_test_main.cpp
       bbs_helper.cpp
       bbs_macro_context_test.cpp
+      batch_test.cpp
       bbslist_test.cpp
       bputs_test.cpp
       bputch_test.cpp
@@ -244,6 +246,8 @@ if (WWIV_BUILD_TESTS)
       printfile_test.cpp
       quote_test.cpp
       qwk_test.cpp
+      received_files_test.cpp
+      sr_test.cpp
       stuffin_test.cpp
       trashcan_test.cpp
       utility_test.cpp

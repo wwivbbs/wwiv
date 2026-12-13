@@ -597,6 +597,7 @@ int exec_cmdline(wwiv::bbs::CommandLine& cmdline, int flags) {
   if (exec_socket) {
     const auto exit_grace = std::chrono::seconds(std::max(0, a()->door_exit_grace_seconds()));
     exec_socket->set_exit_grace(exit_grace);
+    exec_socket->set_binary(flags & EFLAG_BINARY);
     if (flags & EFLAG_WWIVFOSS) {
       // Works with either a TCP (LISTEN_SOCK) or UNIX socket.
       wwiv::bbs::wwivfoss_options_t opts{};

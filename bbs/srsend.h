@@ -30,4 +30,18 @@ void xymodem_send(const std::filesystem::path& path, bool* sent, double* percent
                   bool use_ymodem, bool use_ymodemBatch);
 void zmodem_send(const std::filesystem::path& path, bool *sent, double *percent);
 
+// How one built-in Zmodem send of a file ended.
+enum class zmodem_send_result_t {
+  // The receiver got the whole file.
+  sent,
+  // The receiver refused the file (ZSKIP), say because it already has it.
+  // The session ended normally, so a batch can go on to its next file.
+  skipped,
+  // The transfer failed or was aborted.
+  failed
+};
+
+// Sends path with the built-in Zmodem.
+zmodem_send_result_t zmodem_send_file(const std::filesystem::path& path);
+
 #endif  // __INCLUDED_BBS_SRSEND_H__
