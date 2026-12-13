@@ -148,6 +148,23 @@ static bool WaitFor(const std::function<bool()>& done,
   return true;
 }
 
+// True once pid no longer runs. A zombie counts as gone: in a container
+// whose PID 1 doesn't reap orphans, a killed process can stay a zombie.
+static bool ProcessGone(pid_t pid) {
+  if (kill(pid, 0) == -1 && errno == ESRCH) {
+    return true;
+  }
+  // /proc/<pid>/stat is "pid (comm) state ..."; comm may hold spaces or
+  // parentheses, so the state follows the last ')'.
+  std::ifstream stat(fmt::format("/proc/{}/stat", pid));
+  std::string line;
+  if (!std::getline(stat, line)) {
+    return false;
+  }
+  const auto paren = line.rfind(')');
+  return paren != std::string::npos && paren + 2 < line.size() && line[paren + 2] == 'Z';
+}
+
 // The door sees its socket close, finishes up and exits; it isn't signalled.
 TEST_F(ExecExternalSocketDoorTest, DoorExitsOnItsOwn) {
   const auto out = temp("out");
@@ -173,7 +190,7 @@ TEST_F(ExecExternalSocketDoorTest, DoorIgnoresHangup_ProcessGroupStopped) {
   pid_t kid = 0;
   std::ifstream(kid_pid) >> kid;
   ASSERT_GT(kid, 0);
-  EXPECT_TRUE(WaitFor([kid] { return kill(kid, 0) == -1 && errno == ESRCH; }))
+  EXPECT_TRUE(WaitFor([kid] { return ProcessGone(kid); }))
       << "the door's child " << kid << " is still running";
 }
 
