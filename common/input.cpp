@@ -525,7 +525,7 @@ void Input::input1(char* out_text, int max_length, InputMode lc, bool crend, boo
 }
 
 // private
-std::string Input::input_password_minimal(int max_length) {
+std::string Input::input_password_minimal(int max_length, bool preserve_case) {
   const char mask_char = okansi(user()) ? '\xFE' : 'X';
   std::string pw;
   bout.mpl(max_length);
@@ -534,7 +534,9 @@ std::string Input::input_password_minimal(int max_length) {
     unsigned char ch = bin.getkey();
 
     if (ch > 31) {
-      ch = upcase(ch);
+      if (!preserve_case) {
+        ch = upcase(ch);
+      }
       if (ssize(pw) < max_length && ch) {
         pw.push_back(ch);
         bout.outchr(mask_char);
@@ -581,10 +583,15 @@ std::string Input::input_password_minimal(int max_length) {
 }
 
 std::string Input::input_password(const std::string& prompt_text, int max_length) {
+  return input_password(prompt_text, max_length, false);
+}
+
+std::string Input::input_password(const std::string& prompt_text, int max_length,
+                                  bool preserve_case) {
   if (!prompt_text.empty()) {
     bout.outstr(prompt_text);
   }
-  return input_password_minimal(max_length);
+  return input_password_minimal(max_length, preserve_case);
 }
 
 /**

@@ -21,6 +21,7 @@
 #include "core/datafile.h"
 #include "core/datetime.h"
 #include "core/file.h"
+#include "core/inifile.h"
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/format.h"
@@ -34,10 +35,12 @@
 #include "sdk/instance.h"
 #include "sdk/names.h"
 #include "sdk/user.h"
+#include "sdk/user_password.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include "wwivconfig/utility.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -215,6 +218,27 @@ void user_editor(const wwiv::sdk::Config& config) {
         user.sex = (g == 'U') ? 0 : g;
       });
 
+  // Passwords are stored hashed in userrec::res_gp, so they can not be shown.
+  // Typing a new one here sets it when the user is saved.
+  const IniFile ini(FilePath(config.root_directory(), WWIV_INI), {INI_TAG});
+  const auto policy = wwiv::sdk::password_policy_from_ini(ini);
+  std::string new_password;
+  const auto password_display = [&]() -> std::string {
+    if (!new_password.empty()) {
+      return new_password;
+    }
+    if (wwiv::sdk::has_user_password(user)) {
+      return "(hashed)";
+    }
+    return user.pw;
+  };
+  auto* password_field = new CustomEditItem(
+      std::min(policy.max_length, 57), password_display, [&](const std::string& s) {
+        if (!s.empty() && s != password_display()) {
+          new_password = s;
+        }
+      });
+
   auto y = 1;
   EditItems items{};
   items.add(new Label("Name/Handle:"), user_name_field, "", 1, y);
@@ -250,8 +274,8 @@ void user_editor(const wwiv::sdk::Config& config) {
   items.add(new Label("Birthday:"),
       birthday_field, "", 1, y);
   y++;
-  items.add(new Label("Password:"),
-      new StringEditItem<char*>(8, user.pw, EditLineMode::UPPER_ONLY), "", 1, y);
+  items.add(new Label("Password:"), password_field,
+            "Type a new password to set it. Hashed passwords can not be shown.", 1, y);
   y++;
   items.add(new Label("Phone Number:"),
       new StringEditItem<char*>(12, user.phone, EditLineMode::UPPER_ONLY), "", 1, y);
@@ -294,10 +318,18 @@ void user_editor(const wwiv::sdk::Config& config) {
       } else {
         items.Run();
         if (dialog_yn(items.window(), "Save User?")) {
+          if (!new_password.empty()) {
+            // This also replaces the legacy plain text userrec::pw with random
+            // characters, so none is left in user.lst.
+            if (!wwiv::sdk::set_user_password(user, new_password, policy)) {
+              messagebox(items.window(), "Unable to save the password.");
+            }
+          }
           write_user(config, current_usernum, &user);
           write_semaphore_if_user_online(config, current_usernum);
           need_names_list_rebuilt = true;
         }
+        new_password.clear();
       }
       items.window()->Refresh();
     } break;
@@ -368,6 +400,7 @@ void user_editor(const wwiv::sdk::Config& config) {
       continue;
     }
 
+    new_password.clear();
     read_user(config, current_usernum, &user);
     show_user(&items, &user);
   }

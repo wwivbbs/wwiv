@@ -342,6 +342,11 @@ void User::copy_sysop_editable_fields_from(const User& source) {
   // Name and password (see the rule in user.h).
   set_name(source.name());
   password(source.password());
+  // The password hash (see sdk/user_password.h) goes with the password.
+  data.pw_hash_version = source.data.pw_hash_version;
+  data.pw_hash_iterations = source.data.pw_hash_iterations;
+  memcpy(data.pw_salt, source.data.pw_salt, sizeof(data.pw_salt));
+  memcpy(data.pw_hash, source.data.pw_hash, sizeof(data.pw_hash));
 
   // Contact and personal information.
   real_name(source.real_name_or_empty());

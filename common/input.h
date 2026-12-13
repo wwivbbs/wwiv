@@ -118,9 +118,15 @@ public:
   void okskey(bool n) { okskey_ = n; }
 
   /**
-   * Inputs password up to length max_length.
+   * Inputs password up to length max_length. Letters are upper cased.
    */
   std::string input_password(const std::string& prompt_text, int max_length);
+
+  /**
+   * Inputs password up to length max_length. Letters are upper cased unless
+   * preserve_case is true.
+   */
+  std::string input_password(const std::string& prompt_text, int max_length, bool preserve_case);
 
   /**
    * Inputs number or a key contained in hotkeys.
@@ -264,7 +270,7 @@ private:
   // used by input_xxx
   void input1(char* out_text, int max_length, InputMode lc, bool crend, bool auto_mpl);
   // used by input_password
-  std::string input_password_minimal(int max_length);
+  std::string input_password_minimal(int max_length, bool preserve_case);
   // used by bgetch_event
   int bgetch_handle_key_translation(int key, numlock_status_t numlock_mode);
   // used by bgetch_event

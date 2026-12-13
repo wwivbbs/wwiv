@@ -16,6 +16,7 @@ set(COMMON_SOURCES
   "subxtr.cpp"
   "qwk_config.cpp"
   "user.cpp"
+  "user_password.cpp"
   "usermanager.cpp"
   "wwivd_config.cpp"
   "acs/acs.cpp"
@@ -92,6 +93,7 @@ set(test_sources
   "ssm_test.cpp"
   "subxtr_test.cpp"
   "user_test.cpp"
+  "user_password_test.cpp"
   "wwivd_config_test.cpp"
 
   "acs/ar_test.cpp"

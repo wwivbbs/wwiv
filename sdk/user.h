@@ -1067,6 +1067,11 @@ class User final {
    * copy is the sysop's intended value. The user's own password change is
    * saved to disk when Defaults exits, so it is not lost unless the sysop
    * saved an older copy of the record from wwivconfig.
+   *
+   * The password hash (userrec::pw_hash_version, pw_hash_iterations, pw_salt,
+   * and pw_hash, see sdk/user_password.h) is copied together with
+   * userrec::pw, so that a sysop's new password is not undone by a stale hash
+   * in memory.
    */
   void copy_sysop_editable_fields_from(const User& source);
 

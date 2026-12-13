@@ -50,6 +50,7 @@
 #include "sdk/filenames.h"
 #include "sdk/menus/menu_set.h"
 #include "sdk/names.h"
+#include "sdk/user_password.h"
 #include "sdk/usermanager.h"
 #include "sdk/files/dirs.h"
 #include "sdk/net/networks.h"
@@ -676,27 +677,25 @@ void change_password() {
   }
 
   bout.nl();
-  std::string password = bin.input_password("|#9You must now enter your current password.\r\n|#7: ", 8);
-  if (password != a()->user()->password()) {
+  const auto& policy = a()->password_policy();
+  const auto current =
+      bin.input_password("|#9You must now enter your current password.\r\n|#7: ",
+                         std::max(policy.max_length, LEGACY_PASSWORD_MAX_LENGTH), true);
+  if (!check_user_password(a()->user()->data, current, policy).ok) {
     bout.outstr("\r\nIncorrect.\r\n\n");
     return;
   }
-  bout.nl(2);
-  password = bin.input_password("|#9Enter your new password, 3 to 8 characters long.\r\n|#7: ", 8);
-  bout.nl(2);
-  std::string password2 = bin.input_password("|#9Repeat password for verification.\r\n|#7: ", 8);
-  if (password == password2) {
-    if (password2.length() < 3) {
-      bout.nl();
-      bout.outstr("|#6Password must be 3-8 characters long.\r\n|#6Password was not changed.\r\n\n");
-    } else {
-      a()->user()->password(password);
-      bout.outstr("\r\n|#1Password changed.\r\n\n");
-      sysoplog("Changed Password.");
-    }
-  } else {
-    bout.outstr("\r\n|#6VERIFY FAILED.\r\n|#6Password not changed.\r\n\n");
+  const auto password = input_new_password(true, true);
+  if (!password) {
+    bout.outstr("\r\n|#6Password not changed.\r\n\n");
+    return;
   }
+  if (!save_current_user_password(password.value())) {
+    bout.outstr("\r\n|#6Unable to save your password.\r\n|#6Password not changed.\r\n\n");
+    return;
+  }
+  bout.outstr("\r\n|#1Password changed.\r\n\n");
+  sysoplog("Changed Password.");
 }
 
 void modify_mailbox() {
