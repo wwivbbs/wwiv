@@ -18,7 +18,7 @@
 /**************************************************************************/
 #include "core/cp437.h"
 
-#include "core/stl.h"
+#include "core/log.h"
 #include <clocale>
 #include <cstdint>
 
@@ -35,8 +35,6 @@
 // cat CP437.TXT | grep -v "^#" | awk '{print  $2 ", //  [" $1 "] " $3} '
 
 namespace wwiv::core {
-
-using namespace wwiv::stl;
 
 static wchar_t dos_to_utf8_[] =
 {
@@ -323,15 +321,29 @@ bool set_wwiv_codepage(wwiv_codepage_t cp) {
   return true;
 }
 
-int cp437_to_utf8(uint8_t ch, char* out) {
-  const auto unicode = dos_to_utf8_[ch];
-  const auto res = wctomb(out, unicode);
-  if (res == -1) {
-    out[0] = '\0';
-    return 0;
+// Appends the UTF-8 encoding of a code point from dos_to_utf8_. Every entry is
+// in the BMP, so it's at most 3 bytes. This doesn't use wctomb/wcstombs, whose
+// result depends on the C locale (in the "C" locale they fail for anything
+// past ASCII).
+static void append_utf8(std::string& out, uint32_t cp) {
+  if (cp < 0x80) {
+    out.push_back(static_cast<char>(cp));
+  } else if (cp < 0x800) {
+    out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+  } else {
+    out.push_back(static_cast<char>(0xe0 | ((cp >> 12) & 0x0f)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
   }
-  out[res] = '\0';
-  return res;
+}
+
+int cp437_to_utf8(uint8_t ch, char* out) {
+  std::string s;
+  append_utf8(s, static_cast<uint32_t>(dos_to_utf8_[ch]));
+  s.copy(out, s.size());
+  out[s.size()] = '\0';
+  return static_cast<int>(s.size());
 }
 
 wchar_t cp437_to_utf8(char ch) {
@@ -413,13 +425,12 @@ std::string utf8_to_cp437(const std::string& in, char unknown) {
 }
 
 std::string cp437_to_utf8(const std::string& in) {
-  const auto s = cp437_to_utf8w(in);
-  std::string contents;
-  const auto max_len = size_int(s) * 3 + 1;
-  contents.resize(1024 * 3 + 1);
-  const auto new_size = wcstombs(&contents[0], s.c_str(), max_len);
-  contents.resize(new_size);
-  return contents;
+  std::string out;
+  out.reserve(in.size());
+  for (const auto ch : in) {
+    append_utf8(out, static_cast<uint32_t>(dos_to_utf8_[static_cast<uint8_t>(ch)]));
+  }
+  return out;
 }
 
 }
