@@ -321,6 +321,10 @@ static void bihangup() {
 }
 
 static void zmbatchdl(bool bHangupAfterDl) {
+  zmodem_batch_download(bHangupAfterDl, zmodem_send_file);
+}
+
+void zmodem_batch_download(bool bHangupAfterDl, const zmodem_batch_sender_t& send) {
   int cur = 0;
 
   if (!a()->sess().incom()) {
@@ -373,11 +377,19 @@ static void zmbatchdl(bool bHangupAfterDl) {
           }
         }
         write_inst(INST_LOC_DOWNLOAD, a()->current_user_dir().subnum, INST_FLAGS_NONE);
-        const auto send_fn = send_filename.string();
-        double percent;
-        zmodem_send(send_fn, &ok, &percent);
-        if (ok) {
+        switch (send(send_filename)) {
+        case zmodem_send_result_t::sent:
           downloaded(f.aligned_filename(), 0);
+          break;
+        case zmodem_send_result_t::skipped:
+          // The receiver refused this file, so it isn't a download, but the
+          // session ended normally: drop it and go on to the next file.
+          sysoplog(fmt::format("Receiver skipped '{}'.", f));
+          a()->batch().delbatch(cur);
+          break;
+        case zmodem_send_result_t::failed:
+          ok = false;
+          break;
         }
       }
     } else {
@@ -899,7 +911,7 @@ BatchEntry::BatchEntry(const files::FileName& fn, int d, int l, bool s)
 BatchEntry::BatchEntry() = default;
 
 int32_t BatchEntry::time(int modem_speed) const {
-  const auto d = time_to_transfer(modem_speed, len());
+  const auto d = time_to_transfer(len(), modem_speed);
   return static_cast<int32_t>(d.count());
 }
 

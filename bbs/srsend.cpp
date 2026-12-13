@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 /*                                                                        */
 /**************************************************************************/
+#include "bbs/srsend.h"
 #include "bbs/bbs.h"
 #include "bbs/crc.h"
 #include "bbs/sr.h"
@@ -43,7 +44,7 @@ using namespace wwiv::os;
 using namespace wwiv::strings;
 
 // TODO(rushfan) Make zmwwiv.h?
-bool NewZModemSendFile(const std::filesystem::path& path);
+zmodem_send_result_t NewZModemSendFile(const std::filesystem::path& path);
 
 // from sr.cpp
 extern unsigned char checksum;
@@ -292,16 +293,16 @@ void xymodem_send(const std::filesystem::path& path, bool *sent, double *percent
   }
 }
 
+zmodem_send_result_t zmodem_send_file(const std::filesystem::path& path) {
+  ScopedBinaryMode binary_mode(*bout.remoteIO());
+  return NewZModemSendFile(path);
+}
+
 void zmodem_send(const std::filesystem::path& path, bool *sent, double *percent) {
   *sent = false;
   *percent = 0.0;
 
-  const auto result = [&] {
-    ScopedBinaryMode binary_mode(*bout.remoteIO());
-    return NewZModemSendFile(path);
-  }();
-
-  if (result) {
+  if (zmodem_send_file(path) == zmodem_send_result_t::sent) {
     *sent = true;
     *percent = 100.0;
   }

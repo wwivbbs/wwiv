@@ -22,6 +22,8 @@
 #include "core/wwivport.h"
 #include "sdk/files/file_record.h"
 #include <chrono>
+#include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -121,6 +123,15 @@ void upload(int dn);
  */
 void batch_download(int prot, bool hangup_after_dl);
 int batchdl(int mode);
+
+enum class zmodem_send_result_t;
+using zmodem_batch_sender_t = std::function<zmodem_send_result_t(const std::filesystem::path&)>;
+/**
+ * Sends the download batch with the built-in Zmodem, one file at a time with
+ * send.  A file the receiver skips is dropped from the batch without counting
+ * as a download, and the batch goes on; a failed send ends it.
+ */
+void zmodem_batch_download(bool hangup_after_dl, const zmodem_batch_sender_t& send);
 void didnt_upload(const BatchEntry& b);
 
 std::chrono::seconds time_to_transfer(int32_t file_size, int32_t modem_speed);

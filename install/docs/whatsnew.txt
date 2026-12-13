@@ -45,6 +45,12 @@ What's New in WWIV 5.10.0 (2026)
   received files went to the BBS directory instead of the upload one.
 * "0 Don't Transfer" at the protocol prompt skips the file again instead
   of aborting, and 0 clears your default protocol again.
+* Built-in Zmodem: a file the caller's program skips (say, because it
+  already has it) no longer counts as downloaded, and a batch download
+  goes on to the next file.
+* Download times are worked out right again: small files no longer look
+  like they'd take hours (and get dropped from a batch), and large ones
+  are no longer treated as taking no time.
 + Windows: install.ps1 now creates a "WWIV Command Prompt" shortcut
   on the current user's desktop, opening a command prompt in the
   WWIV directory so you can run wwivconfig, wwivd, and bbs. Running

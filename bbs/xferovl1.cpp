@@ -397,7 +397,7 @@ void tag_it() {
         }
       }
       if (!bad) {
-        const auto t = time_to_transfer(a()->modem_speed_,fs).count();
+        const auto t = time_to_transfer(fs, a()->modem_speed_).count();
         if (nsl() <= a()->batch().dl_time_in_secs() + t) {
           bout.print("|#6Not enough time left in queue for {}.\r\n", f.u.filename);
           bad = true;
@@ -570,7 +570,7 @@ int add_batch(std::string& description, const std::string& aligned_file_name, in
     return 0;
   }
 
-  const auto t = time_to_transfer(a()->modem_speed_,fs).count();
+  const auto t = time_to_transfer(fs, a()->modem_speed_).count();
 
   if (nsl() <= a()->batch().dl_time_in_secs() + t) {
     bout.outstr("|#6 Insufficient time remaining... press any key.");
