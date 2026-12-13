@@ -50,10 +50,11 @@ A per-user setting overrides detection: **Auto** (default), **On**, **Off**. "Of
 
 Add `Output::print_sixel(const std::filesystem::path&)`:
 
-- Read the file as bytes and send only the part from the first `ESC P` through the matching `ESC \` straight to `remoteIO()->write()`, with no MCI, no added newlines and no pause counting. Trimming to the DCS keeps stray bytes (SAUCE records, editor junk) and any other escape sequences out of the stream.
+- Read the file as bytes and find the first Sixel DCS: `ESC P`, optional numeric parameters (digits and `;`), then `q`. Any other DCS (font loading, for example) doesn't count. Send that DCS through its closing `ESC \` straight to `remoteIO()->write()`, with no MCI, no added newlines and no pause counting.
+- Validate the payload between the `q` and the `ESC \`: only printable bytes 0x20-0x7E plus CR and LF are allowed, which covers all Sixel data and control characters. If there's no Sixel DCS, no closing `ESC \`, or any other byte (including `ESC` or other C0 controls) inside it, send nothing, log the file name at `LOG(WARNING)`, and return `false`. With that check, stray bytes (SAUCE records, editor junk) and other escape sequences never reach the caller.
 - Honor `file_bps` throttling the same way `printfile_path` does.
 - On the local console, show a one-line placeholder such as `[image: logo.six 320x200]` instead of the data.
-- Afterwards, `nl()` so the cursor is below the image, and `clear_lines_listed()` so the next screen doesn't pause early.
+- Afterwards, `nl()` and `clear_lines_listed()` so the next screen doesn't pause early. When Sixel scrolling is on (DECSDM reset, xterm's default), the terminal leaves the cursor below the image, so text that follows starts there. When DECSDM is set, the image is drawn from the top-left corner and the cursor doesn't move, so later text can overlap the image. This first version doesn't handle that case (see Open questions).
 - If the caller doesn't support Sixel, do nothing and return `false`, so callers can fall back.
 
 ## Where images come from
@@ -67,7 +68,7 @@ Add `Output::print_sixel(const std::filesystem::path&)`:
 | ANSI | `.b&w`, `.msg` (unchanged) |
 | none | `.msg` (unchanged) |
 
-`printfile()` then dispatches on the chosen extension: `.six` goes to `print_sixel`, everything else to `printfile_path` as today. So any existing screen (`logon`, `welcome`, `logoff`, menu headers, help files) can get an image version by adding `name.six` next to `name.ans`, with no menu changes. Callers without Sixel never see the `.six` file.
+`printfile_path()` dispatches on the chosen file's extension: `.six` goes to `print_sixel`, and everything else goes through the text path as today. The check goes in `printfile_path()` rather than `printfile()` because several callers resolve a path and call `printfile_path()` directly: menu headers in `Menu::DisplayMenu` (`bbs/menus/mainmenu.cpp`), `bbs/gfiles.cpp` and `bbs/menus/menusupp.cpp`. Putting it there means a `.six` file never goes through the MCI/text path, whichever function picked it. If `print_sixel` rejects the file, `printfile_path()` resolves the name again without `.six` and shows the `.ans` (or whatever comes next), so a bad image never leaves the caller with nothing. So any existing screen (`logon`, `welcome`, `logoff`, menu headers, help files) can get an image version by adding `name.six` next to `name.ans`, with no menu changes. Callers without Sixel never see the `.six` file.
 
 It follows the naming in `random-screens.md`: `welcome.1.six`, `welcome.2.six` are random versions, and `logo.c132.six` is for 132+ column terminals. A sysop can make a wide-terminal image the same way they make wide ANSI art. The type is picked first, so size and random only choose among `.six` files for a Sixel caller and among `.ans` files for everyone else. Version numbers don't have to match between the two: `logon.1.six` and `logon.2.six` can sit next to a single `logon.ans`.
 
@@ -102,6 +103,7 @@ ShowImage <filename>
 - Confirm against `src/conio/cterm.adoc` that CTerm 1.189 is still the right minimum for Sixel, and whether SyncTERM draws Sixel while its RIP mode is on (RIP and Sixel callers will often be the same people).
 - Where should the per-user Auto/On/Off setting live? `vardec.h` user records can't change layout, so it needs a spare field or a separate store.
 - Should there be a pipe code for inline images, and if so, how should `print_sixel` be reached from inside `outstr()` without MCI touching the data?
+- When DECSDM is set, how should we keep text from overlapping the image? Options: send `CSI ? 80 l` before each image so the terminal scrolls and places the cursor itself, or move the cursor ourselves using the image height from the Sixel raster attributes (`"Pan;Pad;Ph;Pv`) divided by the detected cell height. Decide after testing SyncTERM and xterm.
 - Should the sysop console show anything better than a placeholder (e.g. render to a Windows/X11 window)? Probably not.
 
 ## Work
@@ -109,8 +111,8 @@ ShowImage <filename>
 - [ ] DA1 reply parser and CTerm version parser as free functions in `common/`, with unit tests for xterm, mlterm, Windows Terminal, SyncTERM (`ESC[=67;84;101;114;109;1;326c`) and no-reply cases.
 - [ ] Send DA1 with the existing DSR probe at logon; store the result on `SessionContext`. Log the detected capabilities at `VLOG(1)`.
 - [ ] Per-user Auto/On/Off setting and a defaults menu entry.
-- [ ] `Output::print_sixel` with DCS trimming, `file_bps` throttling and a local-console placeholder. Tests using a fake remote IO that check the bytes sent are exactly the DCS.
-- [ ] `.six` as a display type in `CreateFullPathToPrint`, first in the order only when Sixel is enabled; `printfile()` dispatches on the extension. Tests in `bbs/printfile_test.cpp`, including mixed `.six` and `.ans` sets: a Sixel caller gets a random pick from the `.six` files, other callers from the `.ans` files, and a Sixel caller with no `.six` gets the `.ans`.
+- [ ] `Output::print_sixel` with Sixel DCS selection and payload validation, `file_bps` throttling and a local-console placeholder. Tests using a fake remote IO that check the bytes sent are exactly the Sixel DCS, that a leading non-Sixel DCS is skipped, and that unterminated strings or ones containing `ESC`/C0 bytes send nothing and return `false`.
+- [ ] `.six` as a display type in `CreateFullPathToPrint`, first in the order only when Sixel is enabled; `printfile_path()` dispatches on the extension and falls back to the next type if `print_sixel` rejects the file. Tests that a menu header (`Menu::DisplayMenu`) picks up a `.six` file. Tests in `bbs/printfile_test.cpp`, including mixed `.six` and `.ans` sets: a Sixel caller gets a random pick from the `.six` files, other callers from the `.ans` files, and a Sixel caller with no `.six` gets the `.ans`.
 - [ ] `ShowImage` menu command in `bbs/menus/menucommands.cpp`.
 - [ ] WWIVbasic binding for `print_sixel` and the capability flag.
 - [ ] Ship a sample `install/gfiles/logon.six` (or a small WWIV logo) so sysops can try it.
