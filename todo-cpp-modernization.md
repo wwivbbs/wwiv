@@ -1,0 +1,114 @@
+# TODO: Modernizing `core/` to C++23
+
+**Goal:** Now that Linux requires GCC 14 and Windows requires Visual Studio 2022 17.14, use what the C++20/23 standard library offers in place of `core/`'s own helpers, and make the foundations everything else is built on safer.
+
+**Platform limit:** OS/2 still builds with GCC 9.2 (`builds/jenkins/wwiv/build-os2.cmd`). Items marked **(C++23)** need a fallback or a `__cpp_lib_*` check while OS/2 has to keep building `core/`.
+
+Some items overlap with `todo-c-isms.md`; they are cross-referenced. Check them off in both files.
+
+Line numbers are as of commit 11adbaf.
+
+## Phase 0: Compiler minimum
+
+- [x] **Require Visual Studio 2022 17.14 (`_MSC_VER` 1944).** It is the Visual Studio 2022 LTS release and supports the same platforms as 17.2. It brings `std::expected` with its monadic operations (17.6+), `std::print`, and the rest of the C++23 library. Updated in `core/wwivport.h`, `cmake/Common.cmake`, `builds/win/check-prereqs.ps1` and `README.md`.
+
+## Phase 1: Bugs (fix first, each with a regression test)
+
+- [ ] **`core/strings.cpp:554` `strrev` (non-Windows) corrupts its input.** It copies *from* an uninitialized `szTempBuffer` into `s`, then `strcpy`s the garbage back. Used by `bbs/xferovl1.cpp:162` (extended descriptions), so it is broken on Linux. `CHECK_LE(str, 255)` also lets a 255-character string overflow the 255-byte buffer. Fix: `std::reverse`.
+- [ ] **`core/strings.h:77` `to_char_array` behaves differently on each platform.**
+  - On MSVC, `strncpy_s(out, src, SIZE)` with a source that is too long calls the invalid-parameter handler, which crashes release builds too. On Linux, it truncates.
+  - It returns `s.size() <= SIZE`, which is off by one: a string of exactly `SIZE` characters loses its last character but reports success.
+  - Fix: see the `s.copy()` version in Phase 2.
+- [ ] **`core/strings.h:261,277` `to_number` can return 0 for valid input.**
+  - `errno` is not reset before `strtol`/`strtoul`, so an `ERANGE` left over from any earlier call makes a valid number come back as 0.
+  - It doesn't check that any digits were parsed.
+  - `strtoul("-1")` wraps around to a huge value.
+  - `long` is 32-bit on Windows, so `to_number<int64_t>` truncates.
+  - Fix: see `std::from_chars` in Phase 2.
+- [ ] **`core/log.h:65,103` `CHECK` and `LOG_IF` expand to a bare `if`.** In `if (a) CHECK(x); else foo();` the `else` binds to the `CHECK`. Fix: use glog's `!(cond) ? (void)0 : LogMessageVoidify() & stream` form.
+- [ ] **`core/scope_exit.h:50,56` move operations are broken.** No current code moves a `ScopeExit`, so this is latent.
+  - The move constructor leaves `other.invoke_` true, so the moved-from guard calls an empty `std::function` in its destructor, which throws inside a `noexcept` destructor and terminates.
+  - The move assignment does `fn_(std::move(other.fn_))`, which *calls* the function instead of assigning it.
+- [ ] **`core/uuid.cpp:140` UUIDs have only 32 bits of entropy.** A new `mt19937` is seeded from a single 32-bit `random_device` value on every call, so there are only 2³² possible UUIDs and a collision is expected after about 65k. Fix: take the four 32-bit words directly from `rd_()`.
+- [ ] **`core/ip_address.cpp`:**
+  - Line 70: `std::string s = inet_ntop(...)` is undefined behaviour when `inet_ntop` returns null.
+  - Line 59 / `core/ip_address.h:30`: `ip_address(char* data)` reads 16 bytes from a pointer with no size. Fix: take `std::span<const uint8_t, 16>` or `std::array<uint8_t, 16>`.
+- [ ] **Signed `char` passed to `<cctype>`.** Undefined behaviour for CP437 bytes above 0x7F, and an assertion in the MSVC debug CRT. Fix: one `unsigned char` helper (`StringUpperCase` already does this right), used everywhere:
+  - `iequals` (`core/strings.cpp:75`)
+  - `ifind_first` (`core/strings.cpp:526`)
+  - `IsColorCode` (`core/strings.cpp:388`)
+  - `stripcolors` (`core/strings.cpp:438`)
+  - `to_upper_case` / `to_lower_case` (`core/strings.h:246`), and so `properize`.
+- [ ] **Unbounded writes to C strings in `core/strings.cpp`.** Also see the `core/strings.h` C-string API item in `todo-c-isms.md`.
+  - Line 401: `char* stripcolors(const char*)` returns a `static char[255]`. It is not thread-safe (wwivd runs threads), and long input overflows it.
+  - Lines 201, 272: `StringTrim(char*)` and `StringTrimEnd(char*)` `strcpy` into a buffer of unknown size.
+
+## Phase 2: High-traffic helpers (same signatures, safer insides)
+
+- [ ] **`to_char_array` family on `std::string::copy`.** Take `std::string_view`, copy with a bound, then zero-pad the rest like `strncpy` does, so `vardec.h` records written to disk carry no stale bytes. Same behaviour on every platform; about 140 call sites keep compiling.
+
+  ```cpp
+  template <std::size_t N>
+  [[nodiscard]] bool to_char_array(char (&out)[N], std::string_view s) noexcept {
+    const auto n = s.copy(out, N - 1);   // bounded, never asserts
+    std::fill(out + n, out + N, '\0');   // terminate + zero-pad like strncpy
+    return s.size() < N;                 // true only if nothing was truncated
+  }
+
+  template <std::size_t N>  // fixed-width fields with no terminator
+  [[nodiscard]] bool to_char_array_no_null(char (&out)[N], std::string_view s) noexcept {
+    const auto n = s.copy(out, N);
+    std::fill(out + n, out + N, '\0');
+    return s.size() <= N;
+  }
+  ```
+
+  - [ ] `to_char_array`
+  - [ ] `to_char_array_no_null`
+  - [ ] `to_char_array_trim` (becomes the same as `to_char_array`)
+  - [ ] Decide on `[[nodiscard]]`: it flags every caller that ignores truncation. Either fix the callers or cast to `void` where truncation is intended.
+- [ ] **Add `from_char_array(const char (&in)[N]) -> std::string_view`** using `std::find(in, in + N, '\0')`. Use it in place of `std::string(rec.field)`, which reads past the end when a field fills all `N` bytes.
+- [ ] **`to_number` on `std::from_chars`.** No `errno`, no locale, an explicit check that the whole string was consumed, and the right range for every integer type. Add a version that returns `std::optional<T>` and keep the current default-on-error signature as a wrapper. Then convert the `atoi` calls (see `todo-c-isms.md`, e.g. `core/datetime.cpp:63,65`).
+- [ ] **`StrCat` as a fold expression** (`core/strings.h:51`, about 450 uses). It builds a new `ostringstream` for each argument, recursively, which is quadratic. Use `(ss << ... << args)` on one stream, which keeps the same output for every type. Don't swap it for `fmt::format("{}{}")`: `char`/`int8_t` and types with only `operator<<` print differently. Also in `todo-c-isms.md`.
+
+## Phase 3: Use the standard library's versions
+
+- [ ] **`starts_with` / `ends_with`** (`core/strings.cpp:154`, about 88 callers) → C++20 members `s.starts_with(x)` / `s.ends_with(x)`. Then remove the free functions.
+- [ ] **`wwiv::strings::contains`** (`core/strings.h:299`) → `s.contains(x)` **(C++23)**. Its own comment points to P1679, which added it.
+- [ ] **`wwiv::stl::contains` for maps** (`core/stl.h`) → `m.contains(k)` (C++20). Keep the sequence version, or use `std::ranges::contains` **(C++23)**.
+- [ ] **`enable_if` templates** (`core/strings.h:245-290`) → concepts: `std::unsigned_integral`, `std::signed_integral`, `std::convertible_to<char>`.
+- [ ] **`SplitString`** (`core/strings.cpp:121`) copies the remaining string for every token (`s = s.substr(found + 1)`), which is quadratic. Rewrite with `std::string_view` and positions, or `std::views::split`.
+- [ ] **`SplitOnce` / `SplitOnceLast`** return `std::tuple` → `std::pair` or a named struct.
+- [ ] **`JoinStrings`** → `std::views::join_with` **(C++23)**, or keep it but call `reserve` first.
+- [ ] **`stl::size_int32` / `size_int16` / `size_int8`** → one `checked_narrow<T>(c.size())` built on `std::in_range<T>` (C++20).
+- [ ] **`EventBus`** (`core/eventbus.h:43`):
+  - Key handlers by `std::type_index` instead of `typeid(T).name()`.
+  - Replace `callable_traits<H>::argc` with a `requires { h(); }` check, then remove the vendored `core/callable/` library.
+  - Replace `std::bind` with a lambda.
+- [ ] **`DataFile`** (`core/datafile.h`):
+  - `number_of_records()` casts to `int` but returns `ssize_t`.
+  - `&records[0]` → `records.data()`, or take `std::span<RECORD>`.
+  - Add `static_assert(std::is_trivially_copyable_v<RECORD>)` to protect the `vardec.h` binary records.
+- [ ] **`File::freespace_for_path`** (`core/file.h:236`) returns `long`, which is 32-bit on Windows and overflows past 2 TB. Return `uint64_t`.
+- [ ] **Small C-isms:**
+  - [ ] `sprintf` in `core/os_unix.cpp:61` → `fmt::format`.
+  - [ ] `calloc`/`free` in `core/os_win.cpp:98` → `std::vector<std::byte>` (also in `todo-c-isms.md`).
+  - [ ] Look for manual byte swapping and type punning in `core/md5.cpp`, `core/crc32.cpp` and `core/net.cpp` → `std::byteswap`, `std::bit_cast`. Use `std::to_underlying` for enum casts.
+  - [ ] Remove the empty `core/strings-ng.h`.
+
+## Phase 4: `string_view` parameters and sanitizers
+
+- [ ] **Take `std::string_view`** in `StringTrim*`, `SplitOnce`, `iequals`, `contains`, `ifind_first` and the other read-only string helpers, so `const char*` callers stop building temporary strings.
+- [ ] **`ci_less`** (`core/stl.h`): make it transparent (`using is_transparent = void;`) and take `std::string_view`, so map lookups don't allocate.
+- [ ] **Replace the global `strcasecmp` / `strncasecmp` macros** (`core/strings.h:319`) with inline functions in `wwiv::strings`.
+- [ ] **Build hardening:**
+  - [ ] Add `-D_GLIBCXX_ASSERTIONS` to `linux-debug` (bounds-checks `operator[]`, `front()` and similar in libstdc++).
+  - [ ] Add a Linux ASan/UBSan preset. These would have caught the `strrev` and signed-`char` bugs in Phase 1.
+  - [ ] Try `-Wconversion` on `core/` only (too noisy elsewhere).
+
+## Phase 5: Error handling and API shape
+
+- [ ] **`std::expected<T, std::error_code>` (C++23)** for `File::Open` / `Read` / `Write`, `TextFile::ReadLine` and `IniFile` values, in place of a `bool` plus a `last_error()` string.
+- [ ] **`File` mode and share flags:** the `static const int` values combined with `|` → a scoped `enum class` with bit operators, so wrong arguments fail to compile.
+- [ ] **`ScopeExit`:** after the Phase 1 fix, store `F` directly with no `std::function` default and no heap allocation. `std::scope_exit` is only in the Library Fundamentals TS and isn't in MSVC, so keep our own.
+- [ ] **`Logger`:** optionally add `LOG(INFO).format("{} {}", a, b)` on top of fmt.
