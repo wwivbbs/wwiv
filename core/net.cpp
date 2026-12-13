@@ -288,9 +288,11 @@ bool SetBlockingMode(SOCKET sock) {
   u_long nonblocking = 0;
   return ioctlsocket(sock, FIONBIO, &nonblocking) == NO_ERROR;
 #else  // _WIN32
-  int flags = fcntl(sock, F_GETFL, 0 /* ignored */);
-  flags &= ~O_NONBLOCK;
-  return fcntl(sock, F_SETFL, flags) != -1;
+  const int flags = fcntl(sock, F_GETFL, 0 /* ignored */);
+  if (flags == -1) {
+    return false;
+  }
+  return fcntl(sock, F_SETFL, flags & ~O_NONBLOCK) != -1;
 #endif // _WIN32
 }
 
