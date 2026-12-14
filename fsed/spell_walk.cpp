@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 #include "fsed/spell_walk.h"
 
+#include "core/cp437.h"
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fsed/line.h"
@@ -29,6 +30,7 @@
 
 namespace wwiv::fsed {
 
+using namespace wwiv::core;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
 
@@ -230,8 +232,8 @@ static int suggestion_rank(const std::string& word, const std::string& suggestio
 
 std::vector<std::string> spell_suggestions(const SpellDictionary& dict, const std::string& word) {
   std::vector<std::string> out;
-  for (const auto& s : dict.suggest(spell_to_utf8(word))) {
-    auto c = spell_from_utf8(s);
+  for (const auto& s : dict.suggest(cp437_to_utf8(word))) {
+    auto c = utf8_to_cp437(s);
     if (c.empty() || c == word) {
       continue;
     }
@@ -278,7 +280,7 @@ spell_check_stats_t spell_check_walk(FsedModel& ed, SpellDictionary& dict, Spell
       if (before(w, resume) || ignore_all.count(w.word) > 0) {
         continue;
       }
-      if (!dict.check(spell_to_utf8(w.word))) {
+      if (!dict.check(cp437_to_utf8(w.word))) {
         next = w;
         break;
       }
@@ -355,7 +357,7 @@ spell_check_stats_t spell_check_walk(FsedModel& ed, SpellDictionary& dict, Spell
         break;
       case 'A': {
         io.hide_word(ed, w);
-        const auto utf8 = spell_to_utf8(w.word);
+        const auto utf8 = cp437_to_utf8(w.word);
         dict.add(utf8);
         if (on_add) {
           on_add(utf8);

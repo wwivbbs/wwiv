@@ -27,7 +27,6 @@
 #include "common/output.h"
 #include "common/remote_io.h"
 #include "core/numbers.h"
-#include "core/scope_exit.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
@@ -163,6 +162,10 @@ int receive_block(char* b, unsigned char* bln, bool use_crc) {
 void xymodem_receive(const std::string& file_name, bool* received, bool use_crc) {
   char b[1025], x[81], ch;
   unsigned char bln;
+
+  // Blocks are binary: in text mode the caller's NUL bytes are dropped and
+  // nearly every block fails its CRC.
+  ScopedBinaryMode binary_mode(*bout.remoteIO());
 
   File::Remove(file_name);
   bool ok = true;
@@ -343,10 +346,7 @@ void xymodem_receive(const std::string& file_name, bool* received, bool use_crc)
 }
 
 bool zmodem_receive(const std::filesystem::path& path) {
-
-  const auto saved_mode = bout.remoteIO()->binary_mode();
-  bout.remoteIO()->set_binary_mode(true);
-  auto at_exit = finally([=] { bout.remoteIO()->set_binary_mode(saved_mode); });
+  ScopedBinaryMode binary_mode(*bout.remoteIO());
 
   auto newpath = path;
   const auto local_filename(wwiv::sdk::files::unalign(path.filename().string()));

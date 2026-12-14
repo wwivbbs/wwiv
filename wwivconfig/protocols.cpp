@@ -18,8 +18,6 @@
 /**************************************************************************/
 #include "wwivconfig/protocols.h"
 
-#include "core/datafile.h"
-#include "core/file.h"
 #include "core/stl.h"
 #include "core/strings.h"
 #include "core/wwivport.h"
@@ -28,10 +26,8 @@
 #include "localui/input.h"
 #include "localui/listbox.h"
 #include "localui/wwiv_curses.h"
-#include "sdk/filenames.h"
-#include "sdk/vardec.h"
+#include "sdk/protocols.h"
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -40,201 +36,186 @@ using namespace wwiv::core;
 using namespace wwiv::local::ui;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
+using wwiv::sdk::chain_exec_mode_t;
+using wwiv::sdk::protocol_driver_t;
+using wwiv::sdk::protocol_t;
+using wwiv::sdk::Protocols;
 
-static std::string prot_name(const std::vector<newexternalrec>& externs, int pn) {
-  switch (pn) {
-  case 1:
-    return "ASCII";
-  case 2:
-    return "Xmodem";
-  case 3:
-    return "Xmodem-CRC";
-  case 4:
-    return "Ymodem";
-  case 5:
-    return "Batch";
-  default:
-    if (pn > 5 || pn < (ssize(externs) + 6)) {
-      return externs[pn - 6].description;
+// Exec modes that make sense for a transfer program. Like chains, the DOS
+// interrupt and FOSSIL modes are Windows only; a protocol saved with one
+// elsewhere (protocols.json from a Windows BBS) keeps it, rather than the
+// toggle quietly turning it into the default.
+static std::vector<std::pair<chain_exec_mode_t, std::string>> exec_modes(chain_exec_mode_t current) {
+  struct mode_t {
+    chain_exec_mode_t mode;
+    const char* name;
+    bool windows_only;
+  };
+  static constexpr mode_t all[] = {
+      {chain_exec_mode_t::none, "Default (SPAWNOPT[PROT_*] in wwiv.ini)", false},
+      {chain_exec_mode_t::dos, "Emulate DOS Interrupts", true},
+      {chain_exec_mode_t::fossil, "SyncFoss", true},
+      {chain_exec_mode_t::netfoss, "NetFoss", true},
+      {chain_exec_mode_t::stdio, "STDIO", false},
+      {chain_exec_mode_t::sock_port, "Listen Socket Port (%Z)", false},
+      {chain_exec_mode_t::sock_unix, "Listen UNIX Socket (%Z)", false},
+      {chain_exec_mode_t::sock_wwivfoss, "WWIVFOSS (Socket Port) (%Z)", false},
+  };
+#ifdef _WIN32
+  constexpr bool windows = true;
+#else
+  constexpr bool windows = false;
+#endif
+  std::vector<std::pair<chain_exec_mode_t, std::string>> modes;
+  for (const auto& m : all) {
+    if (!m.windows_only || windows) {
+      modes.emplace_back(m.mode, m.name);
+    } else if (m.mode == current) {
+      modes.emplace_back(m.mode, std::string(m.name) + " (Windows only)");
     }
   }
-  return ">NONE<";
+  return modes;
 }
 
-static void load_protocols(const std::filesystem::path& datadir, std::vector<newexternalrec>& externs,
-                           std::vector<newexternalrec>& over_intern) {
-  externs.clear();
-  over_intern.clear();
-  if (auto file = DataFile<newexternalrec>(FilePath(datadir, NEXTERN_DAT),
-                                           File::modeBinary | File::modeReadWrite)) {
-    file.ReadVector(externs, 15);
-  }
-  if (auto file = DataFile<newexternalrec>(FilePath(datadir, NINTERN_DAT),
-                                File::modeBinary | File::modeReadWrite)) {
-    file.ReadVector(over_intern, 3);
-  } else {
-    for (auto i = 0; i < 3; i++) {
-      over_intern.push_back({});
-    }
-  }
-}
-
-static void edit_prot(std::vector<newexternalrec>& externs,
-                      std::vector<newexternalrec>& over_intern, int n) {
-  if (n == 5) {
-    // This is the "Batch" protocol which has no override.
-    return;
-  }
-
-  newexternalrec c;
-  if (n >= 6) {
-    c = externs[n - 6];
-  } else {
-    c = over_intern[n - 2];
-    to_char_array(c.description, prot_name(over_intern, n));
-  }
-
+// The form for an external program: protocols 7 and up, or a fixed slot
+// set to one. fixed_name names a fixed slot, whose description can't change.
+static void edit_external(protocol_t& c, const std::string& fixed_name) {
   auto y = 1;
   EditItems items{};
-  items.add(new Label("Description:"), 1, y);
-  if (n >= 4) {
-    items.add(new StringEditItem<char*>(45, c.description, EditLineMode::ALL), 2, 1);
+  if (!fixed_name.empty()) {
+    items.add(new Label("Protocol:"), 1, y);
+    items.add(new Label(fixed_name + " (external program)"), 2, y++)->set_right_justified(false);
   } else {
-    items.add(new Label(c.description), 2, 1)->set_right_justified(false);
+    items.add(new Label("Description:"), 1, y);
+    items.add(new StringEditItem<std::string&>(45, c.description, EditLineMode::ALL), 2, y++);
   }
-  y++;
-  items.add(new Label("Xfer OK code:"), new NumberEditItem<uint16_t>(&c.ok1), 1, y++);
-  items.add(new Label("Receive command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  items.add(new CommandLineItem(70, c.receivefn), 1, y++);
-  items.add(new Label("Send command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  items.add(new CommandLineItem(70, c.sendfn), 1, y++);
-  items.add(new Label("Receive batch command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  const auto receive_batch_pos = y++;
-  items.add(new Label("Send batch command line:"), 1, y);
-  items.add(new Label(""), 2, y++);  // hack to fix layout
-  const auto send_batch_pos = y++;
-  // Not else since we want the n >= 4 to be invoked.
-  if (n >= 6) {
-    items.add(new CommandLineItem(70, c.receivebatchfn), 1, receive_batch_pos);
-    items.add(new CommandLineItem(70, c.sendbatchfn), 1, send_batch_pos);
-  } else if (n >= 4) {
-    items.add(new CommandLineItem(70, c.sendbatchfn), 1, send_batch_pos);
-    items.add(new Label("-- N/A --"), 1, receive_batch_pos)->set_right_justified(false);
-  } else {
-    items.add(new Label("-- N/A --"), 1, send_batch_pos)->set_right_justified(false);
-    items.add(new Label("-- N/A --"), 1, receive_batch_pos)->set_right_justified(false);
-  }
+  items.add(new Label("Xfer OK code:"), new NumberEditItem<uint16_t>(&c.ok_exit_code), 1, y++);
+  items.add(new Label("Exec mode:"),
+            new ToggleEditItem<chain_exec_mode_t>(exec_modes(c.exec_mode), &c.exec_mode),
+            "How the program reaches the caller. Socket modes pass the socket as %Z and "
+            "always run in binary.",
+            1, y++);
+  const auto add_command = [&](const char* label, std::string& cmd) {
+    items.add(new Label(label), 1, y);
+    items.add(new Label(""), 2, y++); // hack to fix layout
+    items.add(new StringEditItem<std::string&>(70, cmd, EDITLINE_FILENAME_CASE), 1, y++);
+  };
+  add_command("Receive command line:", c.receive_command);
+  add_command("Send command line:", c.send_command);
+  add_command("Receive batch command line:", c.receive_batch_command);
+  add_command("Send batch command line:", c.send_batch_command);
   ++y;
   items.add(new MultilineLabel(R""""(%1 = com port baud rate
 %2 = port number
 %3 = filename to transfer, filename list to send for batch
 %4 = modem speed
 %5 = filename list to receive for batch UL
-NOTE: Batch protocols >MUST< correctly support DSZLOG.)""""), 1, y);
-//  items.cell(y, 1).colspan_ = 2;
+%Z = socket (port or path) for the socket exec modes
+An empty command line isn't offered. Batch protocols >MUST< support DSZLOG.)""""),
+            1, y);
   items.relayout_items_and_labels();
   items.Run("Protocol Configuration");
+}
 
-  if (n >= 6) {
-    externs[n - 6] = c;
-  } else {
-    if (c.receivefn[0] || c.sendfn[0] || (c.sendbatchfn[0] && n == 4)) {
-      c.othr |= othr_override_internal;
-    } else {
-      c.othr &= ~othr_override_internal;
-    }
-    over_intern[n - 2] = c;
+// Edits the protocol at position index in the list.
+static void edit_prot(Protocols& protocols, int index) {
+  auto& list = protocols.protocols();
+  auto c = list.at(index);
+  if (!Protocols::is_fixed(c.number)) {
+    edit_external(c, "");
+    list.at(index) = c;
+    return;
   }
+
+  // A fixed protocol (ASCII, Xmodem-CRC, Ymodem, Zmodem) is that built-in
+  // protocol, which has nothing to set, or an external program used in
+  // its place. Ask which first.
+  const auto builtin = Protocols::builtin(c.number);
+  const auto name = fmt::format("{}. {}", c.number, builtin.description);
+  std::vector<ListBoxItem> choices{{"Built-in", 0, 0}, {"External program...", 0, 1}};
+  ListBox choose(curses_out->window(), name, choices);
+  choose.set_selected(c.driver == protocol_driver_t::none ? 1 : 0);
+  choose.set_help_items({{"Esc", "Cancel"}, {"Enter", "Select"}});
+  const auto result = choose.Run();
+  if (result.type != ListBoxResultType::SELECTION) {
+    return;
+  }
+  if (choices[result.selected].data() == 0) {
+    // Keep the program's settings, unused, in case it's switched back.
+    c.driver = builtin.driver;
+  } else {
+    c.driver = protocol_driver_t::none;
+    edit_external(c, name);
+  }
+  list.at(index) = c;
 }
 
 void extrn_prots(const std::filesystem::path& datadir) {
-  std::vector<newexternalrec> externs;
-  std::vector<newexternalrec> over_interns;
-  load_protocols(datadir, externs, over_interns);
+  Protocols protocols(datadir);
+  if (!protocols.IsInitialized()) {
+    // Editing would mean saving over it with whatever could be salvaged.
+    messagebox(curses_out->window(),
+               {"data/protocols.json can't be read (see the log for why).",
+                "Fix or remove it, then try again. Until then the BBS",
+                "uses nextern.dat and nintern.dat."});
+    return;
+  }
+  auto& list = protocols.protocols();
 
   bool done = false;
+  // Stay on the protocol just edited when the list comes back.
+  auto selected = 0;
   do {
     curses_out->Cls(ACS_CKBOARD);
     std::vector<ListBoxItem> items;
-    items.emplace_back("2. XModem (Internal)", 0, 2);
-    items.emplace_back("X. XModem CRC (Internal)", 0, 3);
-    items.emplace_back("Y. YModem (Internal)", 0, 4);
-    for (auto i = 0; i < wwiv::stl::ssize(externs); i++) {
-      items.emplace_back(fmt::format("{}. {} (External)", i + 6, prot_name(externs, i+6)), 0, i+6);
+    for (auto i = 0; i < ssize(list); i++) {
+      const auto& p = list[i];
+      const auto kind = p.driver == protocol_driver_t::none ? "External" : "Built-in";
+      items.emplace_back(fmt::format("{}. {} ({})", p.number, p.description, kind), 0, i);
     }
     CursesWindow* window(curses_out->window());
-    ListBox list(window, "Select Protocol", items);
+    ListBox list_box(window, "Select Protocol", items);
+    list_box.set_selected(std::min<int>(selected, size_int(items) - 1));
 
-    list.selection_returns_hotkey(true);
-    list.set_additional_hotkeys("DI");
-    list.set_help_items({{"Esc", "Exit"}, {"Enter", "Edit"}, {"D", "Delete"}, {"I", "Insert"} });
-    auto result = list.Run();
-    const auto max_protocol_number = size_int(externs) -1 + 6;
+    list_box.selection_returns_hotkey(true);
+    list_box.set_additional_hotkeys("DA");
+    list_box.set_help_items({{"Esc", "Exit"}, {"Enter", "Edit"}, {"D", "Delete"}, {"A", "Add"}});
+    auto result = list_box.Run();
+    selected = result.selected;
 
     if (result.type == ListBoxResultType::HOTKEY) {
       switch (result.hotkey) {
       case 'D': {
-        if (!externs.empty()) {
-          if (items[result.selected].data() < 6) {
-            messagebox(curses_out->window(), "You can only delete external protocols.");
-            break;
-          }
-          auto prompt = fmt::format("Delete '{}' ?", items[result.selected].text());
-          auto yn = dialog_yn(window, prompt);
-          if (!yn) {
-            break;
-          }
-          auto pos = result.selected - 3; // 3 is the number of internal protocols listed.
-          erase_at(externs, pos);
-        }
-      } break;
-      case 'I': {
-        if (externs.size() >= 15) {
-          messagebox(curses_out->window(), "Too many external protocols.");
+        const auto index = items[result.selected].data();
+        if (Protocols::is_fixed(list.at(index).number)) {
+          messagebox(window, "The built-in protocols can't be deleted; set them to "
+                             "an external program instead.");
           break;
         }
-        auto prompt = fmt::format("Insert before which (6-{}) ? ", max_protocol_number + 1);
-        auto pos = dialog_input_number(curses_out->window(), prompt, 2, max_protocol_number + 1);
-        if (pos >= 6 && pos <= wwiv::stl::ssize(externs) + 6) {
-          size_t extern_pos = pos - 6;
-          newexternalrec e{};
-          memset(&e, 0, sizeof(newexternalrec));
-          if (extern_pos > externs.size()) {
-            externs.push_back(e);
-          } else {
-            insert_at(externs, extern_pos, e);
-          }
-          edit_prot(externs, over_interns, pos);
-        } else {
-          messagebox(curses_out->window(), fmt::format("Invalid entry: {}", pos));
+        if (!dialog_yn(window, fmt::format("Delete '{}' ?", items[result.selected].text()))) {
+          break;
         }
+        erase_at(list, index);
+      } break;
+      case 'A': {
+        // Always a new number, so callers' saved protocol numbers keep
+        // meaning the protocol they picked.
+        protocol_t added{};
+        added.number = protocols.next_number();
+        added.description = "New protocol";
+        list.push_back(added);
+        selected = size_int(list) - 1;
+        edit_prot(protocols, selected);
       } break;
       }
     } else if (result.type == ListBoxResultType::SELECTION) {
-      edit_prot(externs, over_interns, items[result.selected].data());
+      edit_prot(protocols, items[result.selected].data());
     } else if (result.type == ListBoxResultType::NO_SELECTION) {
       done = true;
     }
   } while (!done);
 
-  DataFile<newexternalrec> newexternfile(FilePath(datadir, NEXTERN_DAT),
-    File::modeBinary | File::modeReadWrite | File::modeCreateFile | File::modeTruncate);
-  if (newexternfile) {
-    newexternfile.WriteVector(externs);
-  }
-  newexternfile.Close();
-
-  if ((over_interns[0].othr | over_interns[1].othr | over_interns[2].othr)&othr_override_internal) {
-    DataFile<newexternalrec> internfile(FilePath(datadir, NINTERN_DAT),
-      File::modeBinary | File::modeReadWrite | File::modeCreateFile | File::modeTruncate);
-    if (internfile) {
-      internfile.WriteVector(over_interns);
-    }
-  } else {
-    File::Remove(FilePath(datadir, NINTERN_DAT));
+  if (!protocols.Save()) {
+    messagebox(curses_out->window(), "Unable to save the protocols.");
   }
 }
-

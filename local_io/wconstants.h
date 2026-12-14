@@ -30,17 +30,6 @@ constexpr int INST_FORMAT_LIST = 2;
 constexpr int NUM_DOTS = 5;
 constexpr int FRAME_COLOR = 7;
 
-//
-// Protocols
-//
-constexpr int WWIV_INTERNAL_PROT_ASCII = 1;
-constexpr int WWIV_INTERNAL_PROT_XMODEM = 2;
-constexpr int WWIV_INTERNAL_PROT_XMODEMCRC = 3;
-constexpr int WWIV_INTERNAL_PROT_YMODEM = 4;
-constexpr int WWIV_INTERNAL_PROT_BATCH = 5;
-constexpr int WWIV_INTERNAL_PROT_ZMODEM = 6;
-constexpr int WWIV_NUM_INTERNAL_PROTOCOLS = 7; // last protocol +1
-
 constexpr int MAX_ARCS = 15;
 constexpr int MAXMAIL = 255;
 
