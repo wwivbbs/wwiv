@@ -94,6 +94,25 @@ private:
   RemoteInfo remote_info_;
 };
 
+// Turns binary mode on (when enable is true) for its lifetime, then restores
+// the mode it found.
+class ScopedBinaryMode {
+public:
+  explicit ScopedBinaryMode(RemoteIO& io, bool enable = true)
+      : io_(io), saved_(io.binary_mode()) {
+    if (enable) {
+      io_.set_binary_mode(true);
+    }
+  }
+  ~ScopedBinaryMode() { io_.set_binary_mode(saved_); }
+  ScopedBinaryMode(const ScopedBinaryMode&) = delete;
+  ScopedBinaryMode& operator=(const ScopedBinaryMode&) = delete;
+
+private:
+  RemoteIO& io_;
+  const bool saved_;
+};
+
 
 } // namespace wwiv::common
 
