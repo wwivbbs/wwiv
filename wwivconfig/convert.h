@@ -53,6 +53,13 @@ struct display_file_rename_t {
  */
 std::vector<display_file_rename_t> rename_width_display_files(const std::filesystem::path& dir);
 
+/**
+ * The directories convert_to_v7 renames display files in: gfilesdir, then each menu set
+ * directory under menudir and its gfiles directory.
+ */
+std::vector<std::filesystem::path> display_file_dirs(const std::filesystem::path& gfilesdir,
+                                                     const std::filesystem::path& menudir);
+
 ShouldContinue do_wwiv_upgrades(local::ui::UIWindow* window, const std::string& bbsdir);
 
 }

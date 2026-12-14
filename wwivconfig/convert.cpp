@@ -550,19 +550,22 @@ std::vector<display_file_rename_t> rename_width_display_files(const std::filesys
   return results;
 }
 
+std::vector<std::filesystem::path> display_file_dirs(const std::filesystem::path& gfilesdir,
+                                                     const std::filesystem::path& menudir) {
+  std::vector<std::filesystem::path> dirs{gfilesdir};
+  for (const auto& d : FindFiles(FilePath(menudir, "*"), FindFiles::FindFilesType::directories)) {
+    const auto menu_set_dir = FilePath(menudir, d.name);
+    dirs.push_back(menu_set_dir);
+    dirs.push_back(FilePath(menu_set_dir, "gfiles"));
+  }
+  return dirs;
+}
+
 // Display file random and size variants. See docs/proposals/random-screens.md
 bool convert_to_v7(UIWindow* window, Config& config) {
   ShowBanner(window, "Updating to 5.10+ v7 format...");
 
-  std::vector<std::filesystem::path> dirs{config.gfilesdir()};
-  for (const auto& d :
-       FindFiles(FilePath(config.menudir(), "*"), FindFiles::FindFilesType::directories)) {
-    const auto menu_set_dir = FilePath(config.menudir(), d.name);
-    dirs.push_back(menu_set_dir);
-    dirs.push_back(FilePath(menu_set_dir, "gfiles"));
-  }
-
-  for (const auto& dir : dirs) {
+  for (const auto& dir : display_file_dirs(config.gfilesdir(), config.menudir())) {
     for (const auto& r : rename_width_display_files(dir)) {
       switch (r.result) {
       case display_file_rename_result_t::renamed:

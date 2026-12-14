@@ -22,6 +22,7 @@
 #include "core/test/file_helper.h"
 #include "wwivconfig/convert.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 
@@ -94,4 +95,52 @@ TEST_F(ConvertDisplayFilesTest, Conflict) {
 
 TEST_F(ConvertDisplayFilesTest, MissingDir) {
   EXPECT_TRUE(rename_width_display_files(FilePath(helper.TempDir(), "nope")).empty());
+}
+
+TEST_F(ConvertDisplayFilesTest, Dirs_GFilesAndEachMenuSet) {
+  ASSERT_TRUE(helper.Mkdir("gfiles"));
+  ASSERT_TRUE(helper.Mkdir("menus"));
+  ASSERT_TRUE(helper.Mkdir("menus/wwiv"));
+  ASSERT_TRUE(helper.Mkdir("menus/wwiv/gfiles"));
+  ASSERT_TRUE(helper.Mkdir("menus/lite"));
+  Create("menus/readme.txt");
+
+  const auto gfiles = FilePath(helper.TempDir(), "gfiles");
+  const auto menus = FilePath(helper.TempDir(), "menus");
+  auto dirs = display_file_dirs(gfiles, menus);
+  ASSERT_FALSE(dirs.empty());
+  EXPECT_EQ(gfiles, dirs.front());
+  std::ranges::sort(dirs);
+  std::vector<std::filesystem::path> expected{
+      gfiles,
+      FilePath(menus, "lite"),
+      FilePath(FilePath(menus, "lite"), "gfiles"),
+      FilePath(menus, "wwiv"),
+      FilePath(FilePath(menus, "wwiv"), "gfiles"),
+  };
+  std::ranges::sort(expected);
+  EXPECT_EQ(expected, dirs);
+}
+
+TEST_F(ConvertDisplayFilesTest, Dirs_NoMenuDir) {
+  const auto gfiles = FilePath(helper.TempDir(), "gfiles");
+  const std::vector<std::filesystem::path> expected{gfiles};
+  EXPECT_EQ(expected, display_file_dirs(gfiles, FilePath(helper.TempDir(), "nope")));
+}
+
+TEST_F(ConvertDisplayFilesTest, RenamesInMenuSetGFiles) {
+  ASSERT_TRUE(helper.Mkdir("menus"));
+  ASSERT_TRUE(helper.Mkdir("menus/wwiv"));
+  ASSERT_TRUE(helper.Mkdir("menus/wwiv/gfiles"));
+  Create("menus/wwiv/main.132.ans");
+  Create("menus/wwiv/gfiles/logoff.160.msg");
+
+  for (const auto& dir : display_file_dirs(FilePath(helper.TempDir(), "gfiles"),
+                                           FilePath(helper.TempDir(), "menus"))) {
+    rename_width_display_files(dir);
+  }
+  EXPECT_TRUE(Exists("menus/wwiv/main.c132.ans"));
+  EXPECT_TRUE(Exists("menus/wwiv/gfiles/logoff.c160.msg"));
+  EXPECT_FALSE(Exists("menus/wwiv/main.132.ans"));
+  EXPECT_FALSE(Exists("menus/wwiv/gfiles/logoff.160.msg"));
 }
