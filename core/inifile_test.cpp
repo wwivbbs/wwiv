@@ -181,3 +181,69 @@ TEST_F(IniFileTest, MultiLine_OnLastLine) {
   EXPECT_EQ("BAR\r\nBAZ", actual) << "A:" << actual;
   ini.Close();
 }
+
+TEST_F(IniFileTest, Single_QuotedValueWithSemicolon) {
+  const auto path = this->CreateIniFile("TEST", {R"(PW_PROMPT="|[10;10HPW:")"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("|[10;10HPW:", ini.value<std::string>("PW_PROMPT"));
+}
+
+TEST_F(IniFileTest, Single_QuotedValueWithSemicolonAndComment) {
+  const auto path = this->CreateIniFile("TEST", {R"(PW_PROMPT="|[10;10HPW:"  ; prompt)"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("|[10;10HPW:", ini.value<std::string>("PW_PROMPT"));
+}
+
+TEST_F(IniFileTest, Single_QuotedValueWithSpaceAndSemicolon) {
+  const auto path = this->CreateIniFile("TEST", {R"(PW_PROMPT="|[10; 10HPW:")"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("|[10; 10HPW:", ini.value<std::string>("PW_PROMPT"));
+}
+
+TEST_F(IniFileTest, Single_UnquotedValueWithSemicolon) {
+  const auto path = this->CreateIniFile("TEST", {"PW_PROMPT= |[10;10HPW:"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("|[10;10HPW:", ini.value<std::string>("PW_PROMPT"));
+}
+
+TEST_F(IniFileTest, Single_UnquotedValueWithSemicolonAndComment) {
+  const auto path = this->CreateIniFile("TEST", {"PW_PROMPT= |[10;10HPW:  ; prompt"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("|[10;10HPW:", ini.value<std::string>("PW_PROMPT"));
+}
+
+TEST_F(IniFileTest, Single_EmptyValueWithComment) {
+  const auto path = this->CreateIniFile("TEST", {"FOO= ; just a comment"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("", ini.value<std::string>("FOO"));
+}
+
+TEST_F(IniFileTest, MultiLine_SingleLineWithSemicolon) {
+  const auto path = this->CreateIniFile("TEST", {R"(PW_PROMPT="""|[10;10HPW:""")", "NEXT=OK"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("|[10;10HPW:", ini.value<std::string>("PW_PROMPT"));
+  EXPECT_EQ("OK", ini.value<std::string>("NEXT"));
+}
+
+TEST_F(IniFileTest, MultiLine_WithSemicolonOnFirstLine) {
+  const auto path =
+      this->CreateIniFile("TEST", {R"(PW_PROMPT="""|[10;10HPW:)", R"(LINE2""")"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ("|[10;10HPW:\r\nLINE2", ini.value<std::string>("PW_PROMPT"));
+}
+
+TEST_F(IniFileTest, Single_UnquotedValueWithQuotedSemicolon) {
+  const auto path =
+      this->CreateIniFile("TEST", {R"(FOO=|{random "a ; b", "c"} ; comment)"});
+  IniFile ini(path, "TEST");
+  ASSERT_TRUE(ini.IsOpen());
+  EXPECT_EQ(R"(|{random "a ; b", "c"})", ini.value<std::string>("FOO"));
+}

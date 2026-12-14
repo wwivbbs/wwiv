@@ -144,12 +144,11 @@ unsigned int RemoteSocketIO::put(unsigned char ch) {
     return 0;
   }
 
-  unsigned char szBuffer[3] = {ch, 0, 0};
-  if (ch == TELNET_OPTION_IAC) {
-    szBuffer[1] = ch;
-  }
-
-  const auto num_sent = send(socket_, reinterpret_cast<char*>(szBuffer), ssize(szBuffer), 0);
+  // One byte, or an escaped IAC (FF FF). Not strlen: a NUL is data too
+  // (Ymodem's block 0, binary files).
+  const unsigned char buffer[2] = {ch, ch};
+  const int len = ch == TELNET_OPTION_IAC ? 2 : 1;
+  const auto num_sent = send(socket_, reinterpret_cast<const char*>(buffer), len, 0);
   if (num_sent == SOCKET_ERROR) {
     return 0;
   }

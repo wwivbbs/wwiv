@@ -95,7 +95,11 @@ struct chain_t {
   bool local_only{false};
   bool multi_user{false};
   bool local_console_cp437{false};
-  
+  // Pass data through unchanged (EFLAG_BINARY), as file transfer programs
+  // need. In the socket modes the caller's input keeps its NUL bytes; in
+  // STDIO mode (Unix) the program's output isn't given CR LF line endings.
+  // The other modes ignore it.
+  bool binary{false};
 
   // who registered
   std::set<int16_t> regby;
@@ -130,6 +134,8 @@ public:
   bool Save();
 
   [[nodiscard]] static uint16_t to_ansir(const chain_t& c);
+  /** Whether chain_t::binary does anything in exec mode m. */
+  [[nodiscard]] static bool binary_applies(chain_exec_mode_t m);
     [[nodiscard]] static uint32_t to_exec_flags(const chain_t& c);
     [[nodiscard]] static uint32_t to_exec_flags(chain_exec_mode_t m);
 
