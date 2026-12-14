@@ -63,6 +63,7 @@
 #include "sdk/names.h"
 #include "sdk/status.h"
 #include "sdk/user_password.h"
+#include "sdk/usermanager.h"
 #include "sdk/net/networks.h"
 
 #include <algorithm>
@@ -258,6 +259,24 @@ static std::optional<logon_password_t> VerifyPassword(const std::string& remote_
 }
 
 /**
+ * Makes sure the one-time backup of user.lst exists before a password hash is
+ * written. wwivconfig makes this backup when it upgrades the config, but the
+ * BBS can run the new version without wwivconfig having been run first.
+ * Returns false if the backup is missing and could not be made.
+ */
+static bool EnsureUserLstBackupBeforePasswordHash(int usernum) {
+  if (backup_user_lst_before_password_hash(a()->config()->datadir())) {
+    return true;
+  }
+  // Skip the hash update for this logon, so no plain text password is
+  // replaced until the backup exists. The update is tried again at the
+  // next logon.
+  LOG(ERROR) << "Not updating the password hash for user #" << usernum
+             << " because user.lst could not be backed up first.";
+  return false;
+}
+
+/**
  * Called after a good logon. If the password does not meet the wwiv.ini
  * password policy, offers (PW_PROMPT_UPGRADE) or requires (PW_FORCE_UPGRADE)
  * a new one. Otherwise moves a legacy password into hashed storage, or
@@ -302,6 +321,9 @@ static void UpdateLogonPassword(const logon_password_t& p) {
   if (action == logon_password_action_t::migrate) {
     // This also replaces the legacy plain text userrec::pw with random
     // characters.
+    if (!EnsureUserLstBackupBeforePasswordHash(usernum)) {
+      return;
+    }
     if (migrate_legacy_password(a()->user()->data, p.password, policy.iterations)) {
       a()->WriteCurrentUser();
       LOG(INFO) << "Moved the password for user #" << usernum << " to hashed storage.";

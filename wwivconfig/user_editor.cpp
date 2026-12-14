@@ -320,6 +320,15 @@ void user_editor(const wwiv::sdk::Config& config) {
         items.Run();
         if (dialog_yn(items.window(), "Save User?")) {
           if (!new_password.empty()) {
+            // wwivconfig backs up user.lst when it upgrades the config, but
+            // make sure that backup exists before replacing the plain text
+            // password, in case that backup failed.
+            if (!wwiv::sdk::backup_user_lst_before_password_hash(config.datadir())) {
+              messagebox(items.window(), "Unable to back up user.lst. Password not changed.");
+              new_password.clear();
+            }
+          }
+          if (!new_password.empty()) {
             // This also replaces the legacy plain text userrec::pw with random
             // characters, so none is left in user.lst.
             if (!wwiv::sdk::set_user_password(user, new_password, policy)) {

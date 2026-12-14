@@ -38,6 +38,7 @@
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
 #include "sdk/user_password.h"
+#include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include "sdk/wwivcolors.h"
 #include "sdk/acs/expr.h"
@@ -82,7 +83,7 @@ void write_and_log(UIWindow* window, const std::string& m) {
 
 int final_wwiv_config_dat_version() {
   // TODO(rushfan): Update when we add a new version.
-  return 6;
+  return 7;
 }
 
 
@@ -531,6 +532,21 @@ bool convert_to_v6(UIWindow* window, Config& config) {
   return true;
 }
 
+// Backs up user.lst once, before this version starts hashing passwords.
+// Hashing replaces the plain text userrec::pw, and UserManager::writeuser
+// overwrites user.lst in place without a backup, so this copy is the only way
+// back to the plain text passwords. It is never overwritten once it exists.
+static bool convert_to_v7(UIWindow* window, Config& config) {
+  ShowBanner(window, "Backing up user.lst before password hashing...");
+  if (!backup_user_lst_before_password_hash(config.datadir())) {
+    messagebox(window, "Unable to back up user.lst before password hashing.");
+    // Leave the revision alone so the backup is tried again next time.
+    return false;
+  }
+  config.config_revision_number(7);
+  return true;
+}
+
 static config_upgrade_state_t ensure_latest_5x_config(UIWindow* window, Config& config) {
   const auto config_revision_number = config.config_revision_number();
   VLOG(1) << "ensure_latest_5x_config: desired version=" << config_revision_number;
@@ -568,6 +584,11 @@ static config_upgrade_state_t ensure_latest_5x_config(UIWindow* window, Config& 
     // Newuser info by-field.
     LOG(INFO) << "ensure_latest_5x_config: converting to v6";
     convert_to_v6(window, config);
+  }
+  if (config_revision_number < 7) {
+    // One-time backup of user.lst before passwords are hashed.
+    LOG(INFO) << "ensure_latest_5x_config: converting to v7";
+    convert_to_v7(window, config);
   }
   VLOG(1) << "ensure_latest_5x_config: UPGRADED";
   return config_upgrade_state_t::upgraded;

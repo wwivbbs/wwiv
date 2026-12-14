@@ -93,6 +93,7 @@ set(test_sources
   "ssm_test.cpp"
   "subxtr_test.cpp"
   "user_test.cpp"
+  "usermanager_test.cpp"
   "user_password_test.cpp"
   "wwivd_config_test.cpp"
 

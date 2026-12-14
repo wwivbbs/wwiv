@@ -486,6 +486,13 @@ std::optional<std::string> input_new_password(bool confirm, bool allow_cancel) {
 std::optional<std::string> input_pw() { return input_new_password(false, false); }
 
 bool save_current_user_password(const std::string& password) {
+  // A password change also replaces the plain text userrec::pw, so make sure
+  // the one-time backup of user.lst exists first.
+  if (!backup_user_lst_before_password_hash(a()->config()->datadir())) {
+    LOG(ERROR) << "Not saving the password for user #" << a()->sess().user_num()
+               << " because user.lst could not be backed up first.";
+    return false;
+  }
   // This also replaces userrec::pw with random characters.
   if (!set_user_password(a()->user()->data, password, a()->password_policy())) {
     LOG(ERROR) << "Unable to save the password for user #" << a()->sess().user_num();
