@@ -109,3 +109,24 @@ TEST(Cp437Test, Utf8ToCp437_RoundTrip) {
   }
   EXPECT_EQ(all, utf8_to_cp437(utf8));
 }
+
+TEST(Cp437Test, LongString) {
+  // Longer than the old fixed 3073 byte buffer once encoded.
+  const std::string in(2000, '\xdb');
+  const auto s = cp437_to_utf8(in);
+  ASSERT_EQ(6000u, s.size());
+  EXPECT_EQ("\xE2\x96\x88", s.substr(5997));
+}
+
+TEST(Cp437Test, IgnoresLocale) {
+  // The output is UTF-8 even in the "C" locale, as when LANG is unset.
+  const std::string saved = std::setlocale(LC_CTYPE, nullptr);
+  std::setlocale(LC_CTYPE, "C");
+  char c[8];
+  const auto n = cp437_to_utf8(0xfe, c);
+  const auto s = cp437_to_utf8("\xdb\x82");
+  std::setlocale(LC_CTYPE, saved.c_str());
+  EXPECT_EQ(3, n);
+  EXPECT_STREQ("\xe2\x96\xa0", c);
+  EXPECT_EQ("\xE2\x96\x88\xC3\xA9", s);
+}
