@@ -45,7 +45,10 @@ public:
   friend std::ostream& operator<<(std::ostream& os, const ip_address& u);
   
 private:
-  char data_[16]{};
+  // No default member initializer: that would make the default constructor
+  // non-trivial, and so the on-disk records holding an ip_address (userrec).
+  // ip_address() value-initializes, which zeroes it.
+  char data_[16];
 };
 
 inline bool operator==(const ip_address& lhs, const ip_address& rhs) {

@@ -48,6 +48,10 @@ using namespace wwiv::strings;
 static_assert(sizeof(ip_address) == 16, "ip_address == 16");
 static_assert(std::is_trivially_copyable<ip_address>::value == true,
               "ip_address !is_trivially_copyable");
+// userrec (sdk/vardec.h) holds an ip_address and is memset and read from
+// disk, so keep it trivial.
+static_assert(std::is_trivially_default_constructible_v<ip_address>,
+              "ip_address !is_trivially_default_constructible");
 static_assert(std::is_standard_layout<ip_address>::value == true,
               "ip_address !is_trivially_copyable");
 

@@ -32,7 +32,6 @@ Line numbers are as of commit 11adbaf.
 - [x] **`core/ip_address.cpp`:**
   - Line 70: `std::string s = inet_ntop(...)` is undefined behaviour when `inet_ntop` returns null.
   - Line 59 / `core/ip_address.h:30`: `ip_address(char* data)` reads 16 bytes from a pointer with no size. Fixed: it takes `std::array<uint8_t, 16>`.
-  - `ip_address()` left its bytes uninitialized, so `empty()` on a default-constructed address read garbage. Fixed: zero-initialized.
 - [x] **Signed `char` passed to `<cctype>`.** Undefined behaviour for CP437 bytes above 0x7F, and an assertion in the MSVC debug CRT. Fix: one `unsigned char` helper (`StringUpperCase` already does this right), used everywhere:
   - `iequals` (`core/strings.cpp:75`)
   - `ifind_first` (`core/strings.cpp:526`)

@@ -91,7 +91,7 @@ TEST_F(IpAddressTest, FromBytes) {
   EXPECT_EQ(a, ip_address::from_string("192.168.1.2").value());
 }
 
-TEST_F(IpAddressTest, DefaultIsZeroed) {
-  // data_ used to be left uninitialized, so empty() read garbage.
+TEST_F(IpAddressTest, ValueInitializedIsZero) {
+  // ip_address() value-initializes, which zeroes all 16 bytes.
   EXPECT_EQ(ip_address(std::array<uint8_t, 16>{}), ip_address());
 }
