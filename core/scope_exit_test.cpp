@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "gtest/gtest.h"
 #include "core/scope_exit.h"
+#include <utility>
 
 using wwiv::core::ScopeExit;
 using wwiv::core::finally;
@@ -56,4 +57,53 @@ TEST(ScopeExitTest, Swap) {
     ASSERT_FALSE(committed);
   }
   ASSERT_TRUE(committed);
+}
+
+TEST(ScopeExitTest, MoveConstruct_RunsOnce) {
+  // The moved-from guard used to keep invoke_ set, call its now-empty
+  // std::function on exit and terminate.
+  auto count = 0;
+  {
+    ScopeExit<> a([&] { ++count; });
+    ScopeExit<> b(std::move(a));
+    EXPECT_EQ(0, count);
+  }
+  EXPECT_EQ(1, count);
+}
+
+TEST(ScopeExitTest, MoveConstruct_Finally) {
+  auto count = 0;
+  {
+    auto a = finally([&] { ++count; });
+    auto b = std::move(a);
+    EXPECT_EQ(0, count);
+  }
+  EXPECT_EQ(1, count);
+}
+
+TEST(ScopeExitTest, MoveAssign) {
+  // Move assignment used to call the function instead of assigning it.
+  auto first = 0;
+  auto second = 0;
+  {
+    ScopeExit<> a([&] { ++first; });
+    ScopeExit<> b([&] { ++second; });
+    a = std::move(b);
+    // a's own function runs when it is replaced.
+    EXPECT_EQ(1, first);
+    EXPECT_EQ(0, second);
+  }
+  EXPECT_EQ(1, first);
+  EXPECT_EQ(1, second);
+}
+
+TEST(ScopeExitTest, MoveAssign_FromEmpty) {
+  auto count = 0;
+  {
+    ScopeExit<> a([&] { ++count; });
+    ScopeExit<> empty;
+    a = std::move(empty);
+    EXPECT_EQ(1, count);
+  }
+  EXPECT_EQ(1, count);
 }

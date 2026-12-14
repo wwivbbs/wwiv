@@ -56,8 +56,9 @@ std::ostream& operator<<(std::ostream& os, const ip_address& a) {
   return os;
 }
 
-ip_address::ip_address(char* data) { 
-  memcpy(data_, data, 16); 
+ip_address::ip_address(const std::array<uint8_t, 16>& data) {
+  static_assert(sizeof(data_) == std::tuple_size_v<std::array<uint8_t, 16>>);
+  memcpy(data_, data.data(), sizeof(data_));
 }
 
 std::string ip_address::to_string() const {
@@ -67,7 +68,11 @@ std::string ip_address::to_string() const {
 #else
   auto af = AF_INET6; 
 #endif
-  std::string s = inet_ntop(af, &data_, buf, sizeof(buf));
+  const auto* p = inet_ntop(af, &data_, buf, sizeof(buf));
+  if (p == nullptr) {
+    return {};
+  }
+  std::string s{p};
   if (starts_with(s, "::ffff:") && s.find('.') != std::string::npos) {
     // Even though we store it IPv6 internally, display as IPv4
     return s.substr(7);
@@ -85,7 +90,7 @@ bool ip_address::empty() const {
 }
 
 std::optional<ip_address> ip_address::from_string(const std::string& s) { 
-  char d[16];
+  std::array<uint8_t, 16> d{};
   auto addr{s};
   if (s.length() < 2) {
     return std::nullopt;
@@ -95,11 +100,11 @@ std::optional<ip_address> ip_address::from_string(const std::string& s) {
     addr = wwiv::strings::StrCat("0:0:0:0:0:FFFF:", s);
   }
 #ifdef __OS2__
-  memset(&d, 0x00, 10);
+  memset(d.data(), 0x00, 10);
   memset(&d[10], 0x01, 2);
   const auto ret = inet_pton(AF_INET, addr.c_str(), &d[12]);
 #else
-  const auto ret = inet_pton(AF_INET6, addr.c_str(), &d);
+  const auto ret = inet_pton(AF_INET6, addr.c_str(), d.data());
 #endif
   if (ret != 1) {
     LOG(INFO) << "result code: " << ret;

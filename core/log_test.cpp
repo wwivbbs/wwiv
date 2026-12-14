@@ -63,3 +63,45 @@ TEST_F(LogTest, Smoke) {
   EXPECT_EQ("2018-01-01 21:12:00,530 INFO  Hello World!", info->log_lines.front());
   EXPECT_TRUE(warning->log_lines.empty());
 }
+
+TEST_F(LogTest, LogIf) {
+  LOG_IF(false, INFO) << "not logged";
+  LOG_IF(true, INFO) << "logged";
+  ASSERT_EQ(1, wwiv::stl::ssize(info->log_lines));
+  EXPECT_EQ("2018-01-01 21:12:00,530 INFO  logged", info->log_lines.front());
+}
+
+// LOG_IF and CHECK used to expand to a bare `if`, so an `else` after them bound
+// to the macro's `if` instead of the caller's.
+TEST_F(LogTest, LogIf_ElseBindsToCallersIf) {
+  auto else_taken = false;
+  if (false)
+    LOG_IF(true, INFO) << "not logged";
+  else
+    else_taken = true;
+  EXPECT_TRUE(else_taken);
+  EXPECT_TRUE(info->log_lines.empty());
+}
+
+TEST_F(LogTest, Check_ElseBindsToCallersIf) {
+  auto else_taken = false;
+  if (false)
+    CHECK(true) << "not reached";
+  else
+    else_taken = true;
+  EXPECT_TRUE(else_taken);
+}
+
+TEST_F(LogTest, Check_Passes) {
+  const int one = 1;
+  const int* p = &one;
+  CHECK(p != nullptr) << "not logged";
+  CHECK_EQ(2, 1 + 1) << "not logged";
+  CHECK_NOTNULL(p);
+  EXPECT_TRUE(info->log_lines.empty());
+}
+
+TEST(LogDeathTest, Check_Fails) {
+  EXPECT_DEATH(CHECK(1 + 1 == 3) << "boom", "");
+  EXPECT_DEATH(CHECK_EQ(2, 3), "");
+}

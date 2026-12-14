@@ -19,6 +19,8 @@
 #include "gtest/gtest.h"
 
 #include "core/ip_address.h"
+#include <array>
+#include <cstdint>
 #include <sstream>
 #include <string>
 
@@ -73,4 +75,23 @@ TEST_F(IpAddressTest, Equality) {
 
   EXPECT_NE(ip4, ip6);
   EXPECT_NE(ip4, ip4dif);
+}
+
+TEST_F(IpAddressTest, FromBytes) {
+  std::array<uint8_t, 16> d{};
+  d[10] = 0xff;
+  d[11] = 0xff;
+  d[12] = 192;
+  d[13] = 168;
+  d[14] = 1;
+  d[15] = 2;
+  const ip_address a(d);
+  EXPECT_FALSE(a.empty());
+  EXPECT_EQ("192.168.1.2", a.to_string());
+  EXPECT_EQ(a, ip_address::from_string("192.168.1.2").value());
+}
+
+TEST_F(IpAddressTest, DefaultIsZeroed) {
+  // data_ used to be left uninitialized, so empty() read garbage.
+  EXPECT_EQ(ip_address(std::array<uint8_t, 16>{}), ip_address());
 }

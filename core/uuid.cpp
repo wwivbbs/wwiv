@@ -22,6 +22,7 @@
 #include <array>
 #include <iomanip>
 #include <ios>
+#include <limits>
 #include <random>
 #include <sstream>
 
@@ -82,7 +83,7 @@ std::string uuid_t::to_string() const {
 }
 
 int from_single_hex_byte(const char r) {
-  const auto b = std::tolower(r);
+  const auto b = std::tolower(static_cast<unsigned char>(r));
   if (b >= 'a' && b <= 'f') {
     return b - 'a' + 10;
   }
@@ -137,10 +138,14 @@ int uuid_t::variant() const {
 }
 
 uuid_t uuid_generator::generate() {
-  std::mt19937 gen(rd_());
+  // Take every word straight from random_device. Seeding a new mt19937 from
+  // one 32-bit value on each call would allow only 2^32 different UUIDs, so
+  // collisions would be expected after about 65,000 of them.
+  static_assert(std::random_device::max() - std::random_device::min() ==
+                std::numeric_limits<uint32_t>::max());
   std::array<uint8_t, 16> data{};
   for (auto i = 0; i < 4; i++) {
-    const auto u = distribution_(gen);
+    const auto u = static_cast<uint32_t>(rd_());
     data[(i * 4) + 0] = (u >> 24) & 0xff;
     data[(i * 4) + 1] = (u >> 16) & 0xff;
     data[(i * 4) + 2] = (u >> 8) & 0xff;

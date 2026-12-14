@@ -19,6 +19,8 @@
 #ifndef INCLUDED_CORE_IP_ADDRESS_H
 #define INCLUDED_CORE_IP_ADDRESS_H
 
+#include <array>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -27,7 +29,8 @@ namespace wwiv::core {
 
 class ip_address final {
 public:
-  explicit ip_address(char* data);
+  /** The address's 16 bytes, in network byte order (IPv4 as ::ffff:a.b.c.d). */
+  explicit ip_address(const std::array<uint8_t, 16>& data);
   ip_address() = default;
   ~ip_address() = default;
 
@@ -42,7 +45,7 @@ public:
   friend std::ostream& operator<<(std::ostream& os, const ip_address& u);
   
 private:
-  char data_[16];
+  char data_[16]{};
 };
 
 inline bool operator==(const ip_address& lhs, const ip_address& rhs) {

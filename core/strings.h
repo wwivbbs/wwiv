@@ -20,6 +20,7 @@
 #define INCLUDED_CORE_STRINGS_H
 
 // ReSharper disable once CppUnusedIncludeDirective
+#include <cstdlib> // strtoll, strtoull
 #include <cstring> // strncpy
 // ReSharper disable once CppUnusedIncludeDirective
 #include <ctime>   // struct tm
@@ -241,45 +242,87 @@ template <typename A, typename... Args> std::string StrCat(const A& a, const Arg
   /** returns a copy of orig trimmed to size, excluding colors. */
   std::string trim_to_size(const std::string& orig, int size);
 
+  namespace internal {
+  /**
+   * toupper/tolower for a character held in T.
+   *
+   * The <cctype> functions take an unsigned char value (or EOF), but char is
+   * signed on most platforms, so a CP437 byte above 0x7F would be passed as a
+   * negative number: undefined behaviour, and an assertion in MSVC's debug CRT.
+   * The result keeps the caller's signedness, and a value that isn't a
+   * character (such as a key code above 0xFF) is returned unchanged.
+   */
+  template <bool Upper, class T> T change_case(const T a) {
+    auto f = [](unsigned char c) { return Upper ? ::toupper(c) : ::tolower(c); };
+    if constexpr (sizeof(T) == 1) {
+      return static_cast<T>(f(static_cast<unsigned char>(a)));
+    } else {
+      if constexpr (std::is_signed_v<T>) {
+        if (a < 0) {
+          if (a < std::numeric_limits<signed char>::min()) {
+            return a;
+          }
+          return static_cast<T>(static_cast<signed char>(f(static_cast<unsigned char>(a))));
+        }
+      }
+      if (a > std::numeric_limits<unsigned char>::max()) {
+        return a;
+      }
+      return static_cast<T>(f(static_cast<unsigned char>(a)));
+    }
+  }
+  } // namespace internal
+
   /** Type-safe version of toupper */
   template<class T, typename = std::enable_if_t<std::is_convertible_v<T, char>, char>>
-  T to_upper_case(const T a) { return static_cast<T>(::toupper(a)); }
+  T to_upper_case(const T a) { return internal::change_case<true>(a); }
 
   template<class T>
   std::enable_if_t<std::is_convertible_v<T, char>, char>
-  to_upper_case_char(const T a) { return static_cast<T>(::toupper(a)); }
+  to_upper_case_char(const T a) { return static_cast<char>(internal::change_case<true>(a)); }
 
   /** Type safe version of toupper */
   template<class T, typename = std::enable_if_t<std::is_convertible_v<T, char>, char>>
-  T to_lower_case(const T a) { return static_cast<T>(::tolower(a)); }
+  T to_lower_case(const T a) { return internal::change_case<false>(a); }
 
   template<class T>
   std::enable_if_t<std::is_convertible_v<T, char>, char>
-  to_lower_case_char(const T a) { return static_cast<T>(::tolower(a)); }
+  to_lower_case_char(const T a) { return static_cast<char>(internal::change_case<false>(a)); }
 
+  /**
+   * Converts the number at the start of s to T, like strtoul: leading
+   * whitespace is skipped and anything after the number is ignored, so
+   * "12/25/99" is 12. Returns 0 if s doesn't start with a number. Values out of
+   * T's range, including any negative number, saturate at T's limits.
+   */
   template <typename T, typename std::enable_if<std::is_unsigned<T>::value, T>::type* = nullptr>
   T to_number(const std::string& s, int b = 10) {
-    char* end;
-    auto result = strtoul(s.c_str(), &end, b);
-    if (errno == ERANGE) {
-      return 0;
+    // strtoull accepts a minus sign and negates the result, so "-1" would
+    // come back as the largest value.
+    if (const auto start = s.find_first_not_of(" \t\n\v\f\r");
+        start != std::string::npos && s[start] == '-') {
+      return std::numeric_limits<T>::min();
     }
+    // On overflow strtoull returns ULLONG_MAX, which saturates below; errno
+    // isn't needed (and isn't reset by strtoull when it succeeds).
+    const auto result = std::strtoull(s.c_str(), nullptr, b);
     if (result > std::numeric_limits<T>::max()) {
       return std::numeric_limits<T>::max();
-    }
-    if (result < std::numeric_limits<T>::min()) {
-      return std::numeric_limits<T>::min();
     }
     return static_cast<T>(result);
   }
 
+  /**
+   * Converts the number at the start of s to T, like strtol: leading
+   * whitespace is skipped and anything after the number is ignored, so
+   * "12/25/99" is 12. Returns 0 if s doesn't start with a number. Values out of
+   * T's range saturate at T's limits.
+   */
   template <typename T, typename std::enable_if<std::is_signed<T>::value, T>::type* = nullptr>
   T to_number(const std::string& s, int b = 10) {
-    char* end;
-    auto result = strtol(s.c_str(), &end, b);
-    if (errno == ERANGE) {
-      return 0;
-    }
+    // strtoll, not strtol: long is 32 bits on Windows. On overflow it returns
+    // LLONG_MIN or LLONG_MAX, which saturate below.
+    const auto result = std::strtoll(s.c_str(), nullptr, b);
     if (result > std::numeric_limits<T>::max()) {
       return std::numeric_limits<T>::max();
     }
