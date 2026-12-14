@@ -188,7 +188,13 @@ private:
   // a trailing \x1 by to_lines(true)).  Overflow flows into continuation
   // lines, wrapping at word boundaries; a new line is added only at the
   // end of the paragraph.  The cursor stays on the same logical character.
-  bool reflow_paragraph();
+  // A space is put back at a soft wrap only between two words, never inside
+  // a long word that was split at the right edge.  Callers that join at a
+  // hard break add the space themselves.  Returns false and
+  // leaves the lines alone if the result would not fit in maxli() lines.
+  // If first_line is not null, it is set to the first line of the paragraph,
+  // which can be above the current line, so callers can redraw from there.
+  bool reflow_paragraph(int* first_line = nullptr);
   // Keep cy and top_line consistent with curli, and cy inside the viewport.
   void sync_viewport();
 

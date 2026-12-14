@@ -19,6 +19,7 @@
 #include "bbs/bbs.h"
 #include "bbs/prot/zmodem.h"
 #include "bbs/prot/zmutil.h"
+#include "bbs/srsend.h"
 #include "common/input.h"
 #include "common/output.h"
 #include "common/remote_io.h"
@@ -94,7 +95,7 @@ static void ProcessLocalKeyDuringZmodem() {
   }
 }
 
-bool NewZModemSendFile(const std::filesystem::path& path) {
+zmodem_send_result_t NewZModemSendFile(const std::filesystem::path& path) {
   ZModem info{};
   info.ifd = info.ofd = -1;
   info.zrinitflags = 0;
@@ -110,7 +111,7 @@ bool NewZModemSendFile(const std::filesystem::path& path) {
   auto done = doIO(&info);
   if (done != ZmDone) {
     zmodemlog("Returning False from doIO After ZModemTInit\r\n");
-    return false;
+    return zmodem_send_result_t::failed;
   }
 
   uint8_t f0 = ZCBIN;
@@ -137,9 +138,9 @@ bool NewZModemSendFile(const std::filesystem::path& path) {
     ZModemWindowXferStatus("ERROR FileName '{}' is too long", file_name);
     break;
   case ZmDone:
-    return true;
+    return zmodem_send_result_t::sent;
   default:
-    return false;
+    return zmodem_send_result_t::failed;
   }
 
   if (!done) {
@@ -149,7 +150,7 @@ bool NewZModemSendFile(const std::filesystem::path& path) {
 #endif
   }
   if (done != ZmDone) {
-    return false;
+    return zmodem_send_result_t::failed;
   }
 
   sleep_for(milliseconds(500)); // Kludge -- Byte thinks this may help on his system
@@ -159,7 +160,14 @@ bool NewZModemSendFile(const std::filesystem::path& path) {
     done = doIO(&info);
   }
 
-  return done == ZmDone;
+  if (info.fileSkipped) {
+    // The receiver refused the file (say, it already has it). The
+    // session still ends normally, but nothing was sent.
+    zmodemlog("NewZModemSendFile: receiver skipped {}\n", file_name);
+    ZModemWindowXferStatus("Receiver skipped: {}", file_name);
+    return zmodem_send_result_t::skipped;
+  }
+  return done == ZmDone ? zmodem_send_result_t::sent : zmodem_send_result_t::failed;
 }
 
 bool NewZModemReceiveFile(const std::filesystem::path& path){

@@ -279,6 +279,7 @@ template <typename F> static void drain_door_output(SOCKET sock, char* buf, size
 }
 
 pump_socket_result_t ExecSocket::pump_socket(EXEC_SOCKET_HANDLE hProcess, SOCKET sock, wwiv::common::RemoteIO& io) {
+  wwiv::common::ScopedBinaryMode binary_mode(io, binary_);
   if (wwivfoss_) {
     return pump_socket_wwivfoss(hProcess, sock, io);
   }

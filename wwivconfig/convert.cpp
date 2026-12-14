@@ -51,6 +51,7 @@
 
 #include <cstring>
 #include <filesystem>
+#include <regex>
 
 using namespace wwiv::core;
 using namespace wwiv::local::ui;
@@ -83,7 +84,7 @@ void write_and_log(UIWindow* window, const std::string& m) {
 
 int final_wwiv_config_dat_version() {
   // TODO(rushfan): Update when we add a new version.
-  return 7;
+  return 8;
 }
 
 
@@ -532,18 +533,100 @@ bool convert_to_v6(UIWindow* window, Config& config) {
   return true;
 }
 
+std::vector<display_file_rename_t> rename_width_display_files(const std::filesystem::path& dir) {
+  // Only names printfile could display: the base has no dots.
+  static const std::regex width_re(R"(^([^.]+)\.(\d{1,6})\.(ans|b&w|msg)$)", std::regex::icase);
+  // FindFiles lists the whole directory before any file is renamed.
+  std::vector<display_file_rename_t> results;
+  for (const auto& f : FindFiles(FilePath(dir, "*"), FindFiles::FindFilesType::files,
+                                 FindFiles::WinNameType::long_name)) {
+    std::smatch m;
+    if (!std::regex_match(f.name, m, width_re)) {
+      continue;
+    }
+    const auto from = FilePath(dir, f.name);
+    const auto to =
+        FilePath(dir, StrCat(m[1].str(), ".c", to_number<int>(m[2].str()), ".", m[3].str()));
+    if (File::Exists(to)) {
+      results.push_back({from, to, display_file_rename_result_t::exists});
+    } else {
+      results.push_back({from, to,
+                         File::Rename(from, to) ? display_file_rename_result_t::renamed
+                                                : display_file_rename_result_t::failed});
+    }
+  }
+  return results;
+}
+
+std::vector<std::filesystem::path> display_file_dirs(const std::filesystem::path& gfilesdir,
+                                                     const std::filesystem::path& menudir) {
+  std::vector<std::filesystem::path> dirs{gfilesdir};
+  for (const auto& d : FindFiles(FilePath(menudir, "*"), FindFiles::FindFilesType::directories)) {
+    const auto menu_set_dir = FilePath(menudir, d.name);
+    dirs.push_back(menu_set_dir);
+    dirs.push_back(FilePath(menu_set_dir, "gfiles"));
+  }
+  return dirs;
+}
+
+// Display file random and size variants. See docs/proposals/random-screens.md
+bool convert_to_v7(UIWindow* window, Config& config) {
+  ShowBanner(window, "Updating to 5.10+ v7 format...");
+
+  // Files left with old width names would become random versions at revision 7, so don't
+  // record it until every one is renamed. The next run of wwivconfig tries again.
+  auto unresolved = 0;
+  for (const auto& dir : display_file_dirs(config.gfilesdir(), config.menudir())) {
+    for (const auto& r : rename_width_display_files(dir)) {
+      switch (r.result) {
+      case display_file_rename_result_t::renamed:
+        write_and_log(window,
+                      StrCat("Renamed ", r.from.string(), " to ", r.to.filename().string()));
+        break;
+      case display_file_rename_result_t::exists:
+        ++unresolved;
+        write_and_log(window, StrCat("Not renaming ", r.from.string(), ": ",
+                                     r.to.filename().string(), " already exists"));
+        break;
+      case display_file_rename_result_t::failed:
+        ++unresolved;
+        write_and_log(
+            window, StrCat("Unable to rename ", r.from.string(), " to ", r.to.filename().string()));
+        break;
+      }
+    }
+    if (File::Exists(FilePath(dir, "welcome.0"))) {
+      write_and_log(window, StrCat("Note: ", dir.string(),
+                                   " has random welcome screens named welcome.0, welcome.1, "
+                                   "...; consider renaming them to welcome.ans, welcome.1.ans, "
+                                   "... (or .msg)"));
+    }
+  }
+
+  if (unresolved > 0) {
+    write_and_log(window, StrCat("Not updating to v7: ", unresolved,
+                                 " display file(s) could not be renamed. Rename or remove them "
+                                 "and run wwivconfig again."));
+    return false;
+  }
+
+  // Mark config.dat as upgraded.
+  config.config_revision_number(kConfigRevisionDisplayFileVariants);
+  return true;
+}
+
 // Backs up user.lst once, before this version starts hashing passwords.
 // Hashing replaces the plain text userrec::pw, and UserManager::writeuser
 // overwrites user.lst in place without a backup, so this copy is the only way
 // back to the plain text passwords. It is never overwritten once it exists.
-static bool convert_to_v7(UIWindow* window, Config& config) {
+static bool convert_to_v8(UIWindow* window, Config& config) {
   ShowBanner(window, "Backing up user.lst before password hashing...");
   if (!backup_user_lst_before_password_hash(config.datadir())) {
     messagebox(window, "Unable to back up user.lst before password hashing.");
     // Leave the revision alone so the backup is tried again next time.
     return false;
   }
-  config.config_revision_number(7);
+  config.config_revision_number(8);
   return true;
 }
 
@@ -585,10 +668,17 @@ static config_upgrade_state_t ensure_latest_5x_config(UIWindow* window, Config& 
     LOG(INFO) << "ensure_latest_5x_config: converting to v6";
     convert_to_v6(window, config);
   }
-  if (config_revision_number < 7) {
-    // One-time backup of user.lst before passwords are hashed.
+  if (config_revision_number < kConfigRevisionDisplayFileVariants) {
+    // Display file random and size variants.
     LOG(INFO) << "ensure_latest_5x_config: converting to v7";
     convert_to_v7(window, config);
+  }
+  // Skip this if v7 could not finish, so wwivconfig retries v7 on its next run.
+  if (config_revision_number < 8 &&
+      config.config_revision_number() >= kConfigRevisionDisplayFileVariants) {
+    // One-time backup of user.lst before passwords are hashed.
+    LOG(INFO) << "ensure_latest_5x_config: converting to v8";
+    convert_to_v8(window, config);
   }
   VLOG(1) << "ensure_latest_5x_config: UPGRADED";
   return config_upgrade_state_t::upgraded;
