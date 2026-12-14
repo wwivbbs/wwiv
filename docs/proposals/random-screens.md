@@ -1,6 +1,6 @@
 # Proposal: random and terminal-size variants for every display file
 
-Status: draft
+Status: implemented
 
 ## Problem
 
@@ -52,7 +52,7 @@ An explicit name with an extension (`printfile("foo.ans")`) is still shown as-is
 
 ## Where it applies
 
-Everything that goes through `CreateFullPathToPrint` in `common/printfile.cpp`: `printfile()`, menu-set menus (`bbs/menus/mainmenu.cpp`), help files, and so on. Every screen gets random and size variants with no per-screen code. `Output::printfile_random` and its one call at logon go away; the welcome screen becomes a normal `printfile("welcome")`.
+Everything that goes through `CreateFullPathToPrint` in `common/printfile.cpp`: `printfile()`, menu-set menus (`bbs/menus/mainmenu.cpp`), help files, and so on. Every screen gets random and size variants with no per-screen code. The welcome screen becomes a normal `printfile("welcome")`; `Output::printfile_random` stays only as the fallback for old extensionless `welcome.N` files (see Compatibility).
 
 ## Compatibility
 
@@ -60,16 +60,18 @@ wwivconfig converts existing files as a new upgrade step (config revision 7, `co
 
 - **Old width names**: in the main `gfiles` directory and in every menu set's directory and its `gfiles` directory, rename `<base>.<N>.<ext>` (`.ans`, `.b&w`, `.msg`) to `<base>.c<N>.<ext>`. Under the old rules every such number was a minimum width, so screens look exactly as they did before. That includes files a sysop named `welcome.001.ans` while trying to get random screens; they become `welcome.c1.ans`, and can then be renamed to `welcome.1.ans` to make them random.
 - **Old random welcome names** (`welcome.0`, `welcome.1`, ... with no extension): not renamed, because WWIV can't tell whether they are ANSI or plain text. The welcome screen keeps showing them as it does today when no new-style welcome files exist, and wwivconfig logs a note suggesting `welcome.ans`, `welcome.1.ans`, ....
-- If the new name already exists, the file is left alone and the conflict is logged. Each rename is logged.
+- If the new name already exists, or a rename fails, the file is left alone, the problem is logged, and the config stays below revision 7 so the BBS keeps reading the old name as a width. wwivconfig tries again the next time it runs. Each rename is logged.
+- Before revision 7, a bare-number width file is only used when the plain file (`<base>.<ext>`) also exists, as before.
 - Until a BBS has been upgraded to revision 7, the BBS keeps reading a bare number as a width. So running the new `bbs` before `wwivconfig` doesn't turn old width screens into random ones.
 - WWIV's own shipped files use the new names, e.g. `gfiles/fs_msgread.c120.msg`.
 - Sysops who only use plain `name.ans` see no change.
 
 ## Work
 
-- [ ] Replace `CreateFullPathToPrint` / `CreateFullPathToPrintWithCols` with one resolver (one directory scan per lookup, not one `stat` per candidate). Take the random source as a parameter so it can be tested.
-- [ ] Unit tests in `bbs/printfile_test.cpp` for type, size, random, mixed sets (including mixed `.six` and `.ans` sets for Sixel and non-Sixel callers), gaps, no-fit fallback, and bare-number-as-width before revision 7.
-- [ ] Make logon use `printfile("welcome")`, keeping `printfile_random` only as the fallback for old extensionless `welcome.N` files.
-- [ ] `convert_to_v7` in `wwivconfig/convert.cpp`: rename old width files, log conflicts, and bump `final_wwiv_config_dat_version()` to 7. Tests in `wwivconfig/convert_test.cpp`.
-- [ ] Rename `install/gfiles/fs_msgread.120.msg` to `fs_msgread.c120.msg`.
-- [ ] Document the naming on the "Displaying Text" docs page.
+- [x] Replace `CreateFullPathToPrint` / `CreateFullPathToPrintWithCols` with one resolver (one directory scan per lookup, not one `stat` per candidate). Take the random source as a parameter so it can be tested.
+- [x] Unit tests in `bbs/printfile_test.cpp` for type, size, random, mixed sets, gaps, no-fit fallback, and bare-number-as-width before revision 7.
+- [ ] Unit tests for mixed `.six` and `.ans` sets for Sixel and non-Sixel callers.
+- [x] Make logon use `printfile("welcome")`, keeping `printfile_random` only as the fallback for old extensionless `welcome.N` files.
+- [x] `convert_to_v7` in `wwivconfig/convert.cpp`: rename old width files, log conflicts, and bump `final_wwiv_config_dat_version()` to 7. Tests in `wwivconfig/convert_test.cpp`.
+- [x] Rename `install/gfiles/fs_msgread.120.msg` to `fs_msgread.c120.msg`.
+- [x] Document the naming on the "Displaying Text" docs page.
