@@ -15,6 +15,14 @@ on:
     branches: 
       - main
 
+# Build one release at a time. A push while a release builds waits for it;
+# GitHub keeps only the newest waiting run, so a burst of pushes builds the
+# latest commit next. Running releases are never cancelled, since their build
+# tag already exists.
+concurrency:
+  group: wwiv-binaries
+  cancel-in-progress: false
+
 # Jobs get only the permissions they need (see each job).
 permissions: {}
 
@@ -87,9 +95,13 @@ jobs:
               archive_suffix: tar.gz
               compiler_cache: ccache
             # Debian 13 (trixie, GCC 14), built in a container on a GitHub
-            # hosted Ubuntu runner.
+            # hosted Ubuntu runner. --init gives the container an init that
+            # reaps orphaned processes; the default PID 1 never does, which
+            # leaves killed door children as zombies in the bbs tests.
             - os: ubuntu-26.04
-              container: debian:trixie
+              container:
+                image: debian:trixie
+                options: --init
               wwiv_distro: linux-debian13
               archive_suffix: tar.gz
               compiler_cache: ccache
@@ -131,7 +143,8 @@ jobs:
 
       # A bare Debian image has no git (checkout would fall back to a
       # tarball without submodules), and runs as root without sudo. Install
-      # what checkout, vcpkg, ccache-action and codecov need up front.
+      # what checkout, vcpkg, ccache-action and codecov need up front, and
+      # procps for the ps the door process group tests run.
       - name: Install container prerequisites
         if: ${{ matrix.container }}
         env:
@@ -140,7 +153,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             git ca-certificates curl zip unzip tar gnupg build-essential \
-            ccache libncurses-dev zlib1g-dev pkg-config mold
+            ccache libncurses-dev zlib1g-dev pkg-config mold procps
           git config --global --add safe.directory '*'
 
       # In a container job, ${{ github.workspace }} is still the runner's
