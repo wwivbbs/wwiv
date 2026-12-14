@@ -68,11 +68,16 @@ ip_address::ip_address(const std::array<uint8_t, 16>& data) {
 std::string ip_address::to_string() const {
   char buf[255];
 #ifdef __OS2__
-  auto af = AF_INET; 
+  // No IPv6 on OS/2: only IPv4-mapped addresses (::ffff:a.b.c.d) can be
+  // shown, from their last 4 bytes.
+  static constexpr uint8_t kV4MappedPrefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+  if (memcmp(data_, kV4MappedPrefix, sizeof(kV4MappedPrefix)) != 0) {
+    return {};
+  }
+  const auto* p = inet_ntop(AF_INET, &data_[12], buf, sizeof(buf));
 #else
-  auto af = AF_INET6; 
+  const auto* p = inet_ntop(AF_INET6, &data_, buf, sizeof(buf));
 #endif
-  const auto* p = inet_ntop(af, &data_, buf, sizeof(buf));
   if (p == nullptr) {
     return {};
   }
@@ -104,9 +109,11 @@ std::optional<ip_address> ip_address::from_string(const std::string& s) {
     addr = wwiv::strings::StrCat("0:0:0:0:0:FFFF:", s);
   }
 #ifdef __OS2__
-  memset(d.data(), 0x00, 10);
-  memset(&d[10], 0x01, 2);
-  const auto ret = inet_pton(AF_INET, addr.c_str(), &d[12]);
+  // No IPv6 on OS/2: parse the IPv4 address itself (s, not addr, which has
+  // the IPv6 prefix added) into the last 4 bytes of an IPv4-mapped address.
+  d[10] = 0xff;
+  d[11] = 0xff;
+  const auto ret = inet_pton(AF_INET, s.c_str(), &d[12]);
 #else
   const auto ret = inet_pton(AF_INET6, addr.c_str(), d.data());
 #endif
