@@ -321,7 +321,7 @@ int lp_add_batch(const std::string& file_name, int dn, int fs) {
   } else if (!ratio_ok()) {
     bout.pausescr();
   } else {
-    if (nsl() <= a()->batch().dl_time_in_secs() + time_to_transfer(a()->modem_speed_, fs).count() &&
+    if (nsl() <= a()->batch().dl_time_in_secs() + time_to_transfer(fs, a()->modem_speed_).count() &&
         !so()) {
       bout.goxy(1, a()->user()->screen_lines() - 1);
       bout.outstr("Not enough time left in queue.\r\n");

@@ -152,7 +152,10 @@ void __interrupt __far int14_handler( unsigned _es, unsigned _ds,
     //pipe->write("0x02: ", 6);
     // Receive characer with wait
     char_avail = 0;
-    _ax = pipe->blocking_read();
+    _ax = carrier ? pipe->blocking_read() : 0x8000;
+    if (_ax == 0x8000) {
+      carrier = 0;
+    }
   } break;
   case 0x03: {
     // pipe->write("0x03: ", 6);
@@ -226,7 +229,7 @@ void __interrupt __far int14_handler( unsigned _es, unsigned _ds,
     // Request status. 
     // TODO should we mask it?
     unsigned int siz = sizeof(info);
-    if (siz < _cx) {
+    if (siz > _cx) {
       siz = _cx;
     }
     info.size = sizeof(info);

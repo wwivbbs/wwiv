@@ -30,6 +30,8 @@
 #include "common/com.h"
 #include "common/datetime.h"
 #include "common/input.h"
+#include "common/value/bbsvalueprovider.h"
+#include "common/value/uservalueprovider.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
@@ -267,7 +269,12 @@ void list_users(int mode) {
   a()->status_manager()->reload_status();
 
   File userList(FilePath(a()->config()->datadir(), USER_LST));
-  int nNumUserRecords = a()->users()->num_user_records();
+  // When sorted by name we walk names.lst, which has one entry per active
+  // user, so it is shorter than user.lst once any user is deleted. Walking
+  // user.lst's count over it read past the end of the vector.
+  const auto nNumUserRecords = bSortByUserNumber
+                                   ? a()->users()->num_user_records()
+                                   : static_cast<int>(a()->names()->names_vector().size());
 
   for (int i = 0; (i < nNumUserRecords) && !abort && !a()->sess().hangup(); i++) {
     a()->sess().user_num(0);
@@ -315,7 +322,13 @@ void list_users(int mode) {
     int user_number = (bSortByUserNumber) ? i + 1 : a()->names()->names_vector()[i].number;
     a()->users()->readuser(&user, user_number);
     read_qscn(user_number, a()->sess().qsc, false);
-    changedsl();
+    // No changedsl() here. It rebuilds the conference and sub lists from the
+    // logged-on user's access, which does not change in this loop, so calling
+    // it for every record made the list very slow (about 15 users a second)
+    // and reset the current sub, so the * qscan mark checked the wrong sub.
+    // The changedsl() after the loop restores the lists once. The access
+    // checks below evaluate each listed user directly, so they do not need
+    // changedsl() either.
     bool in_qscan = (a()->sess().qsc_q[a()->current_user_sub().subnum / 32] &
                      (1L << (a()->current_user_sub().subnum % 32)))
                         ? true
@@ -324,10 +337,21 @@ void list_users(int mode) {
     if (user.deleted()) {
       ok = false;
     }
-    if (mode == LIST_USERS_MESSAGE_AREA && !wwiv::bbs::check_acs(s.read_acs)) {
-        ok = false;
+    // wwiv::bbs::check_acs() evaluates the logged-on user, but this list needs
+    // the access of the user being listed, so build the user provider from
+    // the record just read into `user`.
+    const auto listed_user_has_acs = [&user](const std::string& expression) {
+      const wwiv::common::value::UserValueProvider user_provider(
+          *a()->config(), user, user.sl(), a()->config()->sl(user.sl()));
+      const wwiv::common::value::BbsValueProvider bbs_provider(*a()->config(), a()->sess());
+      const auto [allowed, debug_lines] =
+          wwiv::sdk::acs::check_acs(*a()->config(), expression, &user_provider, &bbs_provider);
+      return allowed;
+    };
+    if (mode == LIST_USERS_MESSAGE_AREA && !listed_user_has_acs(s.read_acs)) {
+      ok = false;
     }
-    if (mode == LIST_USERS_FILE_AREA && !wwiv::bbs::check_acs(d.acs)) {
+    if (mode == LIST_USERS_FILE_AREA && !listed_user_has_acs(d.acs)) {
       ok = false;
     }
     if (!find_text.empty()) {
@@ -341,7 +365,11 @@ void list_users(int mode) {
     }
     if (ok) {
       found = true;
+      // Start the row at column 0, so it replaces the "Searching ..." dots
+      // instead of being printed after them (which wrapped the row).
+      bout.outstr("\r");
       bout.clreol();
+      count = 0;
       if (user.last_bps() > 32767 || user.last_bps() < 300) {
         user.last_bps(33600);
       }
@@ -356,6 +384,12 @@ void list_users(int mode) {
                                      properName, FRAME_COLOR, city, FRAME_COLOR, user.laston(),
                                      FRAME_COLOR, user.last_bps(), FRAME_COLOR);
       bout.bpla(line, &abort);
+      // bpla() ends the row with a newline. Once the dots have started, put
+      // the "Searching " label back on the line under the row, so the dots
+      // for the next non-matching records do not start at column 0.
+      if (ncnm > 5) {
+        bout.outstr("|#2Searching ");
+      }
       num++;
       if (in_qscan) {
         numscn++;
@@ -384,6 +418,7 @@ void list_users(int mode) {
     }
   }
   //bout.backline();
+  bout.outstr("\r");
   bout.clreol();
   bout.ansic(FRAME_COLOR);
   bout.bpla("\xD4\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCF\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBE",

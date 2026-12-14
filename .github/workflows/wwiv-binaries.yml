@@ -15,6 +15,14 @@ on:
     branches: 
       - main
 
+# Build one release at a time. A push while a release builds waits for it;
+# GitHub keeps only the newest waiting run, so a burst of pushes builds the
+# latest commit next. Running releases are never cancelled, since their build
+# tag already exists.
+concurrency:
+  group: wwiv-binaries
+  cancel-in-progress: false
+
 # Jobs get only the permissions they need (see each job).
 permissions: {}
 
@@ -75,29 +83,37 @@ jobs:
             -f ref="refs/tags/${WWIV_TAG}" -f sha="${tag_sha}" > /dev/null
 
   wwiv-release:
-    name: Build and Publish
+    name: Build and Publish (${{ matrix.wwiv_distro }})
     needs:
       - wwiv-build-number
     strategy:
         matrix:
-          os:
-            - windows-2022
-            - ubuntu-26.04
           include:
             # GitHub hosted runner (WWIV requires GCC 14 or newer)
             - os: ubuntu-26.04
-              lib_suffix: so
               wwiv_distro: linux-ubuntu2604
+              archive_suffix: tar.gz
+              compiler_cache: ccache
+            # Debian 13 (trixie, GCC 14), built in a container on a GitHub
+            # hosted Ubuntu runner. --init gives the container an init that
+            # reaps orphaned processes; the default PID 1 never does, which
+            # leaves killed door children as zombies in the bbs tests.
+            - os: ubuntu-26.04
+              container:
+                image: debian:trixie
+                options: --init
+              wwiv_distro: linux-debian13
               archive_suffix: tar.gz
               compiler_cache: ccache
             # GitHub hosted runner
             - os: windows-2022
-              lib_suffix: dll
               wwiv_distro: win-x86
               archive_suffix: zip
               compiler_cache: sccache
         fail-fast: false
     runs-on: ${{ matrix.os }}
+    # Empty for entries without a container, which then run on the runner.
+    container: ${{ matrix.container }}
     permissions:
       contents: read
     env:
@@ -124,6 +140,38 @@ jobs:
       #     echo "github.repo: ${{ env.REPO }}"
       #     echo "github.event context: ${{ env.EVENT }}"
       #     echo "vars context: ${{ env.VARS }}"
+
+      # A bare Debian image has no git (checkout would fall back to a
+      # tarball without submodules), and runs as root without sudo. Install
+      # what checkout, vcpkg, ccache-action and codecov need up front, and
+      # procps for the ps the door process group tests run.
+      - name: Install container prerequisites
+        if: ${{ matrix.container }}
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git ca-certificates curl zip unzip tar gnupg build-essential \
+            ccache libncurses-dev zlib1g-dev pkg-config mold procps
+          git config --global --add safe.directory '*'
+
+      # In a container job, ${{ github.workspace }} is still the runner's
+      # path (/home/runner/work/...), while the workspace is mounted at
+      # /__w/... inside the container. Link one to the other so the job env
+      # above and actions defaulting to github.workspace (run-vcpkg) work.
+      - name: Link runner workspace path (container)
+        if: ${{ matrix.container }}
+        env:
+          HOST_WORKSPACE: ${{ github.workspace }}
+        run: |
+          host_work="$(dirname "$(dirname "${HOST_WORKSPACE}")")"
+          container_work="$(dirname "$(dirname "${GITHUB_WORKSPACE}")")"
+          if [ "${host_work}" != "${container_work}" ]; then
+            mkdir -p "$(dirname "${host_work}")"
+            ln -sfn "${container_work}" "${host_work}"
+          fi
+          ls -ld "${HOST_WORKSPACE}"
 
       # Check it out again since now it's a new job.
       - name: Check out repository code
@@ -152,7 +200,7 @@ jobs:
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
 
       - name: Install packages (Linux)
-        if: ${{ matrix.os != 'windows-2022' }}
+        if: ${{ matrix.os != 'windows-2022' && !matrix.container }}
         run: |
           sudo apt-get update
           sudo apt-get install -y libncurses-dev zlib1g-dev pkg-config zip mold
@@ -179,7 +227,7 @@ jobs:
       # requests can't. ccache/sccache key entries on the compiler, flags and
       # preprocessed source, so a hit is the same object a cold build makes.
       - name: Set up compiler cache
-        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26 # zizmor: ignore[cache-poisoning]
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28 # zizmor: ignore[cache-poisoning]
         with:
           variant: ${{ matrix.compiler_cache }}
           key: release-${{ matrix.wwiv_distro }}
