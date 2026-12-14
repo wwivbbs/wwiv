@@ -22,6 +22,7 @@
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/format.h"
+#include <algorithm>
 
 namespace wwiv::fsed {
 
@@ -159,7 +160,8 @@ editor_add_result_t FsedModel::add(char c) {
     }
     return editor_add_result_t::added;
   }
-  if (!reflow_paragraph()) {
+  auto first_line = curli;
+  if (!reflow_paragraph(&first_line)) {
     // The wrapped paragraph would not fit in maxli() lines.  Drop the
     // character rather than leave a line wider than the screen.
     curli = start_line;
@@ -170,12 +172,32 @@ editor_add_result_t FsedModel::add(char c) {
   // Lines below may have been pushed down or reflowed.  The old code only
   // invalidated start_line..curli, so the shifted lines stayed put on
   // screen and looked like they had been overwritten (#1343).  If the
-  // reflow scrolled the viewport, the view repaints the whole window.
-  invalidate_to_eof(start_line);
+  // reflow scrolled the viewport, the view repaints the whole window.  Reflow
+  // can also change lines above start_line when they have room to spare.
+  invalidate_to_eof(std::min(start_line, first_line));
   return editor_add_result_t::wrapped;
 }
 
-bool FsedModel::reflow_paragraph() {
+// True if the end of the text so far and the start of the next piece look
+// like one word that was split at the right edge, rather than two words that
+// lost the space between them at a soft wrap.  The editor splits a word with
+// no space only when it is longer than a whole line, so the two halves
+// together are longer than a line.  Two ordinary words never are.
+static bool is_split_word(const std::vector<cell_t>& so_far, const std::vector<cell_t>& next,
+                          int width) {
+  const auto is_space = [](const cell_t& c) { return c.ch == ' ' || c.ch == '\t'; };
+  int tail = 0;
+  for (auto it = so_far.rbegin(); it != so_far.rend() && !is_space(*it); ++it) {
+    ++tail;
+  }
+  int head = 0;
+  for (auto it = next.begin(); it != next.end() && !is_space(*it); ++it) {
+    ++head;
+  }
+  return tail + head > width;
+}
+
+bool FsedModel::reflow_paragraph(int* first_line) {
   if (curli < 0) {
     curli = 0;
   }
@@ -192,6 +214,13 @@ bool FsedModel::reflow_paragraph() {
   // SOH / 0x01 marker by to_lines(true)).  Walk back to the start of the
   // soft-wrapped paragraph so deletes can pull words up, then forward to
   // the next hard break.  A blank line is a paragraph separator.
+  //
+  // A separating space is only put back at a soft wrap when the two sides
+  // are two words that lost the space at the wrap, which is how classic WWIV
+  // saves wrapped lines ("word\x01").  Two pieces of one long word that was
+  // split at the right edge have no space between them and must stay one
+  // word.  Callers that join at a hard break (del() and bs()) add the space
+  // themselves, since reflow cannot tell a hard break from a soft wrap.
   int start = curli;
   while (start > 0 && line(start - 1).wrapped() && size_int(line(start)) > 0) {
     --start;
@@ -212,7 +241,7 @@ bool FsedModel::reflow_paragraph() {
     while (!part.empty() && part.back().ch == '\x01') {
       part.pop_back();
     }
-    if (!cells.empty() && !part.empty()) {
+    if (!cells.empty() && !part.empty() && !is_split_word(cells, part, max_line_len_)) {
       const auto a = cells.back().ch;
       const auto b = part.front().ch;
       if (a != ' ' && a != '\t' && b != ' ' && b != '\t') {
@@ -275,6 +304,9 @@ bool FsedModel::reflow_paragraph() {
 
   lines_.erase(lines_.begin() + start, lines_.begin() + end);
   lines_.insert(lines_.begin() + start, wrapped.begin(), wrapped.end());
+  if (first_line != nullptr) {
+    *first_line = start;
+  }
 
   int left = offset;
   curli = start;
@@ -526,8 +558,16 @@ bool FsedModel::delete_word_left() {
 
 bool FsedModel::delete_right() {
   // TODO keep mode state;
+  // Delete at the end of a line can pull the lines below up, even when the
+  // line count stays the same, and del() redraws through the end of the
+  // message.  Do not narrow that to this line only.
+  const bool at_eol = cx >= size_int(curline());
   del();
-  invalidate_to_eol();
+  if (at_eol) {
+    invalidate_to_eof(curli);
+  } else {
+    invalidate_to_eol();
+  }
   view_->gotoxy(*this);
   return true;
 }
@@ -660,6 +700,97 @@ void FsedModel::toggle_ins_ovr_mode() {
 ins_ovr_mode_t FsedModel::mode() const noexcept { return mode_; }
 
 bool FsedModel::del() {
+  if (cx >= size_int(curline()) && curli + 1 < size_int(lines_)) {
+    // Delete at the end of a line removes the line break after it, so the
+    // next line comes up, like Backspace at column 0 of the next line.
+    const auto start_line = curli;
+    if (size_int(curline()) == 0) {
+      // An empty line: remove it so the next line moves up into its place.
+      remove_line();
+      if (curli > 0 && line(curli - 1).wrapped()) {
+        // A stale wrap flag on the line above must not join the line that
+        // moved up, which may be the next paragraph.
+        line(curli - 1).wrapped(false);
+      }
+      cx = 0;
+      sync_viewport();
+      invalidate_to_eof(start_line);
+      return true;
+    }
+    if (size_int(line(curli + 1)) == 0) {
+      // The next line is blank: remove that blank line and pull the rest
+      // up.  The current line and the cursor do not change.
+      wwiv::stl::erase_at(lines_, curli + 1);
+      if (curline().wrapped()) {
+        // A stale wrap flag must not join the following paragraph.
+        curline().wrapped(false);
+      }
+      invalidate_to_eof(start_line);
+      return true;
+    }
+    // Kept so everything below can be put back if the reflow would push the
+    // message past the sysop's line limit, the way add() does.  The saved
+    // line also holds the wrap flag and the active typing color.
+    const auto saved_line = curline();
+    const auto saved_next = line(curli + 1);
+    const auto saved_cx = cx;
+    bool next_erased = false;
+    // The cursor stays at the join point, before any separating space.
+    const auto join_cx = size_int(curline());
+    if (curline().wrapped()) {
+      // Soft wrap: the cursor already sits after the space that ends the
+      // wrapped line, so the character to its right is the first character
+      // of the continuation line.  Delete that character and reflow.  Do
+      // not add a space: a long word that was split without one stays whole.
+      auto& next = line(curli + 1);
+      const bool next_wrapped = next.wrapped();
+      next.del(0, mode_);
+      if (size_int(line(curli + 1)) == 0) {
+        // The continuation held only that character.  Drop the empty line
+        // and keep the paragraph joined only if it continued further.
+        wwiv::stl::erase_at(lines_, curli + 1);
+        next_erased = true;
+        curline().wrapped(next_wrapped);
+      }
+    } else {
+      // Hard break: join the next line, and the rest of its paragraph, to
+      // this one.  Marking this line as wrapped lets reflow_paragraph()
+      // join them.  It does not add a separating space, so put one back
+      // here when neither side has one, the same way bs() avoids gluing
+      // words like "Maryland.Trying".
+      const auto last = curline().cells().back().ch;
+      const auto first = line(curli + 1).cells().front().ch;
+      if (last != ' ' && last != '\t' && first != ' ' && first != '\t') {
+        curline().push_back(' ');
+      }
+      curline().wrapped(true);
+    }
+    // Reflow resets the line's active typing color to the color of its last
+    // character, which would be the next line's color.  Keep the color that
+    // was active before the Delete.
+    const auto active_color = saved_line.wwiv_color();
+    cx = join_cx;
+    int first_line = curli;
+    if (!reflow_paragraph(&first_line)) {
+      // Reflow leaves the lines alone when it fails.  Undo our own edits to
+      // the current and next lines, including the wrap flag, so the next
+      // Delete does not take the soft-wrap path and eat a character.
+      curline() = saved_line;
+      if (next_erased) {
+        lines_.insert(lines_.begin() + curli + 1, saved_next);
+      } else {
+        line(curli + 1) = saved_next;
+      }
+      cx = saved_cx;
+      return false;
+    }
+    curline().set_wwiv_color(active_color);
+    // The cursor stays at the join point, and the lines below may have
+    // moved up, so redraw through the end of the message.  Reflow can also
+    // change lines above this one, so start at the paragraph's first line.
+    invalidate_to_eof(std::min({start_line, curli, first_line}));
+    return true;
+  }
   const auto r = curline().del(cx, mode_);
   if (r == line_add_result_t::error) {
     return false;
@@ -668,8 +799,9 @@ bool FsedModel::del() {
                        (curli > 0 && line(curli - 1).wrapped()) ||
                        size_int(curline()) >= max_line_len_;
   if (in_para) {
-    reflow_paragraph();
-    invalidate_to_eof(curli);
+    int first_line = curli;
+    reflow_paragraph(&first_line);
+    invalidate_to_eof(std::min(first_line, curli));
     return true;
   }
   if (r == line_add_result_t::needs_redraw) {
@@ -713,8 +845,9 @@ bool FsedModel::bs() {
     --curli;
     retreat_cy(*this, *view_);
     cx = size_int(curline());
-    reflow_paragraph();
-    invalidate_to_eof(curli);
+    int first_line = curli;
+    reflow_paragraph(&first_line);
+    invalidate_to_eof(std::min(first_line, curli));
   } else if (curli > 0) {
     auto& prev = line(curli - 1);
     auto& cur = curline();
@@ -748,8 +881,9 @@ bool FsedModel::bs() {
                        (curli > 0 && line(curli - 1).wrapped()) ||
                        size_int(curline()) >= max_line_len_;
   if (in_para) {
-    reflow_paragraph();
-    invalidate_to_eof(curli);
+    int first_line = curli;
+    reflow_paragraph(&first_line);
+    invalidate_to_eof(std::min(first_line, curli));
   }
   current_line_dirty(previous_line);
   view_->gotoxy(*this);
