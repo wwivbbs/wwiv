@@ -163,6 +163,7 @@ std::optional<display_file_name_t> ParseDisplayFileName(const std::string& base,
     if (is_number(parts[0])) {
       if (bare_number_is_width) {
         n.cols = to_number<int>(parts[0]);
+        n.bare_width = true;
       } else {
         n.version = to_number<int>(parts[0]);
       }
@@ -217,6 +218,13 @@ std::filesystem::path ResolveDisplayFile(const std::vector<std::filesystem::path
       std::vector<display_file_candidate_t> of_type;
       std::ranges::copy_if(found, std::back_inserter(of_type),
                            [&](const auto& c) { return c.name.ext == type; });
+      // Before revision 7, a width variant was only used when the plain file existed.
+      const auto has_plain = std::ranges::any_of(of_type, [](const auto& c) {
+        return !c.name.bare_width && c.name.version == 0 && c.name.cols == 0 && c.name.lines == 0;
+      });
+      if (!has_plain) {
+        std::erase_if(of_type, [](const auto& c) { return c.name.bare_width; });
+      }
       if (!of_type.empty()) {
         return choose_display_file(std::move(of_type), request, random);
       }

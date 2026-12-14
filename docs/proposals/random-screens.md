@@ -60,7 +60,8 @@ wwivconfig converts existing files as a new upgrade step (config revision 7, `co
 
 - **Old width names**: in the main `gfiles` directory and in every menu set's directory and its `gfiles` directory, rename `<base>.<N>.<ext>` (`.ans`, `.b&w`, `.msg`) to `<base>.c<N>.<ext>`. Under the old rules every such number was a minimum width, so screens look exactly as they did before. That includes files a sysop named `welcome.001.ans` while trying to get random screens; they become `welcome.c1.ans`, and can then be renamed to `welcome.1.ans` to make them random.
 - **Old random welcome names** (`welcome.0`, `welcome.1`, ... with no extension): not renamed, because WWIV can't tell whether they are ANSI or plain text. The welcome screen keeps showing them as it does today when no new-style welcome files exist, and wwivconfig logs a note suggesting `welcome.ans`, `welcome.1.ans`, ....
-- If the new name already exists, the file is left alone and the conflict is logged. Each rename is logged.
+- If the new name already exists, or a rename fails, the file is left alone, the problem is logged, and the config stays below revision 7 so the BBS keeps reading the old name as a width. wwivconfig tries again the next time it runs. Each rename is logged.
+- Before revision 7, a bare-number width file is only used when the plain file (`<base>.<ext>`) also exists, as before.
 - Until a BBS has been upgraded to revision 7, the BBS keeps reading a bare number as a width. So running the new `bbs` before `wwivconfig` doesn't turn old width screens into random ones.
 - WWIV's own shipped files use the new names, e.g. `gfiles/fs_msgread.c120.msg`.
 - Sysops who only use plain `name.ans` see no change.

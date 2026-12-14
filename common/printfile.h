@@ -58,6 +58,8 @@ struct display_file_name_t {
   int lines{0};
   /** Extension without the dot, lower case: ans, b&w or msg. */
   std::string ext;
+  /** True when cols came from an old-style bare number (<base>.<N>.<ext>). */
+  bool bare_width{false};
 };
 
 /**

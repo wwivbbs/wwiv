@@ -274,6 +274,18 @@ TEST_F(PrintFileTest, Legacy_BareNumberIsWidth) {
   EXPECT_EQ(w120, Resolve("one", 80, 25, 2, false));
 }
 
+TEST_F(PrintFileTest, Legacy_BareWidthNeedsPlainFile) {
+  CreateTempFile("gfiles/one.132.ans");
+  const auto msg = CreateTempFile("gfiles/one.msg");
+  const auto c80 = CreateTempFile("gfiles/two.c80.ans");
+
+  // Before revision 7, one.132.ans was never used without one.ans.
+  EXPECT_EQ(msg, Resolve("one", 80, 25, 0, true));
+  EXPECT_EQ(msg, Resolve("one", 132, 25, 0, true));
+  // New-style names don't need the plain file.
+  EXPECT_EQ(c80, Resolve("two", 80, 25, 0, true));
+}
+
 TEST_F(PrintFileTest, Legacy_FromConfigRevision) {
   CreateTempFile("gfiles/one.msg");
   const auto w001 = CreateTempFile("gfiles/one.001.msg");

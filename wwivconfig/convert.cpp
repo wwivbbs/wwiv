@@ -565,6 +565,9 @@ std::vector<std::filesystem::path> display_file_dirs(const std::filesystem::path
 bool convert_to_v7(UIWindow* window, Config& config) {
   ShowBanner(window, "Updating to 5.10+ v7 format...");
 
+  // Files left with old width names would become random versions at revision 7, so don't
+  // record it until every one is renamed. The next run of wwivconfig tries again.
+  auto unresolved = 0;
   for (const auto& dir : display_file_dirs(config.gfilesdir(), config.menudir())) {
     for (const auto& r : rename_width_display_files(dir)) {
       switch (r.result) {
@@ -573,10 +576,12 @@ bool convert_to_v7(UIWindow* window, Config& config) {
                       StrCat("Renamed ", r.from.string(), " to ", r.to.filename().string()));
         break;
       case display_file_rename_result_t::exists:
+        ++unresolved;
         write_and_log(window, StrCat("Not renaming ", r.from.string(), ": ",
                                      r.to.filename().string(), " already exists"));
         break;
       case display_file_rename_result_t::failed:
+        ++unresolved;
         write_and_log(
             window, StrCat("Unable to rename ", r.from.string(), " to ", r.to.filename().string()));
         break;
@@ -588,6 +593,13 @@ bool convert_to_v7(UIWindow* window, Config& config) {
                                    "...; consider renaming them to welcome.ans, welcome.1.ans, "
                                    "... (or .msg)"));
     }
+  }
+
+  if (unresolved > 0) {
+    write_and_log(window, StrCat("Not updating to v7: ", unresolved,
+                                 " display file(s) could not be renamed. Rename or remove them "
+                                 "and run wwivconfig again."));
+    return false;
   }
 
   // Mark config.dat as upgraded.
