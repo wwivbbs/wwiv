@@ -454,7 +454,9 @@ std::optional<std::string> input_new_password(bool confirm, bool allow_cancel) {
   const auto& policy = a()->password_policy();
   while (!a()->sess().hangup()) {
     bout.nl();
-    bout.print("|#3Please enter a new password, {}.\r\n", password_policy_description(policy));
+    print_wrapped(bout, bout.screen_width(), "|#3",
+                  StrCat("Please enter a new password, ", password_policy_description(policy),
+                         "."));
     if (allow_cancel) {
       bout.outstr("|#3Press Enter by itself to keep your current password.\r\n");
     }

@@ -203,6 +203,13 @@ template <typename A, typename... Args> std::string StrCat(const A& a, const Arg
    */
   [[nodiscard]] std::string JoinStrings(const std::vector<std::string>& lines, const std::string& end_of_line);
 
+  /**
+   * Splits text into lines of at most width characters, breaking only at
+   * spaces. A single word longer than width is kept whole on its own line.
+   * The text must not contain color codes. Returns no lines for empty text.
+   */
+  [[nodiscard]] std::vector<std::string> WordWrap(const std::string& text, int width);
+
   // String length without colors
   [[nodiscard]] int size_without_colors(const std::string& s);
 

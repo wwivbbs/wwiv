@@ -297,7 +297,8 @@ static void UpdateLogonPassword(const logon_password_t& p) {
     if (!change) {
       // Leaving it unchanged is always allowed (unless PW_FORCE_UPGRADE=Y),
       // and the user is asked again at the next logon.
-      bout.print("|#9Rules: |#2{}\r\n", password_policy_description(policy));
+      print_wrapped(bout, bout.screen_width(), "|#9Rules: |#2",
+                    password_policy_description(policy));
       bout.outstr("|#5Upgrade your password now (N = leave it unchanged)? ");
       change = bin.yesno();
       if (!change) {

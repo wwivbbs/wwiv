@@ -151,6 +151,25 @@ TEST(UserPasswordPolicyTest, Description) {
             password_policy_description(p));
 }
 
+TEST(UserPasswordPolicyTest, DescriptionWrapsOnWordBoundaries) {
+  password_policy_t p{};
+  p.min_length = 8;
+  p.require_upper = true;
+  p.require_lower = true;
+  p.require_digit = true;
+  const auto description = password_policy_description(p);
+  EXPECT_EQ("8 to 64 characters, including an uppercase letter, a lowercase letter, and a digit",
+            description);
+  // Width of an 80 column screen less one, less the "Rules: " label.
+  const auto lines = wwiv::strings::WordWrap(description, 79 - 7);
+  ASSERT_EQ(2u, lines.size());
+  EXPECT_EQ("8 to 64 characters, including an uppercase letter, a lowercase letter,", lines.at(0));
+  EXPECT_EQ("and a digit", lines.at(1));
+  for (const auto& line : lines) {
+    EXPECT_LE(line.size(), 72u);
+  }
+}
+
 TEST(UserPasswordPolicyTest, FoldCase) {
   EXPECT_EQ("PASS WORD1!", fold_password_case("Pass word1!"));
 }
