@@ -958,7 +958,6 @@ void beginday(bool displayStatus) {
     z.email = status.email_today();
     z.fback = status.feedback_today();
     z.up = status.uploads_today();
-    status.NewDay();
 
     if (displayStatus) {
       bout.outstr("  |#7* |#1Updating ZLOG information...\r\n");
@@ -998,6 +997,9 @@ void beginday(bool displayStatus) {
     fileZLog.Seek(0L, File::Whence::begin);
     fileZLog.Write(&z, sizeof(zlogrec));
     fileZLog.Close();
+    // Roll over only once yesterday's totals are in the ZLOG. If the ZLOG couldn't be
+    // opened, the returns above leave the status as it was, so the next run retries.
+    status.NewDay();
 
     if (displayStatus) {
       bout.outstr("  |#7* |#1Updating STATUS.DAT...\r\n");
