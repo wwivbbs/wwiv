@@ -74,9 +74,13 @@ jobs:
       - name: Get CMake and Ninja
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
 
+      # The hosted Ubuntu images add packages.microsoft.com as an apt source.
+      # Nothing here comes from it, and when it is unsigned or refuses the
+      # request, apt-get update fails the whole job.
       - name: Install packages (Linux)
         if: runner.os == 'Linux'
         run: |
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y libncurses-dev zlib1g-dev pkg-config zip mold
 
