@@ -21,6 +21,7 @@
 #define INCLUDED_CORE_WFNDFILE_H
 
 #include <any>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -40,7 +41,8 @@ protected:
   std::filesystem::path filespec_;
   long file_size_{0};
   WFindFileTypeMask type_mask_{WFindFileTypeMask::WFINDFILE_ANY};
-  unsigned char file_type_{0};
+  // File type bits in st_mode form (S_IFDIR, S_IFREG); a mode_t on POSIX systems.
+  uint32_t file_type_{0};
   bool open_{false};
   bool use_long_filenames_{false};
 

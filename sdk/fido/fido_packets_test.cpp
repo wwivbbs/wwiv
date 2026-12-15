@@ -36,13 +36,13 @@ TEST_F(FidoPacketsTestDataTest, OneMessage) {
   auto o = FidoPacket::Open(path);
   ASSERT_TRUE(o.has_value());
   auto& packet = o.value();
-  EXPECT_EQ(packet.header().orig_zone, 21);
-  EXPECT_EQ(packet.header().orig_net, 1);
-  EXPECT_EQ(packet.header().orig_node, 2);
+  EXPECT_EQ(+packet.header().orig_zone, 21);
+  EXPECT_EQ(+packet.header().orig_net, 1);
+  EXPECT_EQ(+packet.header().orig_node, 2);
 
-  EXPECT_EQ(packet.header().dest_zone, 21);
-  EXPECT_EQ(packet.header().dest_net, 1);
-  EXPECT_EQ(packet.header().dest_node, 1);
+  EXPECT_EQ(+packet.header().dest_zone, 21);
+  EXPECT_EQ(+packet.header().dest_net, 1);
+  EXPECT_EQ(+packet.header().dest_node, 1);
 
   {
     auto [result, msg] = packet.Read();
@@ -66,13 +66,13 @@ TEST_F(FidoPacketsTestDataTest, ThreeMessages) {
   auto o = FidoPacket::Open(path);
   ASSERT_TRUE(o.has_value());
   auto& packet = o.value();
-  EXPECT_EQ(packet.header().orig_zone, 21);
-  EXPECT_EQ(packet.header().orig_net, 1);
-  EXPECT_EQ(packet.header().orig_node, 2);
+  EXPECT_EQ(+packet.header().orig_zone, 21);
+  EXPECT_EQ(+packet.header().orig_net, 1);
+  EXPECT_EQ(+packet.header().orig_node, 2);
 
-  EXPECT_EQ(packet.header().dest_zone, 21);
-  EXPECT_EQ(packet.header().dest_net, 1);
-  EXPECT_EQ(packet.header().dest_node, 1);
+  EXPECT_EQ(+packet.header().dest_zone, 21);
+  EXPECT_EQ(+packet.header().dest_net, 1);
+  EXPECT_EQ(+packet.header().dest_node, 1);
 
   {
     auto [result, msg] = packet.Read();

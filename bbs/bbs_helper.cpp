@@ -28,8 +28,9 @@ using namespace wwiv::core;
 using namespace wwiv::sdk;
 
 BbsHelper::BbsHelper() : CommonHelper(42) {
-  app_.reset(CreateSession(io_->local_io()));
-  app_->SetCommForTest(io_->remote_io());
+  // Application deletes both I/O objects.
+  app_.reset(CreateSession(io_->take_local_io().release()));
+  app_->SetCommForTest(io_->take_remote_io().release());
   app_->set_config_for_test(*config_);
   app_->sess().instance_number(42);
 }
