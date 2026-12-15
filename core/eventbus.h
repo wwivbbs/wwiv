@@ -20,11 +20,11 @@
 #define INCLUDED_CORE_EVENTBUS_H
 
 #include "core/log.h"
-#include "core/callable/callable.hpp"
 #include <any>
+#include <concepts>
 #include <functional>
-#include <string>
 #include <type_traits>
+#include <typeindex>
 #include <unordered_map>
 
 namespace wwiv::core {
@@ -40,29 +40,30 @@ public:
 
   template<typename T, typename H> void add_handler(H handler) {
     static_assert(!std::is_reference<T>::value, "add_handler: Handler param must not be reference");
-    const std::string name = typeid(T).name();
-    if constexpr (callable_traits<H>::argc == 0) {
-      handlers_.emplace(name, [handler](std::any) { handler(); });
+    // A handler either takes no arguments or takes the event.
+    if constexpr (std::invocable<H&>) {
+      handlers_.emplace(typeid(T), [f = std::move(handler)](const std::any&) { f(); });
     } else {
-      handlers_.emplace(name,
-                        [f = std::forward<H>(handler)](auto value) { f(std::any_cast<T>(value)); });
+      handlers_.emplace(typeid(T), [f = std::move(handler)](const std::any& value) {
+        f(std::any_cast<T>(value));
+      });
     }
   }
 
   template <typename T, typename M, typename I> void add_handler(M method, I instance) {
-    const std::string name = typeid(T).name();
-    std::function<void(T)> f = std::bind(method, instance, std::placeholders::_1);
-    handlers_.emplace(name, [f](auto value) { f(std::any_cast<T>(value)); });
+    handlers_.emplace(typeid(T), [method, instance](const std::any& value) {
+      std::invoke(method, instance, std::any_cast<T>(value));
+    });
   }
 
   template <typename T> void invoke() { invoke(T{}); }
 
   template <typename T> void invoke(const T& event_type) {
-    const std::string name = typeid(T).name();
-    auto [first_hdandler, last_handler] = handlers_.equal_range(name);
-    for (auto& it = first_hdandler; it != last_handler; ++it) {
+    const auto value = std::make_any<T>(event_type);
+    auto [first_handler, last_handler] = handlers_.equal_range(typeid(T));
+    for (auto it = first_handler; it != last_handler; ++it) {
       try {
-        it->second(std::make_any<T>(event_type));
+        it->second(value);
       } catch (const std::bad_cast& e) {
         LOG(INFO) << e.what();
       }
@@ -70,7 +71,7 @@ public:
   }
 
 
-  std::unordered_multimap<std::string, std::function<void(std::any)>> handlers_;
+  std::unordered_multimap<std::type_index, std::function<void(const std::any&)>> handlers_;
 };
 
 EventBus& bus();

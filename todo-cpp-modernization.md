@@ -82,25 +82,26 @@ Line numbers are as of commit 11adbaf.
 - [ ] **`starts_with` / `ends_with`** (`core/strings.cpp:154`, about 88 callers) → C++20 members `s.starts_with(x)` / `s.ends_with(x)`. Then remove the free functions.
 - [ ] **`wwiv::strings::contains`** (`core/strings.h:299`) → `s.contains(x)` (C++23). Its own comment points to P1679, which added it.
 - [ ] **`wwiv::stl::contains` for maps** (`core/stl.h`) → `m.contains(k)` (C++20). Keep the sequence version, or use `std::ranges::contains` (C++23).
-- [ ] **`enable_if` templates** (`core/strings.h:245-290`) → concepts: `std::unsigned_integral`, `std::signed_integral`, `std::convertible_to<char>`.
-- [ ] **`SplitString`** (`core/strings.cpp:121`) copies the remaining string for every token (`s = s.substr(found + 1)`), which is quadratic. Rewrite with `std::string_view` and positions, or `std::views::split`.
-- [ ] **`SplitOnce` / `SplitOnceLast`** return `std::tuple` → `std::pair` or a named struct.
-- [ ] **`JoinStrings`**: call `reserve` first. Don't replace it with `std::views::join_with`: `JoinStrings` adds `end_of_line` after *every* line, including the last (`core/strings.cpp:310-316`), while `join_with` only puts it between elements. Message serialization relies on that trailing newline (`WWIVParsedMessageTest.ToString_StaysSingleLine`).
-- [ ] **`stl::size_int32` / `size_int16` / `size_int8`** → one `checked_narrow<T>(c.size())` built on `std::in_range<T>` (C++20).
-- [ ] **`EventBus`** (`core/eventbus.h:43`):
+- [x] **`enable_if` templates** (`core/strings.h:245-290`) → concepts: `std::unsigned_integral`, `std::convertible_to<char>`. The signed `to_number` uses `requires std::is_signed_v<T>` rather than `std::signed_integral`, because `sdk/net/connect.cpp` still calls `to_number<float>` (see Phase 1). Switch it once that's fixed.
+- [x] **`SplitString`** (`core/strings.cpp:121`) copies the remaining string for every token (`s = s.substr(found + 1)`), which is quadratic. Rewrote it with `std::string_view` and positions. `SplitString_MatchesOldImplementation` checks it against the old code for every string of up to 6 characters.
+- [x] **`SplitOnce` / `SplitOnceLast`** return `std::tuple` → `std::pair`.
+- [x] **`JoinStrings`**: call `reserve` first. Don't replace it with `std::views::join_with`: `JoinStrings` adds `end_of_line` after *every* line, including the last (`core/strings.cpp:310-316`), while `join_with` only puts it between elements. Message serialization relies on that trailing newline (`WWIVParsedMessageTest.ToString_StaysSingleLine`).
+- [x] **`stl::size_int32` / `size_uint32` / `size_int16` / `size_int8`** → `stl::size_as<T>(c)`, built on `stl::checked_narrow<T>(v)`, which uses `std::in_range<T>` (C++20).
+- [x] **`EventBus`** (`core/eventbus.h:43`):
   - Key handlers by `std::type_index` instead of `typeid(T).name()`.
   - Replace `callable_traits<H>::argc` with a `requires { h(); }` check, then remove the vendored `core/callable/` library.
   - Replace `std::bind` with a lambda.
-- [ ] **`DataFile`** (`core/datafile.h`):
+- [x] **`DataFile`** (`core/datafile.h`):
   - `number_of_records()` casts to `int` but returns `ssize_t`.
   - `&records[0]` → `records.data()`, or take `std::span<RECORD>`.
   - Add `static_assert(std::is_trivially_copyable_v<RECORD>)` to protect the `vardec.h` binary records.
-- [ ] **`File::freespace_for_path`** (`core/file.h:236`) returns `long`, which is 32-bit on Windows and overflows past 2 TB. Return `uint64_t`.
+- [x] **`File::freespace_for_path`** (`core/file.h:236`) returns `long`, which is 32-bit on Windows and overflows past 2 TB. It now returns `int64_t` (signed, so callers' signed comparisons don't warn).
 - [ ] **Small C-isms:**
-  - [ ] `sprintf` in `core/os_unix.cpp:61` → `fmt::format`.
-  - [ ] `calloc`/`free` in `core/os_win.cpp:98` → `std::vector<std::byte>` (also in `todo-c-isms.md`).
-  - [ ] Look for manual byte swapping and type punning in `core/md5.cpp`, `core/crc32.cpp` and `core/net.cpp` → `std::byteswap`, `std::bit_cast`. Use `std::to_underlying` for enum casts.
-  - [ ] Remove the empty `core/strings-ng.h`.
+  - [x] `sprintf` in `core/os_unix.cpp:61` → `fmt::format`. Its `fscanf` also left garbage in the version for kernel releases like `6.18.44-fc-v1607` and didn't check `fopen`; it now shows just the leading version number (`Linux 6.18.44`).
+  - [x] `calloc`/`free` in `core/os_win.cpp:98` → dbghelp's `SYMBOL_INFO_PACKAGE` on the stack (also in `todo-c-isms.md`). Also set `IMAGEHLP_LINE64::SizeOfStruct`, which `SymGetLineFromAddr64` needs.
+  - [x] Look for manual byte swapping and type punning in `core/md5.cpp`, `core/crc32.cpp` and `core/net.cpp` → `std::byteswap`, `std::bit_cast`. Nothing to change: `md5.cpp` encodes little-endian with shifts, which is correct on any byte order (`std::byteswap` would make it depend on the host), and the casts in `net.cpp` are the BSD sockets API's `sockaddr` idiom.
+  - [ ] Use `std::to_underlying` for enum-to-integer casts.
+  - [x] Remove the empty `core/strings-ng.h`.
 
 ## Phase 4: `string_view` parameters and sanitizers
 

@@ -37,10 +37,10 @@ using namespace wwiv::sdk::value;
 
 namespace wwiv::sdk::acs {
 
-static std::tuple<std::string, std::string> split_obj_name(const std::string& name) {
+static std::pair<std::string, std::string> split_obj_name(const std::string& name) {
   if (const auto idx = name.find('.'); idx == std::string::npos) {
     // If we only have a name with no dot, return it as the attribute and not prefix.
-    return std::make_tuple("", name);
+    return {"", name};
   }
   return SplitOnceLast(name, ".");
 }

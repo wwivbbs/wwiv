@@ -21,6 +21,8 @@
 #include "core/strings.h"
 #include "core/file.h"
 #include "fmt/format.h"
+#include <algorithm>
+#include <fstream>
 #include <string>
 
 #include <signal.h>
@@ -45,24 +47,17 @@ void sound(uint32_t frequency, duration<double> d) {
 std::string os_version_string() {
 #if defined ( __linux__ )
   const auto fn = FilePath("/proc/sys/kernel", "osrelease").string();
-  if (File::Exists(fn)) {
-    File info(fn);
-    FILE* kernel_file;
-    struct k_version { unsigned major, minor, update, iteration; };
-    struct k_version k_version;
-    kernel_file = fopen("/proc/sys/kernel/osrelease","r");
-    fscanf(kernel_file,"%u%*c%u%*c%u%*c%u",
-	   &k_version.major,
-	   &k_version.minor,
-	   &k_version.update,
-	   &k_version.iteration);
-    fclose(kernel_file);
-    char osrelease[100];
-    sprintf(osrelease,"%u.%u.%u-%u", k_version.major,
-	    k_version.minor,
-	    k_version.update,
-	    k_version.iteration);
-    return fmt::format("Linux {}", osrelease);
+  // Just the version number from the kernel release, such as "6.8.0" from
+  // "6.8.0-45-generic", since this is shown in fixed-width places like the
+  // WFC screen. This used to be parsed as four numbers with fscanf, which
+  // left garbage in the last one for releases like "6.18.44-fc-v1607".
+  if (std::ifstream in(fn); in) {
+    if (std::string release; std::getline(in, release)) {
+      release.resize(std::min(release.size(), release.find_first_not_of("0123456789.")));
+      if (!release.empty()) {
+        return fmt::format("Linux {}", release);
+      }
+    }
   }
   return "Linux";
 #elif defined ( __APPLE__ )

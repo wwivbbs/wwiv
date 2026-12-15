@@ -182,6 +182,65 @@ TEST(StringsTest, SplitOnce_Start) {
   EXPECT_EQ("user", s);
 }
 
+TEST(StringsTest, SplitOnceLast) {
+  auto [p, s] = SplitOnceLast("a.b.c", ".");
+  EXPECT_EQ("a.b", p);
+  EXPECT_EQ("c", s);
+  auto [np, ns] = SplitOnceLast("abc", ".");
+  EXPECT_EQ("abc", np);
+  EXPECT_EQ("", ns);
+}
+
+// The SplitString that SplitString's string_view rewrite replaced, kept to
+// check that the two agree.
+static std::vector<std::string> OldSplitString(const std::string& original_string,
+                                               const std::string& delims, bool skip_empty) {
+  std::vector<std::string> out;
+  auto s(original_string);
+  for (auto found = s.find_first_of(delims); found != std::string::npos;
+       s = s.substr(found + 1), found = s.find_first_of(delims)) {
+    if (found > 0) {
+      out.push_back(s.substr(0, found));
+    } else if (!skip_empty && found == 0) {
+      out.push_back({});
+    }
+  }
+  if (!s.empty()) {
+    out.push_back(s);
+  }
+  return out;
+}
+
+TEST(StringsTest, SplitString_MatchesOldImplementation) {
+  // Every string of up to 6 characters from {'a', ' ', ','}, split on " ,".
+  constexpr std::string_view alphabet = "a ,";
+  std::vector<std::string> inputs{""};
+  for (size_t begin = 0, len = 0; len < 6; ++len) {
+    const auto end = inputs.size();
+    for (auto i = begin; i < end; ++i) {
+      for (const auto c : alphabet) {
+        inputs.push_back(inputs[i] + c);
+      }
+    }
+    begin = end;
+  }
+  ASSERT_EQ(1093u, inputs.size());
+  for (const auto& s : inputs) {
+    for (const auto skip_empty : {true, false}) {
+      EXPECT_EQ(OldSplitString(s, " ,", skip_empty), SplitString(s, " ,", skip_empty))
+          << "input: '" << s << "' skip_empty: " << skip_empty;
+    }
+  }
+}
+
+TEST(StringsTest, JoinStrings) {
+  EXPECT_EQ("", JoinStrings({}, "\n"));
+  EXPECT_EQ("a\n", JoinStrings({"a"}, "\n"));
+  // end_of_line goes after every line, including the last.
+  EXPECT_EQ("a\r\nb\r\n", JoinStrings({"a", "b"}, "\r\n"));
+  EXPECT_EQ("ab", JoinStrings({"a", "b"}, ""));
+}
+
 TEST(StringsTest, String_int16_t) {
   EXPECT_EQ(1234, to_number<int16_t>("1234"));
   EXPECT_EQ(0, to_number<int16_t>("0"));

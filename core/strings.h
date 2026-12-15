@@ -22,6 +22,7 @@
 // ReSharper disable once CppUnusedIncludeDirective
 #include <algorithm>
 #include <charconv>
+#include <concepts>
 #include <cstdlib> // strtoll, strtoull
 #include <cstring>
 // ReSharper disable once CppUnusedIncludeDirective
@@ -33,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // NOTE(rushfan): Keep all of these since sometimes windows headers get
@@ -176,12 +178,12 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
   /**
    * Splits a string once on the first occurrence of any character in delims.
    */
-  std::tuple<std::string, std::string> SplitOnce(const std::string& original_string, const std::string& delims);
+  std::pair<std::string, std::string> SplitOnce(const std::string& original_string, const std::string& delims);
 
   /**
    * Splits a string once on the last occurrence of any character in delims.
    */
-  std::tuple<std::string, std::string> SplitOnceLast(const std::string& original_string, const std::string& delims);
+  std::pair<std::string, std::string> SplitOnceLast(const std::string& original_string, const std::string& delims);
 
   [[nodiscard]] bool starts_with(const std::string& input, const std::string& match);
   [[nodiscard]] bool ends_with(const std::string& input, const std::string& match);
@@ -283,20 +285,18 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
   } // namespace internal
 
   /** Type-safe version of toupper */
-  template<class T, typename = std::enable_if_t<std::is_convertible_v<T, char>, char>>
+  template <std::convertible_to<char> T>
   T to_upper_case(const T a) { return internal::change_case<true>(a); }
 
-  template<class T>
-  std::enable_if_t<std::is_convertible_v<T, char>, char>
-  to_upper_case_char(const T a) { return static_cast<char>(internal::change_case<true>(a)); }
+  template <std::convertible_to<char> T>
+  char to_upper_case_char(const T a) { return static_cast<char>(internal::change_case<true>(a)); }
 
   /** Type safe version of toupper */
-  template<class T, typename = std::enable_if_t<std::is_convertible_v<T, char>, char>>
+  template <std::convertible_to<char> T>
   T to_lower_case(const T a) { return internal::change_case<false>(a); }
 
-  template<class T>
-  std::enable_if_t<std::is_convertible_v<T, char>, char>
-  to_lower_case_char(const T a) { return static_cast<char>(internal::change_case<false>(a)); }
+  template <std::convertible_to<char> T>
+  char to_lower_case_char(const T a) { return static_cast<char>(internal::change_case<false>(a)); }
 
   /**
    * Converts the number at the start of s to T, like strtoul: leading
@@ -304,7 +304,7 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * "12/25/99" is 12. Returns 0 if s doesn't start with a number. Values out of
    * T's range, including any negative number, saturate at T's limits.
    */
-  template <typename T, typename std::enable_if<std::is_unsigned<T>::value, T>::type* = nullptr>
+  template <std::unsigned_integral T>
   T to_number(const std::string& s, int b = 10) {
     // strtoull accepts a minus sign and negates the result, so "-1" would
     // come back as the largest value.
@@ -327,7 +327,10 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * "12/25/99" is 12. Returns 0 if s doesn't start with a number. Values out of
    * T's range saturate at T's limits.
    */
-  template <typename T, typename std::enable_if<std::is_signed<T>::value, T>::type* = nullptr>
+  // std::is_signed_v, not std::signed_integral: sdk/net/connect.cpp still
+  // calls to_number<float> (see todo-cpp-modernization.md).
+  template <typename T>
+    requires std::is_signed_v<T>
   T to_number(const std::string& s, int b = 10) {
     // strtoll, not strtol: long is 32 bits on Windows. On overflow it returns
     // LLONG_MIN or LLONG_MAX, which saturate below.

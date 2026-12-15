@@ -246,7 +246,7 @@ bool NetworkF::import_packet_file(const std::filesystem::path& path) {
     }
     text.append(FidoToWWIVText(msg.vh.text));
 
-    nh.length = size_uint32(text);
+    nh.length = size_as<uint32_t>(text);
     // Create file, write to local.net_ for network2 to import.
     NetPacket wwiv_packet(nh, {}, text);
     if (!write_wwivnet_packet(FilePath(net_.dir, LOCAL_NET), wwiv_packet)) {

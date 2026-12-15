@@ -95,11 +95,10 @@ std::string stacktrace() {
   SymInitialize(process, nullptr, TRUE);
   void* stack[100];
   const auto frames = CaptureStackBackTrace(0, 100, stack, nullptr);
-  auto* symbol = static_cast<SYMBOL_INFO *>(calloc(sizeof(SYMBOL_INFO) + 256 * sizeof(char), 1));
-  if (symbol == nullptr) {
-    return "";
-  }
-  symbol->MaxNameLen = 255;
+  // A SYMBOL_INFO with room after it for the symbol's name.
+  SYMBOL_INFO_PACKAGE package{};
+  auto* symbol = &package.si;
+  symbol->MaxNameLen = MAX_SYM_NAME;
   symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
 
   std::stringstream out;
@@ -108,14 +107,14 @@ std::string stacktrace() {
     if (SymFromAddr(process, reinterpret_cast<DWORD64>(stack[i]), nullptr, symbol)) {
       out << frames - i - 1 << ": " << symbol->Name << " = " << std::hex << symbol->Address;
     }
-    IMAGEHLP_LINE64 line;
-    DWORD displacement;
+    IMAGEHLP_LINE64 line{};
+    line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
+    DWORD displacement{};
     if (SymGetLineFromAddr64(process, reinterpret_cast<DWORD64>(stack[i]), &displacement, &line)) {
       out << " (" << line.FileName << ": " << std::dec << line.LineNumber << ") ";
     }
     out << std::endl;
   }
-  free(symbol);
   return out.str();
 }
 

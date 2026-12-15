@@ -22,6 +22,7 @@
 
 #include "core/file_lock.h"
 #include "core/wwivport.h"
+#include <cstdint>
 #include <ctime>
 #include <filesystem>
 #include <memory>
@@ -232,8 +233,12 @@ public:
    */
   static bool mkdirs(const File& dir) { return mkdirs(dir.full_pathname()); }
 
-  /** Returns the number of free space in kilobytes. i.e. 1 = 1024 free bytes. */
-  [[nodiscard]] static long freespace_for_path(const std::filesystem::path& p);
+  /**
+   * Returns the free space in kilobytes (1 = 1024 free bytes), or 0 if it
+   * can't be found. int64_t, not long: long is 32 bits on Windows, which
+   * would overflow past 2 TB.
+   */
+  [[nodiscard]] static int64_t freespace_for_path(const std::filesystem::path& p);
   [[nodiscard]] static bool is_directory(const std::filesystem::path& path) noexcept;
 
   /** For debugging and testing only */
