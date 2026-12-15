@@ -174,8 +174,10 @@ static std::unique_ptr<LogicalOperatorNode> createLogicalOperator(const Token& t
     return std::make_unique<LogicalOperatorNode>(Operator::logical_or);
   case TokenType::logical_and:
     return std::make_unique<LogicalOperatorNode>(Operator::logical_and);
+  default:
+    break;
   }
-  throw parse_error(fmt::format("Unexpected token found trying to create logical operator: ",
+  throw parse_error(fmt::format("Unexpected token found trying to create logical operator: {}",
                                 to_string(token)));
 }
 
@@ -203,9 +205,11 @@ static std::unique_ptr<BinaryOperatorNode> createBinaryOperator(const Token& tok
     return std::make_unique<BinaryOperatorNode>(Operator::ne);
   case TokenType::sub:
     return std::make_unique<BinaryOperatorNode>(Operator::sub);
+  default:
+    break;
   }
   throw parse_error(
-      fmt::format("Unexpected token found trying to create logical operator: ", to_string(token)));
+      fmt::format("Unexpected token found trying to create binary operator: {}", to_string(token)));
 }
 
 // ReSharper disable once CppMemberFunctionMayBeConst

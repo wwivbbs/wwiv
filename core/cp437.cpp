@@ -297,7 +297,7 @@ static wchar_t dos_to_utf8_[] =
 };
 
 
-bool set_wwiv_codepage(wwiv_codepage_t cp) {
+bool set_wwiv_codepage([[maybe_unused]] wwiv_codepage_t cp) {
   std::string default_locale;
 #ifdef _WIN32
   if (cp == wwiv_codepage_t::utf8) {

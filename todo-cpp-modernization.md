@@ -110,9 +110,13 @@ Line numbers are as of commit 11adbaf.
 - [x] **`ci_less`** (`core/stl.h`): make it transparent (`using is_transparent = void;`) and take `std::string_view`, so map lookups don't allocate. Built on a new `wwiv::strings::icompare`.
 - [x] **Replace the global `strcasecmp` / `strncasecmp` macros** (`core/strings.h:319`) with inline functions in `wwiv::strings`. Removed them instead: their 4 callers now use `icompare` and a new `istarts_with`.
 - [ ] **Build hardening:**
-  - [ ] Add `-D_GLIBCXX_ASSERTIONS` to `linux-debug` (bounds-checks `operator[]`, `front()` and similar in libstdc++).
-  - [ ] Add a Linux ASan/UBSan preset. These would have caught the `strrev` and signed-`char` bugs in Phase 1.
-  - [ ] Try `-Wconversion` on `core/` only (too noisy elsewhere).
+  - [x] Add `-D_GLIBCXX_ASSERTIONS` to `linux-debug` (bounds-checks `operator[]`, `front()` and similar in libstdc++). Added in `cmake/Common.cmake` for every Debug build with GCC or Clang, not just the preset. It caught `TextFile::ReadLastLinesIntoVector` calling `back()` on an empty string for an empty file.
+  - [x] Add a Linux ASan/UBSan preset. These would have caught the `strrev` and signed-`char` bugs in Phase 1. `linux-asan` (configure, build and test presets) sets the new `WWIV_SANITIZERS` cache option to `address;undefined`. Its first run failed 44 tests, now fixed:
+    - `WFindFile` (Unix and OS/2) never freed the `scandir` results.
+    - `TestIO` leaked its I/O objects whenever no `Application` took ownership of them.
+    - Code bound references to fields of packed `vardec.h` structs, which is undefined behavior: `NetworkContact::fixup`, a `fmt::format` in `network2/post.cpp`, `VLOG` in `message_area_wwiv.cpp`, and `EXPECT_EQ` in tests. The tests copy the field with unary `+`.
+    - Fixing the `-Wconversion` warning in `WFindFile` showed that `file_type_` was an `unsigned char` holding `S_IFDIR`/`S_IFREG` bits. On Linux it was always 0, so `IsDirectory()` and `IsFile()` always returned false. It is now `uint32_t`.
+  - [x] Try `-Wconversion` on `core/` only (too noisy elsewhere). On for the `core` library with GCC and Clang. The library also had no `-Wall -Wextra` at all (only its tests did); it now uses `set_max_warnings` like the other targets.
 
 ## Phase 5: Error handling and API shape
 

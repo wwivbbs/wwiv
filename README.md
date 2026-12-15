@@ -51,9 +51,16 @@ See [contributing.md](contributing.md) for how to keep your fork up to date.
 | ------ | -------- |
 | `windows-x86-debug`, `windows-x86-release` | Windows, 32-bit MSVC |
 | `linux-debug`, `linux-release` | Linux, GCC |
+| `linux-asan` | Linux, GCC: `linux-debug` with AddressSanitizer and UndefinedBehaviorSanitizer |
 
 Run `cmake --list-presets` to see the ones available on your machine. Each
 preset builds into `_build/<preset-name>`.
+
+Debug builds with GCC or Clang, including a plain `cmake` configure with no
+`CMAKE_BUILD_TYPE` (which defaults to Debug), define `_GLIBCXX_ASSERTIONS`. An
+out-of-range `operator[]`, `front()`, `back()` or similar then stops the
+program with a libstdc++ assertion instead of reading past the end. Release
+builds don't have these checks.
 
 ### Windows
 

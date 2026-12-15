@@ -55,6 +55,13 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
+      "name": "linux-asan",
+      "displayName": "Linux Debug with ASan and UBSan",
+      "description": "linux-debug built with AddressSanitizer and UndefinedBehaviorSanitizer.",
+      "inherits": "linux-debug",
+      "cacheVariables": { "WWIV_SANITIZERS": "address;undefined" }
+    },
+    {
       "name": "linux-release",
       "displayName": "Linux Release",
       "inherits": "linux-base",
@@ -69,6 +76,7 @@
     { "name": "windows-x86-debug",   "configurePreset": "windows-x86-debug" },
     { "name": "windows-x86-release", "configurePreset": "windows-x86-release" },
     { "name": "linux-debug",         "configurePreset": "linux-debug" },
+    { "name": "linux-asan",          "configurePreset": "linux-asan" },
     { "name": "linux-release",       "configurePreset": "linux-release" }
   ],
   "testPresets": [
@@ -81,6 +89,12 @@
     { "name": "windows-x86-debug",   "inherits": "test-base", "configurePreset": "windows-x86-debug" },
     { "name": "windows-x86-release", "inherits": "test-base", "configurePreset": "windows-x86-release" },
     { "name": "linux-debug",         "inherits": "test-base", "configurePreset": "linux-debug" },
+    {
+      "name": "linux-asan",
+      "inherits": "test-base",
+      "configurePreset": "linux-asan",
+      "environment": { "UBSAN_OPTIONS": "print_stacktrace=1" }
+    },
     { "name": "linux-release",       "inherits": "test-base", "configurePreset": "linux-release" }
   ]
 }

@@ -191,21 +191,21 @@ std::optional<wwiv_parsed_text_fieds> WWIVMessageArea::ParseMessageText(const po
   auto it = std::begin(lines);
   if (it == std::end(lines)) {
     VLOG(1) << "Malformed message(1) #" << message_number << "; title: '" << header.title << "' "
-            << header.owneruser << "@" << header.ownersys;
+            << static_cast<int>(header.owneruser) << "@" << static_cast<int>(header.ownersys);
     return {r};
   }
 
   r.from_username = StringTrim(*it++);
   if (it == lines.end()) {
     VLOG(1) << "Malformed message(2) #" << message_number << "; title: '" << header.title << "' "
-            << header.owneruser << "@" << header.ownersys;
+            << static_cast<int>(header.owneruser) << "@" << static_cast<int>(header.ownersys);
     return {r};
   }
 
   r.date = StringTrim(*it++);
   if (it == std::end(lines)) {
     VLOG(1) << "Malformed message(3) #" << message_number << "; title: '" << header.title << "' "
-            << header.owneruser << "@" << header.ownersys;
+            << static_cast<int>(header.owneruser) << "@" << static_cast<int>(header.ownersys);
     return {r};
   }
 

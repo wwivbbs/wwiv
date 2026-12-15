@@ -191,7 +191,8 @@ inbound_post_t handle_inbound_post(Context& context, NetPacket& p) {
   }
 
   if (area->Exists(p.nh.daten, ppt.title(), p.nh.fromsys, p.nh.fromuser)) {
-    const auto msg = fmt::format("Discarding Duplicate Message on sub: {}; daten: {}; title: {}", ppt.subtype(),  p.nh.daten, ppt.title());
+    const daten_t daten = p.nh.daten;
+    const auto msg = fmt::format("Discarding Duplicate Message on sub: {}; daten: {}; title: {}", ppt.subtype(), daten, ppt.title());
     context.netdat().add_message(NetDat::netdat_msgtype_t::normal, msg);
     LOG(INFO) << msg;
     // Handled by discarding it, and it isn't sent on: whoever sent it to us
