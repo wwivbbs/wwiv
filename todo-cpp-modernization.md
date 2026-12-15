@@ -110,9 +110,9 @@ Line numbers are as of commit 11adbaf.
 - [x] **`ci_less`** (`core/stl.h`): make it transparent (`using is_transparent = void;`) and take `std::string_view`, so map lookups don't allocate. Built on a new `wwiv::strings::icompare`.
 - [x] **Replace the global `strcasecmp` / `strncasecmp` macros** (`core/strings.h:319`) with inline functions in `wwiv::strings`. Removed them instead: their 4 callers now use `icompare` and a new `istarts_with`.
 - [ ] **Build hardening:**
-  - [ ] Add `-D_GLIBCXX_ASSERTIONS` to `linux-debug` (bounds-checks `operator[]`, `front()` and similar in libstdc++).
+  - [x] Add `-D_GLIBCXX_ASSERTIONS` to `linux-debug` (bounds-checks `operator[]`, `front()` and similar in libstdc++). Added in `cmake/Common.cmake` for every Debug build with GCC or Clang, not just the preset. It caught `TextFile::ReadLastLinesIntoVector` calling `back()` on an empty string for an empty file.
   - [ ] Add a Linux ASan/UBSan preset. These would have caught the `strrev` and signed-`char` bugs in Phase 1.
-  - [ ] Try `-Wconversion` on `core/` only (too noisy elsewhere).
+  - [x] Try `-Wconversion` on `core/` only (too noisy elsewhere). On for the `core` library with GCC and Clang. The library also had no `-Wall -Wextra` at all (only its tests did); it now uses `set_max_warnings` like the other targets.
 
 ## Phase 5: Error handling and API shape
 

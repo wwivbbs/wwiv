@@ -270,16 +270,20 @@ std::vector<std::string> TextFile::ReadFileIntoVector(int64_t max_lines) {
 
 std::vector<std::string> TextFile::ReadLastLinesIntoVector(int num_lines) {
   fseek(file_, 0, SEEK_END);
-  const auto len = static_cast<unsigned long>(ftell(file_));
-  const auto pos = std::max<int>(0, len - (num_lines * 1024));
-  // move to new pos
+  const auto len = ftell(file_);
+  if (len <= 0) {
+    // Empty, or ftell failed.
+    return {};
+  }
+  // Read the last num_lines KB, which should hold num_lines lines.
+  const auto pos = std::max<long>(0, len - static_cast<long>(num_lines) * 1024);
   fseek(file_, pos, SEEK_SET);
   std::string contents;
-  contents.resize(len - pos + 1);
-  const auto num_read = fread(&contents[0], 1, contents.size(), file_);
+  contents.resize(static_cast<std::size_t>(len - pos + 1));
+  const auto num_read = fread(contents.data(), 1, contents.size(), file_);
   contents.resize(num_read);
 
-  if (contents.back() == '\n') {
+  if (!contents.empty() && contents.back() == '\n') {
     contents.pop_back();
   }
 

@@ -292,3 +292,23 @@ TEST_F(TextFileTest, ReadFileNLinesIntoString_SmallerFileThanN) {
   EXPECT_EQ(2u, s.size());
 }
 
+
+TEST_F(TextFileTest, ReadLastLinesIntoVector_EmptyFile) {
+  const auto path = helper_.CreateTempFile(this->test_name(), "");
+  TextFile file(path, "rt");
+  EXPECT_TRUE(file.ReadLastLinesIntoVector(4).empty());
+}
+
+TEST_F(TextFileTest, ReadLastLinesIntoVector_LongerThanWindow) {
+  // More than num_lines KB, so it reads from the middle of the file.
+  std::string contents;
+  for (auto i = 1; i <= 2000; i++) {
+    contents += std::to_string(i) + "\n";
+  }
+  const auto path = helper_.CreateTempFile(this->test_name(), contents);
+  TextFile file(path, "rt");
+  const auto s = file.ReadLastLinesIntoVector(2);
+  ASSERT_EQ(2u, s.size());
+  EXPECT_EQ("1999", s[0]);
+  EXPECT_EQ("2000", s[1]);
+}
