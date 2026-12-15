@@ -87,6 +87,7 @@ public:
   bool incoming() override;
   unsigned int GetHandle() const override;
   unsigned int GetDoorHandle() const override;
+  void set_binary_mode(bool b) override;
 
 private:
   std::thread ssh_receive_thread_;
