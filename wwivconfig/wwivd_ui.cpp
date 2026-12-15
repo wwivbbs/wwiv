@@ -123,12 +123,12 @@ static void edit_blocking(const Config& config, wwivd_blocking_t& b, CursesWindo
 
   y++;
   items.add(new Label("Use CC Server?"), new BooleanEditItem(&b.use_dns_cc), 
-    "Use a server to lookup country codes like (zz.countries.nerd.dk)", 1, y);
+    "Use a server to lookup country codes (DNS or HTTP, see below)", 1, y);
 
   y++;
   items.add(new Label("DNS CC Server:"),
             new StringEditItem<std::string&>(40, b.dns_cc_server, EditLineMode::ALL), 
-    "DNS CC server to use (format must match that of zz.countries.nerd.dk)", 1, y);
+    "A DNS zone like zz.countries.nerd.dk, or an HTTP API like http://api.internetdata.io", 1, y);
 
   y++;
   items.add(new Label("Blocked Countries:"),
