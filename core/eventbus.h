@@ -51,7 +51,9 @@ public:
   }
 
   template <typename T, typename M, typename I> void add_handler(M method, I instance) {
-    handlers_.emplace(typeid(T), [method, instance](const std::any& value) {
+    // mutable: an instance passed by value is the bus's own copy, and method
+    // may be non-const (as with std::bind).
+    handlers_.emplace(typeid(T), [method, instance](const std::any& value) mutable {
       std::invoke(method, instance, std::any_cast<T>(value));
     });
   }
