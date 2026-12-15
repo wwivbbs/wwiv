@@ -192,6 +192,13 @@ What's New in WWIV 5.10.0 (2026)
   an assertion instead of carrying on with bad data. Release builds and the
   release packages are unchanged. The new linux-asan preset builds with
   AddressSanitizer and UndefinedBehaviorSanitizer.
+* The ListPlus search help (gfiles/lpsearch) is now lpsearch.msg instead of
+  lpsearch.ans. The old .ans drew its box by relying on the terminal
+  wrapping at column 80, so it came out garbled in a wider window (#1870).
+  The new file draws the same at any width. If you copied the old
+  lpsearch.ans into your gfiles, delete it (and any lpsearch.ans in a menu
+  set's gfiles directory), because an .ans is shown to ANSI callers ahead
+  of an .msg.
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
