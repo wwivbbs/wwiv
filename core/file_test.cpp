@@ -23,7 +23,9 @@
 #include "core/test/wwivtest.h"
 #include "fmt/format-inl.h"
 #include "gtest/gtest.h"
+#include <filesystem>
 #include <iostream>
+#include <type_traits>
 #include <string>
 
 using namespace wwiv::core;
@@ -532,4 +534,43 @@ TEST(FileSystemTest, PathFilePath_Nested) {
   EXPECT_EQ(expected, p.string());
 }
 
+TEST(FileTest, Mode_IsTypeSafe) {
+  static_assert(!std::is_convertible_v<int, File::Mode>);
+  static_assert(!std::is_convertible_v<File::Mode, int>);
+  static_assert(!std::is_convertible_v<File::Share, File::Mode>);
+  static_assert(std::is_same_v<decltype(File::modeBinary | File::modeReadOnly), File::Mode>);
+  auto mode = File::modeBinary;
+  mode |= File::modeCreateFile;
+  EXPECT_EQ(File::modeCreateFile, mode & File::modeCreateFile);
+  EXPECT_EQ(File::Mode{}, mode & File::modeTruncate);
+}
 
+TEST(FileTest, Open_CombinedModes) {
+  wwiv::core::test::FileHelper helper;
+  const auto path = helper.CreateTempFilePath("modes.dat");
+  {
+    File f(path);
+    ASSERT_TRUE(f.Open(File::modeBinary | File::modeReadWrite | File::modeCreateFile |
+                       File::modeTruncate));
+    EXPECT_EQ(3, f.Write("abc"));
+  }
+  File f(path);
+  ASSERT_TRUE(f.Open(File::modeBinary | File::modeReadOnly, File::shareDenyNone));
+  char buf[4]{};
+  EXPECT_EQ(3, f.Read(buf, 3));
+  EXPECT_STREQ("abc", buf);
+}
+
+#ifndef _WIN32
+TEST(FileTest, SetFilePermissions_ReadWrite) {
+  wwiv::core::test::FileHelper helper;
+  const auto path = helper.CreateTempFile("perms.txt", "x");
+  namespace fs = std::filesystem;
+  fs::permissions(path, fs::perms::owner_read);
+  ASSERT_TRUE(File::SetFilePermissions(path, File::permReadWrite));
+  const auto perms = fs::status(path).permissions();
+  EXPECT_NE(fs::perms::none, perms & fs::perms::owner_read);
+  EXPECT_NE(fs::perms::none, perms & fs::perms::owner_write);
+  EXPECT_EQ(fs::perms::none, perms & fs::perms::others_write);
+}
+#endif

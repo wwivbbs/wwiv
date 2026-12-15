@@ -121,6 +121,8 @@ Line numbers are as of commit 11adbaf.
 ## Phase 5: Error handling and API shape
 
 - [ ] **`std::expected<T, std::error_code>` (C++23)** for `File::Open` / `Read` / `Write`, `TextFile::ReadLine` and `IniFile` values, in place of a `bool` plus a `last_error()` string.
-- [ ] **`File` mode and share flags:** the `static const int` values combined with `|` → a scoped `enum class` with bit operators, so wrong arguments fail to compile.
-- [ ] **`ScopeExit`:** after the Phase 1 fix, store `F` directly with no `std::function` default and no heap allocation. `std::scope_exit` is only in the Library Fundamentals TS and isn't in MSVC, so keep our own.
+- [x] **`File` mode and share flags:** the `static const int` values combined with `|` → a scoped `enum class` with bit operators, so wrong arguments fail to compile. `File::Mode` (with `|`, `&`, `|=`) and `File::Share`; the `File::modeX` / `File::shareX` names are unchanged, so callers that combine them with `|` didn't change. Two places that stored a mode in an `int` now use `auto`.
+  - [x] `File::permReadWrite` was `O_RDWR` (2, an open flag) on Unix, so `File::Remove(path, true)` did `chmod(path, 02)`, write for others only. It is now owner read and write, as on Windows and OS/2.
+  - [ ] On Unix `shareDenyWrite` and `shareDenyNone` are both 0, so `File::Open` takes an exclusive `flock` for `shareDenyNone` too. Making it a shared lock would change locking between BBS instances, so it's left as is.
+- [x] **`ScopeExit`:** after the Phase 1 fix, store `F` directly with no `std::function` default and no heap allocation. `std::scope_exit` is only in the Library Fundamentals TS and isn't in MSVC, so keep our own. `F` must be `std::invocable`; there's no empty guard, `swap` or move assignment any more, and `release()` cancels the call. The two callers that started empty and `swap`ped in a function (`bbs/chains.cpp`, `network2/post.cpp`) now always register one that checks a flag.
 - [ ] **`Logger`:** optionally add `LOG(INFO).format("{} {}", a, b)` on top of fmt.

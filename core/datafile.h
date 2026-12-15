@@ -49,10 +49,10 @@ public:
   using size_type = ssize_t;
 
   explicit DataFile(const std::filesystem::path& full_file_name,
-                    int nFileMode = File::modeDefault,
-                    int nShareMode = File::shareUnknown)
+                    File::Mode mode = File::modeDefault,
+                    File::Share share = File::shareUnknown)
     : file_(full_file_name) {
-    file_.Open(nFileMode, nShareMode);
+    file_.Open(mode, share);
   }
 
   ~DataFile() = default;

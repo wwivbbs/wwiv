@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "gtest/gtest.h"
 #include "core/scope_exit.h"
+#include <type_traits>
 #include <utility>
 
 using wwiv::core::ScopeExit;
@@ -43,29 +44,11 @@ TEST(ScopeExitTest, BasicFinally) {
   ASSERT_TRUE(committed);
 }
 
-TEST(ScopeExitTest, Empty) {
-  // Should not crash on exit.
-  ScopeExit e;
-}
-
-TEST(ScopeExitTest, Swap) {
-  auto committed = false;
-  auto f = [&] { committed = true; };
-  {
-    ScopeExit e;
-    e.swap(f);
-    ASSERT_FALSE(committed);
-  }
-  ASSERT_TRUE(committed);
-}
-
 TEST(ScopeExitTest, MoveConstruct_RunsOnce) {
-  // The moved-from guard used to keep invoke_ set, call its now-empty
-  // std::function on exit and terminate.
   auto count = 0;
   {
-    ScopeExit<> a([&] { ++count; });
-    ScopeExit<> b(std::move(a));
+    ScopeExit a([&] { ++count; });
+    ScopeExit b(std::move(a));
     EXPECT_EQ(0, count);
   }
   EXPECT_EQ(1, count);
@@ -81,29 +64,31 @@ TEST(ScopeExitTest, MoveConstruct_Finally) {
   EXPECT_EQ(1, count);
 }
 
-TEST(ScopeExitTest, MoveAssign) {
-  // Move assignment used to call the function instead of assigning it.
-  auto first = 0;
-  auto second = 0;
-  {
-    ScopeExit<> a([&] { ++first; });
-    ScopeExit<> b([&] { ++second; });
-    a = std::move(b);
-    // a's own function runs when it is replaced.
-    EXPECT_EQ(1, first);
-    EXPECT_EQ(0, second);
-  }
-  EXPECT_EQ(1, first);
-  EXPECT_EQ(1, second);
-}
-
-TEST(ScopeExitTest, MoveAssign_FromEmpty) {
+TEST(ScopeExitTest, Release) {
   auto count = 0;
   {
-    ScopeExit<> a([&] { ++count; });
-    ScopeExit<> empty;
-    a = std::move(empty);
-    EXPECT_EQ(1, count);
+    auto e = finally([&] { ++count; });
+    e.release();
   }
-  EXPECT_EQ(1, count);
+  EXPECT_EQ(0, count);
+}
+
+TEST(ScopeExitTest, FunctionPointer) {
+  static int calls = 0;
+  calls = 0;
+  {
+    auto e = finally(+[] { ++calls; });
+  }
+  EXPECT_EQ(1, calls);
+}
+
+TEST(ScopeExitTest, StoresTheLambda) {
+  // No std::function: the guard holds the lambda itself, plus its flag.
+  int x = 0;
+  auto f = [&x] { ++x; };
+  using Guard = decltype(finally(f));
+  static_assert(std::is_same_v<Guard, ScopeExit<decltype(f)>>);
+  static_assert(sizeof(Guard) <= sizeof(f) + alignof(decltype(f)));
+  static_assert(!std::is_copy_constructible_v<Guard>);
+  static_assert(!std::is_move_assignable_v<Guard>);
 }
