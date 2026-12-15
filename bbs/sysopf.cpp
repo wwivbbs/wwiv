@@ -958,6 +958,10 @@ void beginday(bool displayStatus) {
     z.email = status.email_today();
     z.fback = status.feedback_today();
     z.up = status.uploads_today();
+    // Roll over now, even if the ZLOG write below fails: leaving the status on yesterday
+    // would make the WFC loop rerun daily maintenance straight away, and other nodes'
+    // activity would be counted on the wrong day. A failed ZLOG only loses that one row.
+    status.NewDay();
 
     if (displayStatus) {
       bout.outstr("  |#7* |#1Updating ZLOG information...\r\n");
@@ -997,9 +1001,6 @@ void beginday(bool displayStatus) {
     fileZLog.Seek(0L, File::Whence::begin);
     fileZLog.Write(&z, sizeof(zlogrec));
     fileZLog.Close();
-    // Roll over only once yesterday's totals are in the ZLOG. If the ZLOG couldn't be
-    // opened, the returns above leave the status as it was, so the next run retries.
-    status.NewDay();
 
     if (displayStatus) {
       bout.outstr("  |#7* |#1Updating STATUS.DAT...\r\n");
