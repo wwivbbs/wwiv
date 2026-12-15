@@ -47,7 +47,7 @@ static std::string display_key(const std::string& item_key) {
   if (item_key.size() == 2) {
     return fmt::format("//{}", item_key);
   }
-  if (starts_with(item_key, "//")) {
+  if (item_key.starts_with("//")) {
     return item_key;
   }
   return fmt::format("//{}", item_key);

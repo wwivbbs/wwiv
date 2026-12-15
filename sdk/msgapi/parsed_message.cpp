@@ -118,7 +118,7 @@ bool ParsedMessageText::add_control_line_after(const std::string& near_line,
                                                const std::string& line) {
   for (auto it = std::begin(lines_); it != std::end(lines_); ) {
     auto l = *it;
-    if (!l.empty() && starts_with(l, control_char_)) {
+    if (!l.empty() && l.starts_with(control_char_)) {
       l = l.substr(control_char_.size());
       if (l.find(near_line) != std::string::npos) {
         // current item has it.
@@ -147,7 +147,7 @@ bool ParsedMessageText::add_control_line(const std::string& line) {
       ++it;
       continue;
     }
-    if (starts_with(l, control_char_)) {
+    if (l.starts_with(control_char_)) {
       found_control_line = true;
     } else if (found_control_line) {
       // We've seen control lines before, and now we don't.
@@ -164,7 +164,7 @@ bool ParsedMessageText::add_control_line(const std::string& line) {
 bool ParsedMessageText::remove_control_line(const std::string& start_of_line) {
   for (auto it = std::begin(lines_); it != std::end(lines_);) {
     auto l = *it;
-    if (!l.empty() && starts_with(l, control_char_)) {
+    if (!l.empty() && l.starts_with(control_char_)) {
       l = l.substr(control_char_.size());
       if (l.find(start_of_line) != std::string::npos) {
         it = lines_.erase(it);
@@ -256,7 +256,7 @@ ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
       out.emplace_back("");
       continue;
     }
-    const auto is_control_line = starts_with(l, control_char_);
+    const auto is_control_line = l.starts_with(control_char_);
     if (!is_control_line) {
       std::string last_line;
       do {

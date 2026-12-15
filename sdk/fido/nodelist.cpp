@@ -245,15 +245,15 @@ bool Nodelist::Load(const std::vector<std::string>& lines) {
 }
 
 const NodelistEntry& Nodelist::entry(const FidoAddress& a) const {
-  if (stl::contains(entries_, a)) {
+  if (entries_.contains(a)) {
     return at(entries_, a);
   }
   if (a.has_domain()) {
-    if (stl::contains(entries_, a.without_domain())) {
+    if (entries_.contains(a.without_domain())) {
       return at(entries_, a.without_domain());
     }
   } else {
-    if (stl::contains(entries_, a.with_domain(domain_))) {
+    if (entries_.contains(a.with_domain(domain_))) {
       return at(entries_, a.with_domain(domain_));
     }
   }
@@ -263,15 +263,15 @@ const NodelistEntry& Nodelist::entry(const FidoAddress& a) const {
 }
 
 bool Nodelist::contains(const FidoAddress& a) const {
-  if (stl::contains(entries_, a)) {
+  if (entries_.contains(a)) {
     return true;
   }
   if (a.has_domain()) {
-    if (stl::contains(entries_, a.without_domain())) {
+    if (entries_.contains(a.without_domain())) {
       return true;
     }
   } else {
-    if (stl::contains(entries_, a.with_domain(domain_))) {
+    if (entries_.contains(a.with_domain(domain_))) {
       return true;
     }
   }
@@ -336,7 +336,7 @@ std::vector<uint16_t> Nodelist::nodes(uint16_t zone, uint16_t net) const {
 
 const NodelistEntry* Nodelist::entry(uint16_t zone, uint16_t net, uint16_t node) {
   const FidoAddress a(zone, net, node, 0, "");
-  if (!stl::contains(entries_, a)) {
+  if (!entries_.contains(a)) {
     return nullptr;
   }
   return &wwiv::stl::at(entries_, a);

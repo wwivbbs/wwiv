@@ -259,7 +259,7 @@ void EditItems::relayout_items_and_labels() {
     for (const auto aligned_col : align_label_cols_) {
       auto& max_width = aligned_col_max_width[aligned_col];
       for (auto& [rownum, row] : cells_) {
-        if (!contains(row, aligned_col)) {
+        if (!row.contains(aligned_col)) {
           continue;
         }
         auto& c = at(row, aligned_col);
@@ -275,7 +275,7 @@ void EditItems::relayout_items_and_labels() {
       auto& width = aligned_col_max_width[aligned_col];
       // Update width for the individual item.
       for (auto& [rownum, row] : cells_) {
-        if (!contains(row, aligned_col)) {
+        if (!row.contains(aligned_col)) {
           continue;
         }
         auto& cell = at(row, aligned_col);
@@ -285,7 +285,7 @@ void EditItems::relayout_items_and_labels() {
       }
       // Update column width in Columns, used for spacing
       for (auto& [wcwidth, cols] : widths_and_columns) {
-        if (!contains(cols, aligned_col)) {
+        if (!cols.contains(aligned_col)) {
           continue;
         }
         at(cols, aligned_col).width = width;

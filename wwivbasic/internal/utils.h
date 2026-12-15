@@ -14,7 +14,7 @@ template<typename C>
 std::tuple<std::string, std::string> find_package_and_id(C packages, const std::string& s) {
   for (auto it = std::crbegin(packages); it != std::crend(packages); it++) {
     const std::string& pkg = *it;
-    if (s.size() > pkg.size() + 1 && wwiv::strings::starts_with(s, pkg) && s[pkg.size()] == '.') {
+    if (s.size() > pkg.size() + 1 && s.starts_with(pkg) && s[pkg.size()] == '.') {
       return std::make_tuple(pkg, s.substr(pkg.size() + 1));
     }
   }

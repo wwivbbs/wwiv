@@ -43,34 +43,6 @@ TEST(StlTest, Contains_VectorStrings) {
   EXPECT_FALSE(contains(strings, "four"));
 }
 
-TEST(StlTest, Contains_MapStringInts) {
-  const std::map<std::string, int> ints = { { "one", 1}, {"two", 2}, {"three", 3} };
-
-  EXPECT_TRUE(contains(ints, "one"));
-  EXPECT_FALSE(contains(ints, "zero"));
-}
-
-TEST(StlTest, Contains_MapStringStrings) {
-  const std::map<std::string, std::string> strings = { { "one", "1" }, { "two", "2" }, { "three", "3" } };
-
-  EXPECT_TRUE(contains(strings, "one"));
-  EXPECT_FALSE(contains(strings, "zero"));
-}
-
-TEST(StlTest, Contains_MapIntInts) {
-  const std::map<int, int> ints = { { 0, 1}, {1, 2}, {2, 3} };
-
-  EXPECT_TRUE(contains(ints, 1));
-  EXPECT_FALSE(contains(ints, 3));
-}
-
-TEST(StlTest, Contains_MapConstStringStrings) {
-  const std::map<const std::string, std::string> strings = {{"one", "1"},{"two", "2"},{"three", "3"}};
-
-  EXPECT_TRUE(contains(strings, "one"));
-  EXPECT_FALSE(contains(strings, "zero"));
-}
-
 TEST(StlTest, SizeAsInt) {
   const std::vector<int> v = {1, 2, 3};
   const auto vs = wwiv::stl::ssize(v);

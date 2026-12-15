@@ -79,9 +79,9 @@ Line numbers are as of commit 11adbaf.
 
 ## Phase 3: Use the standard library's versions
 
-- [ ] **`starts_with` / `ends_with`** (`core/strings.cpp:154`, about 88 callers) → C++20 members `s.starts_with(x)` / `s.ends_with(x)`. Then remove the free functions.
-- [ ] **`wwiv::strings::contains`** (`core/strings.h:299`) → `s.contains(x)` (C++23). Its own comment points to P1679, which added it.
-- [ ] **`wwiv::stl::contains` for maps** (`core/stl.h`) → `m.contains(k)` (C++20). Keep the sequence version, or use `std::ranges::contains` (C++23).
+- [x] **`starts_with` / `ends_with`** (`core/strings.cpp:154`, about 88 callers) → C++20 members `s.starts_with(x)` / `s.ends_with(x)`. Then remove the free functions. Also removed the private copy in `fsed/spell_text.cpp`.
+- [x] **`wwiv::strings::contains`** (`core/strings.h:299`) → `s.contains(x)` (C++23). Its own comment points to P1679, which added it.
+- [x] **`wwiv::stl::contains` for maps** (`core/stl.h`) → `m.contains(k)` (C++20). Keep the sequence version, or use `std::ranges::contains` (C++23). The sequence version stays. `m.contains` uses the map's comparator, so maps keyed with `ci_less` still look up case-insensitively.
 - [x] **`enable_if` templates** (`core/strings.h:245-290`) → concepts: `std::unsigned_integral`, `std::convertible_to<char>`. The signed `to_number` uses `requires std::is_signed_v<T>` rather than `std::signed_integral`, because `sdk/net/connect.cpp` still calls `to_number<float>` (see Phase 1). Switch it once that's fixed.
 - [x] **`SplitString`** (`core/strings.cpp:121`) copies the remaining string for every token (`s = s.substr(found + 1)`), which is quadratic. Rewrote it with `std::string_view` and positions. `SplitString_MatchesOldImplementation` checks it against the old code for every string of up to 6 characters.
 - [x] **`SplitOnce` / `SplitOnceLast`** return `std::tuple` → `std::pair`.

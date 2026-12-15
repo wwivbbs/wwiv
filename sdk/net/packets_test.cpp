@@ -130,7 +130,7 @@ TEST_F(PacketsTest, UpdateRouting_Smoke) {
   get_message_field(packet.text(), iter, {'\0', '\r', '\n'}, 80);
   const auto actual_route_str = get_message_field(packet.text(), iter, {'\0', '\r', '\n'}, 80);
 
-  EXPECT_TRUE(starts_with(actual_route_str, "\004"
+  EXPECT_TRUE(actual_route_str.starts_with("\004"
                                             "0R"));
 }
 

@@ -76,7 +76,7 @@ std::optional<MenuContext> interpret_command(Menu* menu, const std::string& cmd,
     return std::nullopt;
   }
 
-  if (static auto functions = CreateCommandMap(); contains(functions, cmd)) {
+  if (static auto functions = CreateCommandMap(); functions.contains(cmd)) {
     MenuContext context(menu, data);
     at(functions, cmd).f_(context);
     if (menu) {

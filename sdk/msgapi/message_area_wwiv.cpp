@@ -219,9 +219,9 @@ std::optional<wwiv_parsed_text_fieds> WWIVMessageArea::ParseMessageText(const po
     if (!line.empty() && line.front() == CD) {
       r.text += line;
       r.text += "\r\n";
-    } else if (starts_with(line, "RE:")) {
+    } else if (line.starts_with("RE:")) {
       r.in_reply_to = StringTrim(line.substr(3));
-    } else if (starts_with(line, "BY:")) {
+    } else if (line.starts_with("BY:")) {
       r.to = StringTrim(line.substr(3));
     } else {
       // No more special lines, the rest is just text. Keep it as the BBS's

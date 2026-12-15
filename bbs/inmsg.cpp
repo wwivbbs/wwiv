@@ -461,7 +461,7 @@ static void UpdateMessageBufferQuotesCtrlLines(std::ostringstream& ss) {
       if (slash_n != std::string::npos) {
         quote_text.resize(slash_n);
       }
-      if (starts_with(quote_text, "\004""0U")) {
+      if (quote_text.starts_with("\004""0U")) {
         ss << quote_text << crlf;
       }
     }

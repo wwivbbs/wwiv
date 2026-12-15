@@ -93,7 +93,7 @@ const conference_t& Conference::conf(char key) const {
 }
 
 std::optional<conference_t> Conference::try_conf(char key) const {
-  if (!contains(confs_, key)) {
+  if (!confs_.contains(key)) {
     return std::nullopt;
   }
   return {at(confs_, key)};
@@ -112,7 +112,7 @@ conference_t& Conference::front() {
 }
 
 bool Conference::exists(char key) const {
-  return contains(confs_, key);
+  return confs_.contains(key);
 }
 
 std::set<conference_t> Conference::confs() const {

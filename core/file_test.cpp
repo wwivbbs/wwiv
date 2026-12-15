@@ -523,7 +523,7 @@ TEST(FileSystemTest, Path_WithoutDir) {
 TEST(FileSystemTest, Path_WithWildCard) {
   std::filesystem::path p{"hello.*"};
   EXPECT_FALSE(wwiv::stl::contains(p.string(), File::pathSeparatorChar)) << "p: " << p.string();
-  EXPECT_TRUE(wwiv::strings::ends_with(p.string(), "hello.*")) << "p: " << p.string();
+  EXPECT_TRUE(p.string().ends_with("hello.*")) << "p: " << p.string();
 }
 
 TEST(FileSystemTest, PathFilePath_Nested) {

@@ -101,14 +101,14 @@ FsedCommands::FsedCommands(Context& ctx, MessageEditorData& data) : ctx_(ctx), d
 }
 
 std::optional<FsedCommand> FsedCommands::get(fsed_command_id id) {
-  if (contains(by_id_, id)) {
+  if (by_id_.contains(id)) {
     return by_id_.at(id);
   }
   return std::nullopt;
 }
 
 std::optional<FsedCommand> FsedCommands::get(const std::string& id) {
-  if (contains(by_name_, id)) {
+  if (by_name_.contains(id)) {
     return by_name_.at(id);
   }
   return std::nullopt;

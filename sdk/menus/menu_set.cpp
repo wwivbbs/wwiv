@@ -104,7 +104,7 @@ MenuDescriptions::MenuDescriptions(const std::filesystem::path& menupath) : menu
 MenuDescriptions::~MenuDescriptions() = default;
 
 std::string MenuDescriptions::description(const std::string& name) const {
-  if (contains(descriptions_, name)) {
+  if (descriptions_.contains(name)) {
     return wwiv::stl::at(descriptions_, name);
   }
   return {};

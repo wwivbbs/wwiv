@@ -177,7 +177,7 @@ TEST_F(AnsiTest, XenosTagLine) {
   auto screen_lines = b80.to_screen_as_lines();
 
   const auto expected = fmt::format("{:c}4{:c}[0;31;40;1m/ v \\{:c}[33m`", 0x04, 0x1b, 0x1b);
-  EXPECT_TRUE(starts_with(screen_lines[3], expected)) << JoinStrings(screen_lines, "\n");
+  EXPECT_TRUE(screen_lines[3].starts_with(expected)) << JoinStrings(screen_lines, "\n");
 }
 
 

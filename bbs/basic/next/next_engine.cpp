@@ -66,7 +66,7 @@ constexpr auto kDebuggerFinishedWait = 5s;
 // as in the legacy engine.
 std::string ScriptBaseName(const std::string& script_name) {
   auto basename = ToStringLowerCase(script_name);
-  if (ends_with(basename, ".bas")) {
+  if (basename.ends_with(".bas")) {
     return basename.substr(0, basename.find_last_of('.'));
   }
   return basename;

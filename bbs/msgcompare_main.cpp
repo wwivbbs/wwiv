@@ -366,7 +366,7 @@ int run(const Options& o) {
     }
     // ...then each sub's headers (data/NAME.sub) and text (msgs/NAME.dat).
     const auto wanted = [&](const std::string& name, const std::string& ext) {
-      if (!ends_with(ToStringLowerCase(name), ext)) {
+      if (!ToStringLowerCase(name).ends_with(ext)) {
         return false;
       }
       const auto base = name.substr(0, name.size() - ext.size());

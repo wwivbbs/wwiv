@@ -769,7 +769,7 @@ std::string fixup_user_entered_email(const std::string& user_input) {
   if (const auto at_pos = user_input.find('@'); at_pos != std::string::npos &&
                                                 at_pos < user_input.size() - 1 &&
                                                 isalpha(user_input.at(at_pos + 1))) {
-    if (!contains(user_input, INTERNET_EMAIL_FAKE_OUTBOUND_ADDRESS)) {
+    if (!user_input.contains(INTERNET_EMAIL_FAKE_OUTBOUND_ADDRESS)) {
       return StrCat(ToStringLowerCase(user_input), " ", INTERNET_EMAIL_FAKE_OUTBOUND_ADDRESS);
     }
     return user_input;
@@ -781,7 +781,7 @@ std::string fixup_user_entered_email(const std::string& user_input) {
     // This is where we'd check for (NNNN) and add in the @NNN for the FTN networks.
     if (last > first) {
       const auto inner = user_input.substr(first + 1, last - first - 1);
-      if (wwiv::stl::contains(inner, '/') && !contains(user_input, FTN_FAKE_OUTBOUND_ADDRESS)) {
+      if (wwiv::stl::contains(inner, '/') && !user_input.contains(FTN_FAKE_OUTBOUND_ADDRESS)) {
         // At least need a FTN address.
         return StrCat(user_input, " ", FTN_FAKE_OUTBOUND_ADDRESS);
         //bout.print("\r\n|#9Sending to FTN Address: |#2{}\r\n", inner);

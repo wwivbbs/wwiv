@@ -87,7 +87,7 @@ bool BaseMessagesSubCommand::CreateMessageApiMap(const std::string& basename) {
   apis_[sub_.storage_type] = std::make_unique<WWIVMessageApi>(options, *config()->config(),
                                                             config()->networks().networks(), x);
 
-  if (!stl::contains(apis_, 2)) {
+  if (!apis_.contains(2)) {
     // We always want to add type 2 
     apis_[2] = std::make_unique<WWIVMessageApi>(options, *config()->config(),
                                                 config()->networks().networks(), x);
