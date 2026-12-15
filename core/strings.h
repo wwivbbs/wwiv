@@ -20,12 +20,15 @@
 #define INCLUDED_CORE_STRINGS_H
 
 // ReSharper disable once CppUnusedIncludeDirective
+#include <algorithm>
+#include <charconv>
 #include <cstdlib> // strtoll, strtoull
-#include <cstring> // strncpy
+#include <cstring>
 // ReSharper disable once CppUnusedIncludeDirective
 #include <ctime>   // struct tm
 #include <functional>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -49,61 +52,67 @@ namespace wwiv::strings {
 
 enum class JustificationType { LEFT, RIGHT };
 
-template <typename A> std::string StrCat(const A& a) noexcept {
+/**
+ * Concatenates the arguments, formatting each one with operator<<.
+ *
+ * All arguments go through one stream, so a manipulator such as std::hex
+ * applies to the arguments after it, as it would with operator<<.
+ */
+template <typename... Args> std::string StrCat(const Args&... args) noexcept {
   try {
     std::ostringstream ss;
-    ss << a;
+    (ss << ... << args);
     return ss.str();
   } catch (...) {
     return {};
   }
 }
 
-template <typename A, typename... Args> std::string StrCat(const A& a, const Args&... args) noexcept {
-  try {
-    std::ostringstream ss;
-    ss << a << StrCat(args...);
-    return ss.str();
-  } catch (...) {
-    return {};
-  }
-}
-
   /**
-   * Safe string -> character array. Ensures the character
-   * array is null-terminated.
-   * NB: Will assert on Windows if out is too small. Will attempt
-   * to use safe versions of the CRT as possible in the future.
+   * Copies s into the fixed-size array out, truncating it to SIZE - 1
+   * characters, and fills the rest of out with '\0' (like strncpy), so the
+   * array is always null-terminated and records written to disk hold no stale
+   * bytes. Behaves the same on every platform. Like strncpy, s ends at its
+   * first '\0', if it has one.
+   *
+   * Returns true if all of s fit, false if it was truncated.
    */
-  template <size_t SIZE> bool to_char_array(char (&out)[SIZE], const std::string& s) noexcept {
-#ifdef _MSC_VER
-    strncpy_s(out, s.c_str(), SIZE);
-#else
-    strncpy(out, s.c_str(), SIZE);
-#endif // _WIN32
-    out[SIZE - 1] = '\0';
-    return s.size() <= SIZE;
+  template <size_t SIZE> bool to_char_array(char (&out)[SIZE], std::string_view s) noexcept {
+    static_assert(SIZE > 0);
+    s = s.substr(0, s.find('\0'));
+    const auto n = s.copy(out, SIZE - 1);
+    std::fill(out + n, out + SIZE, '\0');
+    return s.size() < SIZE;
   }
 
   /**
-   * Safe string -> character array.
-   * ** NB: ** Does not ensure the character array is null-terminated.
-   * Also won't assert on Windows if out is too small.
+   * Copies s into a fixed-width field of SIZE characters, truncating it to
+   * SIZE characters, and fills the rest with '\0'.
+   * ** NB: ** If s has SIZE or more characters, out is not null-terminated.
+   * Like strncpy, s ends at its first '\0', if it has one.
+   *
+   * Returns true if all of s fit, false if it was truncated.
    */
-  template <size_t SIZE> bool to_char_array_no_null(char (&out)[SIZE], const std::string& s) {
-    strncpy(out, s.c_str(), SIZE);
+  template <size_t SIZE> bool to_char_array_no_null(char (&out)[SIZE], std::string_view s) noexcept {
+    s = s.substr(0, s.find('\0'));
+    const auto n = s.copy(out, SIZE);
+    std::fill(out + n, out + SIZE, '\0');
     return s.size() <= SIZE;
   }
 
+  /** Same as to_char_array. */
+  template <size_t SIZE> bool to_char_array_trim(char (&out)[SIZE], std::string_view s) noexcept {
+    return to_char_array(out, s);
+  }
+
   /**
-   * Safe string -> character array. Ensures the character
-   * array is null-terminated.
-   * NB: will trim the output if it's too long.
+   * The text in a fixed-size char array: up to its first '\0', or all SIZE
+   * characters if there is none. Use this rather than std::string(in), which
+   * reads past the end of the array when the field is full.
    */
-  template <size_t SIZE> bool to_char_array_trim(char (&out)[SIZE], const std::string& s) noexcept {
-    strncpy(out, s.c_str(), SIZE);
-    out[SIZE - 1] = '\0';
-    return s.size() <= SIZE;
+  template <size_t SIZE>
+  [[nodiscard]] std::string_view from_char_array(const char (&in)[SIZE]) noexcept {
+    return {in, static_cast<size_t>(std::find(in, in + SIZE, '\0') - in)};
   }
 
   // Comparisons
@@ -330,6 +339,31 @@ template <typename A, typename... Args> std::string StrCat(const A& a, const Arg
       return std::numeric_limits<T>::min();
     }
     return static_cast<T>(result);
+  }
+
+  /**
+   * Converts all of s to T, strictly: s must be just a number in base b, with
+   * a leading '-' allowed for signed types. Leading or trailing whitespace, a
+   * '+' sign or any other characters make it invalid. Returns std::nullopt if
+   * s isn't a valid number, the value doesn't fit in T, or b isn't 2 to 36.
+   *
+   * Use this rather than to_number when bad input should be rejected instead
+   * of read as 0 or a prefix.
+   */
+  template <typename T>
+    requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+  [[nodiscard]] std::optional<T> parse_number(std::string_view s, int b = 10) noexcept {
+    if (b < 2 || b > 36) {
+      // std::from_chars requires a base from 2 to 36.
+      return std::nullopt;
+    }
+    T value{};
+    const auto* last = s.data() + s.size();
+    if (const auto [ptr, ec] = std::from_chars(s.data(), last, value, b);
+        ec != std::errc{} || ptr != last) {
+      return std::nullopt;
+    }
+    return value;
   }
 
   /**

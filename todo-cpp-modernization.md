@@ -15,10 +15,10 @@ Line numbers are as of commit 11adbaf.
 ## Phase 1: Bugs (fix first, each with a regression test)
 
 - [x] **`core/strings.cpp:554` `strrev` (non-Windows) corrupts its input.** It copies *from* an uninitialized `szTempBuffer` into `s`, then `strcpy`s the garbage back. Used by `bbs/xferovl1.cpp:162` (extended descriptions), so it is broken on Linux. `CHECK_LE(str, 255)` also lets a 255-character string overflow the 255-byte buffer. Fix: `std::reverse`.
-- [ ] **`core/strings.h:77` `to_char_array` behaves differently on each platform.**
+- [x] **`core/strings.h:77` `to_char_array` behaves differently on each platform.**
   - On MSVC, `strncpy_s(out, src, SIZE)` with a source that is too long calls the invalid-parameter handler, which crashes release builds too. On Linux, it truncates.
   - It returns `s.size() <= SIZE`, which is off by one: a string of exactly `SIZE` characters loses its last character but reports success.
-  - Fix: see the `s.copy()` version in Phase 2.
+  - Fixed by the `s.copy()` version in Phase 2.
 - [x] **`core/strings.h:261,277` `to_number` can return 0 for valid input.**
   - `errno` is not reset before `strtol`/`strtoul`, so an `ERANGE` left over from any earlier call makes a valid number come back as 0.
   - `strtoul("-1")` wraps around to a huge value.
@@ -44,7 +44,7 @@ Line numbers are as of commit 11adbaf.
 
 ## Phase 2: High-traffic helpers (same signatures, safer insides)
 
-- [ ] **`to_char_array` family on `std::string::copy`.** Take `std::string_view`, copy with a bound, then zero-pad the rest like `strncpy` does, so `vardec.h` records written to disk carry no stale bytes. Same behaviour on every platform; about 140 call sites keep compiling.
+- [x] **`to_char_array` family on `std::string::copy`.** Take `std::string_view`, copy with a bound, then zero-pad the rest like `strncpy` does, so `vardec.h` records written to disk carry no stale bytes. Same behaviour on every platform; about 140 call sites keep compiling.
 
   ```cpp
   template <std::size_t N>
@@ -62,18 +62,19 @@ Line numbers are as of commit 11adbaf.
   }
   ```
 
-  - [ ] `to_char_array`
-  - [ ] `to_char_array_no_null`
-  - [ ] `to_char_array_trim` (becomes the same as `to_char_array`)
+  - [x] `to_char_array`
+  - [x] `to_char_array_no_null`
+  - [x] `to_char_array_trim` (becomes the same as `to_char_array`)
   - [ ] Decide on `[[nodiscard]]`: it flags every caller that ignores truncation. Either fix the callers or cast to `void` where truncation is intended.
-- [ ] **Add `from_char_array(const char (&in)[N]) -> std::string_view`** using `std::find(in, in + N, '\0')`. Use it in place of `std::string(rec.field)`, which reads past the end when a field fills all `N` bytes.
-- [ ] **Strict number parsing on `std::from_chars`.** No `errno`, no locale, and the right range for every integer type.
+- [x] **Add `from_char_array(const char (&in)[N]) -> std::string_view`** using `std::find(in, in + N, '\0')`.
+  - [ ] Use it in place of `std::string(rec.field)`, which reads past the end when a field fills all `N` bytes.
+- [x] **Strict number parsing on `std::from_chars`.** No `errno`, no locale, and the right range for every integer type.
   - **Keep `to_number`'s current behavior:** it parses a leading number and ignores the rest (`date_to_daten` passes all of `"MM/DD/YY"` to get the month, `core/datetime.cpp:62`), returns 0 when there are no digits, and saturates at the type's limits (`core/strings_test.cpp:179-195`). Its bugs were fixed in place in Phase 1 (`strtoll`/`strtoull`).
-  - **Add a separate strict parser** (e.g. `parse_number<T>` returning `std::optional<T>`) on `std::from_chars`, that requires the whole string to be a number and rejects out-of-range values. Use it in new code, and move callers over one by one where strictness is wanted.
-  - Then convert the `atoi` calls (see `todo-c-isms.md`, e.g. `core/datetime.cpp:63,65`).
-- [ ] **`StrCat` as a fold expression** (`core/strings.h:51`, about 450 uses). It builds a new `ostringstream` for each argument, recursively, which is quadratic. Use `(ss << ... << args)` on one stream. Also in `todo-c-isms.md`.
+  - **Added `parse_number<T>`**, returning `std::optional<T>`, on `std::from_chars`. It requires the whole string to be a number and rejects out-of-range values. Use it in new code, and move callers over one by one where strictness is wanted.
+  - [ ] Then convert the `atoi` calls (see `todo-c-isms.md`, e.g. `core/datetime.cpp:63,65`).
+- [x] **`StrCat` as a fold expression** (`core/strings.h:51`, about 450 uses). It builds a new `ostringstream` for each argument, recursively, which is quadratic. Use `(ss << ... << args)` on one stream. Also in `todo-c-isms.md`.
   - **This is not a drop-in change for manipulators.** Today each argument after the first goes into its own stream, so stream state doesn't carry over: `StrCat(std::hex, 255)` gives `"255"`, but a single stream gives `"ff"`. The same applies to any `operator<<` that changes stream flags.
-  - Before switching, find any callers that pass manipulators (`std::hex`, `std::setw`, `std::setfill`, `std::fixed`, `std::setprecision`, ...) or flag-changing types, and add characterization tests for them.
+  - Before switching, find any callers that pass manipulators (`std::hex`, `std::setw`, `std::setfill`, `std::fixed`, `std::setprecision`, ...) or flag-changing types, and add characterization tests for them. Done: no caller passes a manipulator and no `operator<<` in the tree changes stream flags, so no output changes. `StrCat_Manipulators` documents the new behaviour.
   - Don't swap it for `fmt::format("{}{}")` either: `char`/`int8_t` and types with only `operator<<` print differently.
 
 ## Phase 3: Use the standard library's versions

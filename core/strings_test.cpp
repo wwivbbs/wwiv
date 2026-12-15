@@ -21,10 +21,13 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
-#include <limits>
+#include <cstring>
 #include <iomanip>
+#include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "core/strings.h"
 
@@ -548,4 +551,119 @@ TEST(StringsTest, ChangeCase_Int) {
 
 TEST(StringsTest, Properize_HighBit) {
   EXPECT_EQ("Caf\xE9 Au Lait", properize(std::string("CAF\xE9 AU LAIT")));
+}
+
+TEST(StringsTest, StrCat_Types) {
+  EXPECT_EQ("a1c2.5xy-31A", StrCat("a", 1, 'c', 2.5, std::string("x"), std::string_view("y"), -3,
+                                   1u, static_cast<int8_t>(65)));
+  EXPECT_EQ("", StrCat());
+  EXPECT_EQ("", StrCat(""));
+}
+
+TEST(StringsTest, StrCat_Manipulators) {
+  // One stream for all of the arguments, so manipulators carry over to the
+  // arguments after them, as with operator<<.
+  EXPECT_EQ("ff 10", StrCat(std::hex, 255, " ", 16));
+  EXPECT_EQ("   7|", StrCat(std::setw(4), 7, "|"));
+}
+
+TEST(StringsTest, ToCharArray) {
+  char a[5];
+  EXPECT_TRUE(to_char_array(a, "abc"));
+  EXPECT_EQ(0, memcmp(a, "abc\0\0", 5));
+  EXPECT_TRUE(to_char_array(a, std::string("abcd")));
+  EXPECT_EQ(0, memcmp(a, "abcd\0", 5));
+  EXPECT_TRUE(to_char_array(a, ""));
+  EXPECT_EQ(0, memcmp(a, "\0\0\0\0\0", 5));
+}
+
+TEST(StringsTest, ToCharArray_Truncates) {
+  char a[5];
+  // Exactly SIZE characters doesn't fit: the last one makes way for the '\0'.
+  EXPECT_FALSE(to_char_array(a, "abcde"));
+  EXPECT_EQ(0, memcmp(a, "abcd\0", 5));
+  EXPECT_FALSE(to_char_array(a, std::string(100, 'x')));
+  EXPECT_EQ(0, memcmp(a, "xxxx\0", 5));
+}
+
+TEST(StringsTest, ToCharArray_ClearsStaleBytes) {
+  char a[5];
+  memset(a, 'x', sizeof(a));
+  EXPECT_TRUE(to_char_array(a, "ab"));
+  EXPECT_EQ(0, memcmp(a, "ab\0\0\0", 5));
+}
+
+TEST(StringsTest, ToCharArrayTrim) {
+  char a[5];
+  EXPECT_TRUE(to_char_array_trim(a, "abc"));
+  EXPECT_EQ(0, memcmp(a, "abc\0\0", 5));
+  EXPECT_FALSE(to_char_array_trim(a, "abcdef"));
+  EXPECT_EQ(0, memcmp(a, "abcd\0", 5));
+}
+
+TEST(StringsTest, ToCharArrayNoNull) {
+  char a[5];
+  memset(a, 'x', sizeof(a));
+  EXPECT_TRUE(to_char_array_no_null(a, "ab"));
+  EXPECT_EQ(0, memcmp(a, "ab\0\0\0", 5));
+  EXPECT_TRUE(to_char_array_no_null(a, "abcde"));
+  EXPECT_EQ(0, memcmp(a, "abcde", 5));
+  EXPECT_FALSE(to_char_array_no_null(a, "abcdef"));
+  EXPECT_EQ(0, memcmp(a, "abcde", 5));
+}
+
+TEST(StringsTest, ToCharArray_StopsAtEmbeddedNul) {
+  // Like strncpy: nothing after the first '\0' is copied.
+  const std::string s("ab\0XYZ", 6);
+  char a[8];
+  memset(a, 'x', sizeof(a));
+  EXPECT_TRUE(to_char_array(a, s));
+  EXPECT_EQ(0, memcmp(a, "ab\0\0\0\0\0\0", 8));
+  char b[5];
+  memset(b, 'x', sizeof(b));
+  EXPECT_TRUE(to_char_array_no_null(b, s));
+  EXPECT_EQ(0, memcmp(b, "ab\0\0\0", 5));
+}
+
+TEST(StringsTest, FromCharArray) {
+  const char full[5] = {'a', 'b', 'c', 'd', 'e'};
+  EXPECT_EQ("abcde", from_char_array(full));
+  const char part[5] = {'a', 'b', '\0', 'x', 'x'};
+  EXPECT_EQ("ab", from_char_array(part));
+  const char empty[5] = {};
+  EXPECT_EQ("", from_char_array(empty));
+}
+
+TEST(StringsTest, ToCharArray_FromCharArray_RoundTrip) {
+  char a[8];
+  to_char_array(a, "hello");
+  EXPECT_EQ("hello", from_char_array(a));
+  to_char_array_no_null(a, "12345678");
+  EXPECT_EQ("12345678", from_char_array(a));
+}
+
+TEST(StringsTest, ParseNumber) {
+  EXPECT_EQ(42, parse_number<int>("42"));
+  EXPECT_EQ(-42, parse_number<int>("-42"));
+  EXPECT_EQ(0, parse_number<int>("0"));
+  EXPECT_EQ(255, parse_number<uint8_t>("255"));
+  EXPECT_EQ(255, parse_number<int>("ff", 16));
+  EXPECT_EQ(9'000'000'000LL, parse_number<int64_t>("9000000000"));
+}
+
+TEST(StringsTest, ParseNumber_Rejects) {
+  EXPECT_EQ(std::nullopt, parse_number<int>(""));
+  EXPECT_EQ(std::nullopt, parse_number<int>("abc"));
+  EXPECT_EQ(std::nullopt, parse_number<int>(" 42"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("42 "));
+  EXPECT_EQ(std::nullopt, parse_number<int>("+42"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("12/25/99"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("1.5"));
+  EXPECT_EQ(std::nullopt, parse_number<unsigned int>("-1"));
+  EXPECT_EQ(std::nullopt, parse_number<uint8_t>("256"));
+  EXPECT_EQ(std::nullopt, parse_number<int8_t>("-129"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("99999999999999999999"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 0));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 1));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 37));
 }
