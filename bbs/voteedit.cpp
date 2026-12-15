@@ -162,10 +162,14 @@ void voteprint() {
     }
   }
   File votingText(FilePath(a()->config()->gfilesdir(), VOTING_TXT));
-  if (votingText.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile |
-                      File::modeText)) {
-    votingText.Write(votingText.full_pathname());
+  if (const auto r = votingText.Open(File::modeReadWrite | File::modeBinary |
+                                     File::modeCreateFile | File::modeText);
+      !r) {
+    LOG(ERROR) << "Unable to open " << votingText << ": " << r.error().message();
+    free(x);
+    return;
   }
+  votingText.Write(votingText.full_pathname());
 
   File votingDat(FilePath(a()->config()->datadir(), VOTING_DAT));
   a()->status_manager()->reload_status();
