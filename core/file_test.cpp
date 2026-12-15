@@ -572,6 +572,18 @@ TEST(FileTest, Open_Missing_ReturnsError) {
   EXPECT_FALSE(f.IsOpen());
 }
 
+// The first open fails with EEXIST and is retried; the error returned must still be
+// EEXIST, not whatever errno the retry path left behind.
+TEST(FileTest, Open_Exclusive_Existing_ReturnsFileExists) {
+  wwiv::core::test::FileHelper helper;
+  File f(helper.CreateTempFile("exists.txt", "x"));
+  const auto r = f.Open(File::modeBinary | File::modeReadWrite | File::modeCreateFile |
+                        File::modeExclusive);
+  ASSERT_FALSE(r);
+  EXPECT_EQ(r.error(), std::errc::file_exists);
+  EXPECT_FALSE(f.IsOpen());
+}
+
 TEST(FileTest, Open_Success_HasValue) {
   wwiv::core::test::FileHelper helper;
   File f(helper.CreateTempFile("present.txt", "x"));
