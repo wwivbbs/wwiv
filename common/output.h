@@ -418,12 +418,13 @@ public:
    */
   bool print_help_file(const std::string& filename);
 
-
   /**
-   * Displays a random file from either the menu set, language dir, or root gfiles 
-   * directory, allowing for options such pause or speed.
-   * 
-   * A random file has an extension of ".0" through ".999" instead of `.ans`
+   * Displays a random file from the old-style random set (".0" through ".999" with no
+   * `.ans`/`.msg` extension) in the menu set or root gfiles directory, allowing for
+   * options such pause or speed.
+   *
+   * Kept only for old extensionless welcome screens; printfile() handles random versions
+   * named like `welcome.1.ans`.
    *
    * Example: `FOO BPS=2400`
    *

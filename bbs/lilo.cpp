@@ -130,8 +130,10 @@ static int GetAnsiStatusAndShowWelcomeScreen() {
     a()->user()->set_flag(User::status_color);
   }
   bout.nl();
-  if (!bout.printfile_random(WELCOME_NOEXT)) {
-    bout.printfile(WELCOME_NOEXT);
+  // printfile picks among welcome.ans, welcome.1.ans, ... and size variants.  Old
+  // extensionless welcome.0, welcome.1, ... sets are only used when there are none.
+  if (!bout.printfile(WELCOME_NOEXT)) {
+    bout.printfile_random(WELCOME_NOEXT);
   }
   if (bout.curatr() != 7) {
     bout.ResetColors();

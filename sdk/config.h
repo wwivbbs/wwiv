@@ -26,6 +26,12 @@
 
 namespace wwiv::sdk {
 
+/**
+ * The first config_revision_number where a bare number in a display file name
+ * (welcome.1.ans) is a random version rather than a minimum width (welcome.132.ans).
+ */
+constexpr int kConfigRevisionDisplayFileVariants = 7;
+
 /** Configuration header at the start of config.dat and also in config.json */
 struct config_header_t {
   int written_by_wwiv_num_version;
