@@ -119,3 +119,18 @@ TEST_F(EventBusTest, Class_ByValue) {
   b.invoke(MessagePosted{2});
   EXPECT_EQ(3, total);
 }
+
+TEST_F(EventBusTest, MutableLambda) {
+  // The bus keeps its own copy of the handler, which may change its own state.
+  int sum = 0;
+  int calls = 0;
+  b.add_handler<MessagePosted>([&sum, n = 0](MessagePosted m) mutable {
+    n += m.num;
+    sum = n;
+  });
+  b.add_handler<MessagePosted>([&calls, c = 0]() mutable { calls = ++c; });
+  b.invoke(MessagePosted{1});
+  b.invoke(MessagePosted{2});
+  EXPECT_EQ(3, sum);
+  EXPECT_EQ(2, calls);
+}
