@@ -120,34 +120,36 @@ void SplitString(const std::string& original_string, const std::string& delims, 
 
 void SplitString(const std::string& original_string, const std::string& delims, bool skip_empty,
                  std::vector<std::string>* out) {
-  auto s(original_string);
-  for (auto found = s.find_first_of(delims); found != std::string::npos;
-       s = s.substr(found + 1), found = s.find_first_of(delims)) {
-    if (found > 0) {
-      out->push_back(s.substr(0, found));
-    } else if (!skip_empty && found == 0) {
+  // Walks original_string by position, so each token is copied once.
+  const std::string_view s{original_string};
+  std::string_view::size_type start = 0;
+  for (auto found = s.find_first_of(delims); found != std::string_view::npos;
+       start = found + 1, found = s.find_first_of(delims, start)) {
+    if (found > start) {
+      out->emplace_back(s.substr(start, found - start));
+    } else if (!skip_empty) {
       // Add empty lines.
-      out->push_back({});
+      out->emplace_back();
     }
   }
-  if (!s.empty()) {
-    out->push_back(s);
+  if (start < s.size()) {
+    out->emplace_back(s.substr(start));
   }
 }
 
-std::tuple<std::string, std::string> SplitOnce(const std::string& original_string, const std::string& delims) {
+std::pair<std::string, std::string> SplitOnce(const std::string& original_string, const std::string& delims) {
   if (const auto idx = original_string.find_first_of(delims); idx != std::string::npos) {
-    return std::make_tuple(original_string.substr(0, idx), original_string.substr(idx + 1));
+    return {original_string.substr(0, idx), original_string.substr(idx + 1)};
   }
-  return std::make_tuple(original_string, "");
+  return {original_string, {}};
 }
 
-std::tuple<std::string, std::string> SplitOnceLast(const std::string& original_string,
+std::pair<std::string, std::string> SplitOnceLast(const std::string& original_string,
     const std::string& delims) {
   if (const auto idx = original_string.find_last_of(delims); idx != std::string::npos) {
-    return std::make_tuple(original_string.substr(0, idx), original_string.substr(idx + 1));
+    return {original_string.substr(0, idx), original_string.substr(idx + 1)};
   }
-  return std::make_tuple(original_string, "");
+  return {original_string, {}};
 }
 
 
@@ -309,6 +311,11 @@ std::string ToStringLowerCase(const std::string& orig) {
 
 std::string JoinStrings(const std::vector<std::string>& lines, const std::string& end_of_line) {
   std::string out;
+  auto total = lines.size() * end_of_line.size();
+  for (const auto& line : lines) {
+    total += line.size();
+  }
+  out.reserve(total);
   for (const auto& line : lines) {
     out += line;
     out += end_of_line;

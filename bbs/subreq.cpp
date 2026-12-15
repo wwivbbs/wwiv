@@ -95,7 +95,7 @@ static void sub_req(uint16_t main_type, int tosys, const std::string& stype,
   // This is an alphanumeric sub type.
   auto text = stype;
   text.push_back(0);
-  nh.length = size_uint32(text);
+  nh.length = size_as<uint32_t>(text);
   send_net(&nh, {}, text, "");
 
   bout.nl();

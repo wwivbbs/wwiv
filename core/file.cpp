@@ -601,7 +601,7 @@ std::filesystem::path File::canonical(const std::filesystem::path& path) {
   return absolute(path);
 }
 
-long File::freespace_for_path(const std::filesystem::path& p) {
+int64_t File::freespace_for_path(const std::filesystem::path& p) {
   std::error_code ec;
   const auto devi = space(p, ec);
   if (ec.value() == EOVERFLOW) {
@@ -612,7 +612,7 @@ long File::freespace_for_path(const std::filesystem::path& p) {
   if (ec.value() != 0) {
     return 0;
   }
-  return static_cast<long>(devi.available / 1024);
+  return static_cast<int64_t>(devi.available / 1024);
 }
 
 } // namespace wwiv

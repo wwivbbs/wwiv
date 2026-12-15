@@ -310,7 +310,7 @@ bool NetPacket::UpdateRouting(const Network& net) {
     LOG(INFO) << "Can't updating routing information, already have 32k of message.";
     return false;
   }
-  nh.length += size_uint32(routing_information);
+  nh.length += size_as<uint32_t>(routing_information);
 
   // Need to skip over either 3 or 4 lines 1st depending on the NetPacket type.
   const auto lines = number_of_header_lines(nh.main_type);
@@ -336,7 +336,7 @@ void NetPacket::set_text(std::string&& text) {
 }
 
 void NetPacket::update_header() {
-  nh.length = stl::size_uint32(text_);
+  nh.length = stl::size_as<uint32_t>(text_);
   nh.list_len = static_cast<uint16_t>(list.size());
 }
 
@@ -647,7 +647,7 @@ NetPacket create_packet_from_wwiv_message(const wwiv::sdk::msgapi::Message& m,
   text.append("\r\n");
   text.append(m.text().string());
 
-  nh.length = stl::size_uint32(text);
+  nh.length = stl::size_as<uint32_t>(text);
 
   NetPacket p(nh, list, text);
   return p;
@@ -725,8 +725,8 @@ bool send_post_to_subscribers(const std::vector<Network>& nets, int original_net
       // we also have to update the nh.length to reflect this change.
       // TODO(rushfan): Really need higher level interface to manipulating
       // WWIVnet NetPackets...
-      h.length -= stl::size_uint32(original_subtype);
-      h.length += stl::size_uint32(subnet.stype);
+      h.length -= stl::size_as<uint32_t>(original_subtype);
+      h.length += stl::size_as<uint32_t>(subnet.stype);
     }
     if (current_net.type == network_type_t::ftn) {
       h.tosys = FTN_FAKE_OUTBOUND_NODE;

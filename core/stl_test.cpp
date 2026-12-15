@@ -20,7 +20,9 @@
 #include "core/stl.h"
 #include <deque>
 #include <map>
+#include <cstdint>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace wwiv::stl;
@@ -75,22 +77,29 @@ TEST(StlTest, SizeAsInt) {
   EXPECT_EQ(3, vs);
 }
 
-TEST(StlTest, SizeAsInt32) {
+TEST(StlTest, SizeAs) {
   const std::vector<int> v = {1, 2, 3};
-  const auto vs = size_int32(v);
-  EXPECT_EQ(3, vs);
+  const auto i32 = size_as<int32_t>(v);
+  static_assert(std::is_same_v<decltype(i32), const int32_t>);
+  EXPECT_EQ(3, i32);
+  EXPECT_EQ(3u, size_as<uint32_t>(v));
+  EXPECT_EQ(3, size_as<int16_t>(v));
+  EXPECT_EQ(3, size_as<int8_t>(v));
+  EXPECT_EQ(3, size_as<int8_t>(std::string("abc")));
 }
 
-TEST(StlTest, SizeAsInt16) {
-  const std::vector<int> v = {1, 2, 3};
-  const auto vs = size_int16(v);
-  EXPECT_EQ(3, vs);
+TEST(StlTest, CheckedNarrow) {
+  EXPECT_EQ(127, checked_narrow<int8_t>(127));
+  EXPECT_EQ(-128, checked_narrow<int8_t>(-128));
+  EXPECT_EQ(255u, checked_narrow<uint8_t>(255u));
+  EXPECT_EQ(0u, checked_narrow<uint32_t>(int64_t{0}));
 }
 
-TEST(StlTest, SizeAsInt8) {
-  const std::vector<int> v = {1, 2, 3};
-  const auto vs = size_int8(v);
-  EXPECT_EQ(3, vs);
+TEST(StlDeathTest, CheckedNarrow_DoesNotFit) {
+  EXPECT_DEATH((void)checked_narrow<int8_t>(128), "");
+  // Negative values never fit an unsigned type.
+  EXPECT_DEATH((void)checked_narrow<uint32_t>(-1), "");
+  EXPECT_DEATH((void)size_as<int8_t>(std::string(200, 'x')), "");
 }
 
 TEST(StlTest, InsertAt) {

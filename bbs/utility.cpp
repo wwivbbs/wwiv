@@ -139,7 +139,7 @@ void send_net(net_header_rec* nh, std::vector<uint16_t> list, const std::string&
     nh->tosys = 0;
   }
   if (!byname.empty()) {
-    nh->length += wwiv::stl::size_uint32(byname) + 1;
+    nh->length += wwiv::stl::size_as<uint32_t>(byname) + 1;
   }
   file.Write(nh, sizeof(net_header_rec));
   if (nh->list_len) {

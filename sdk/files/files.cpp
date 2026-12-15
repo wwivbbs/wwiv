@@ -137,7 +137,7 @@ FileArea::FileArea(FileApi* api, const std::filesystem::path& data_directory,
 
 // ReSharper disable once CppMemberFunctionMayBeConst
 bool FileArea::FixFileHeader() {
-  return header_->FixHeader(*api_->clock(), files_.empty() ? 0 : stl::size_uint32(files_) - 1);
+  return header_->FixHeader(*api_->clock(), files_.empty() ? 0 : stl::size_as<uint32_t>(files_) - 1);
 }
 
 FileAreaHeader& FileArea::header() const {
@@ -157,7 +157,7 @@ bool FileArea::Load() {
     open_ = dirty_ = true;
   }
   header_ = std::make_unique<FileAreaHeader>(files_.front());
-  header_->FixHeader(*api_->clock(), files_.empty() ? 0 : stl::size_uint32(files_) - 1);
+  header_->FixHeader(*api_->clock(), files_.empty() ? 0 : stl::size_as<uint32_t>(files_) - 1);
   return open_;
 }
 
@@ -185,7 +185,7 @@ int FileArea::number_of_files() const {
     return 0;
   }
 
-  return wwiv::stl::size_int32(files_) - 1;
+  return wwiv::stl::size_as<int32_t>(files_) - 1;
 }
 
 typedef std::function<bool(const uploadsrec& l, const uploadsrec& r)> UlrCompare;
@@ -231,7 +231,7 @@ bool FileArea::AddFile(const FileRecord& f) {
   } else {
     files_.insert(std::begin(files_) + 1, f.u());
   }
-  header_->set_num_files(stl::size_uint32(files_) - 1);
+  header_->set_num_files(stl::size_as<uint32_t>(files_) - 1);
   header_->set_daten(std::max(header_->daten(), f.u().daten));
   dirty_ = true;
   return true;
@@ -285,7 +285,7 @@ bool FileArea::DeleteFile(int file_number) {
     DeleteExtendedDescription(old.filename);
   }
   dirty_ = true;
-  header_->set_num_files(files_.empty() ? 0 : stl::size_uint32(files_) - 1);
+  header_->set_num_files(files_.empty() ? 0 : stl::size_as<uint32_t>(files_) - 1);
 
   return true;
 }
