@@ -17,6 +17,11 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! The ListPlus file search help screen is now gfiles/lpsearch.msg. The
+  old lpsearch.ans only lined up on terminals exactly 80 columns wide
+  (wider ones showed it garbled), and callers without color ANSI saw no
+  help at all. Delete gfiles/lpsearch.ans, unless you customized it,
+  since it is still shown instead of lpsearch.msg when it exists.
 ! Every display file (gfiles, menu sets, and menus) can now have random
   versions and terminal-size versions, named
   <base>[.<n>][.c<cols>[x<lines>]].<ext>. For example logoff.ans,
