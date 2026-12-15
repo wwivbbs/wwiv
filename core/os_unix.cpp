@@ -49,8 +49,7 @@ std::string os_version_string() {
   const auto fn = FilePath("/proc/sys/kernel", "osrelease").string();
   // Just the version number from the kernel release, such as "6.8.0" from
   // "6.8.0-45-generic", since this is shown in fixed-width places like the
-  // WFC screen. This used to be parsed as four numbers with fscanf, which
-  // left garbage in the last one for releases like "6.18.44-fc-v1607".
+  // WFC screen.
   if (std::ifstream in(fn); in) {
     if (std::string release; std::getline(in, release)) {
       release.resize(std::min(release.size(), release.find_first_not_of("0123456789.")));
