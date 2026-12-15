@@ -612,6 +612,19 @@ TEST(StringsTest, ToCharArrayNoNull) {
   EXPECT_EQ(0, memcmp(a, "abcde", 5));
 }
 
+TEST(StringsTest, ToCharArray_StopsAtEmbeddedNul) {
+  // Like strncpy: nothing after the first '\0' is copied.
+  const std::string s("ab\0XYZ", 6);
+  char a[8];
+  memset(a, 'x', sizeof(a));
+  EXPECT_TRUE(to_char_array(a, s));
+  EXPECT_EQ(0, memcmp(a, "ab\0\0\0\0\0\0", 8));
+  char b[5];
+  memset(b, 'x', sizeof(b));
+  EXPECT_TRUE(to_char_array_no_null(b, s));
+  EXPECT_EQ(0, memcmp(b, "ab\0\0\0", 5));
+}
+
 TEST(StringsTest, FromCharArray) {
   const char full[5] = {'a', 'b', 'c', 'd', 'e'};
   EXPECT_EQ("abcde", from_char_array(full));
@@ -650,4 +663,7 @@ TEST(StringsTest, ParseNumber_Rejects) {
   EXPECT_EQ(std::nullopt, parse_number<uint8_t>("256"));
   EXPECT_EQ(std::nullopt, parse_number<int8_t>("-129"));
   EXPECT_EQ(std::nullopt, parse_number<int>("99999999999999999999"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 0));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 1));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 37));
 }

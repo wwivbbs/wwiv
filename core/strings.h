@@ -72,12 +72,14 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * Copies s into the fixed-size array out, truncating it to SIZE - 1
    * characters, and fills the rest of out with '\0' (like strncpy), so the
    * array is always null-terminated and records written to disk hold no stale
-   * bytes. Behaves the same on every platform.
+   * bytes. Behaves the same on every platform. Like strncpy, s ends at its
+   * first '\0', if it has one.
    *
    * Returns true if all of s fit, false if it was truncated.
    */
   template <size_t SIZE> bool to_char_array(char (&out)[SIZE], std::string_view s) noexcept {
     static_assert(SIZE > 0);
+    s = s.substr(0, s.find('\0'));
     const auto n = s.copy(out, SIZE - 1);
     std::fill(out + n, out + SIZE, '\0');
     return s.size() < SIZE;
@@ -87,10 +89,12 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * Copies s into a fixed-width field of SIZE characters, truncating it to
    * SIZE characters, and fills the rest with '\0'.
    * ** NB: ** If s has SIZE or more characters, out is not null-terminated.
+   * Like strncpy, s ends at its first '\0', if it has one.
    *
    * Returns true if all of s fit, false if it was truncated.
    */
   template <size_t SIZE> bool to_char_array_no_null(char (&out)[SIZE], std::string_view s) noexcept {
+    s = s.substr(0, s.find('\0'));
     const auto n = s.copy(out, SIZE);
     std::fill(out + n, out + SIZE, '\0');
     return s.size() <= SIZE;
@@ -341,7 +345,7 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * Converts all of s to T, strictly: s must be just a number in base b, with
    * a leading '-' allowed for signed types. Leading or trailing whitespace, a
    * '+' sign or any other characters make it invalid. Returns std::nullopt if
-   * s isn't a valid number or the value doesn't fit in T.
+   * s isn't a valid number, the value doesn't fit in T, or b isn't 2 to 36.
    *
    * Use this rather than to_number when bad input should be rejected instead
    * of read as 0 or a prefix.
@@ -349,6 +353,10 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
   template <typename T>
     requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
   [[nodiscard]] std::optional<T> parse_number(std::string_view s, int b = 10) noexcept {
+    if (b < 2 || b > 36) {
+      // std::from_chars requires a base from 2 to 36.
+      return std::nullopt;
+    }
     T value{};
     const auto* last = s.data() + s.size();
     if (const auto [ptr, ec] = std::from_chars(s.data(), last, value, b);
