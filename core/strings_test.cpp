@@ -706,3 +706,57 @@ TEST(StringsTest, ParseNumber_Rejects) {
   EXPECT_EQ(std::nullopt, parse_number<int>("10", 1));
   EXPECT_EQ(std::nullopt, parse_number<int>("10", 37));
 }
+
+TEST(StringsTest, ICompare) {
+  EXPECT_EQ(0, icompare("abc", "ABC"));
+  EXPECT_EQ(0, icompare("", ""));
+  EXPECT_LT(icompare("abc", "ABD"), 0);
+  EXPECT_GT(icompare("ABD", "abc"), 0);
+  // A prefix sorts first.
+  EXPECT_LT(icompare("ab", "ABC"), 0);
+  EXPECT_GT(icompare("abc", "AB"), 0);
+  // Letters compare as lower case, as strcasecmp does: '_' (0x5f) is after
+  // 'Z' (0x5a) but before 'z' (0x7a).
+  EXPECT_LT(icompare("_", "Z"), 0);
+  // High-bit characters don't go negative.
+  EXPECT_GT(icompare("\xe9", "a"), 0);
+}
+
+TEST(StringsTest, ICompare_StringViews) {
+  const std::string s = "Hello World";
+  EXPECT_EQ(0, icompare(std::string_view(s).substr(0, 5), "HELLO"));
+}
+
+TEST(StringsTest, IStartsWith) {
+  EXPECT_TRUE(istarts_with("Re: hello", "re:"));
+  EXPECT_TRUE(istarts_with("RE:", "re:"));
+  EXPECT_TRUE(istarts_with("anything", ""));
+  EXPECT_FALSE(istarts_with("re", "re:"));
+  EXPECT_FALSE(istarts_with("hello", "re:"));
+  char blt[101] = "blt-1234.txt";
+  EXPECT_TRUE(istarts_with(blt, "BLT-"));
+}
+
+TEST(StringsTest, IEquals_StringView) {
+  const std::string s = "Hello";
+  EXPECT_TRUE(iequals(s, "HELLO"));
+  EXPECT_TRUE(iequals(std::string_view("HELLO world").substr(0, 5), s));
+  EXPECT_FALSE(iequals(s, "HELLO!"));
+}
+
+TEST(StringsTest, StringReplace_EmptyOld) {
+  // An empty old_string would match at every position, so it's ignored.
+  std::string s = "abc";
+  StringReplace(&s, "", "x");
+  EXPECT_EQ("abc", s);
+}
+
+TEST(StringsTest, StringTrim_View) {
+  // Not plain literals: GCC lets those convert to char*, which picks the
+  // in-place StringTrim(char*).
+  EXPECT_EQ("a b", StringTrim(std::string_view("  a b \t\r\n")));
+  EXPECT_EQ("", StringTrim(std::string_view(" \t ")));
+  EXPECT_EQ("", StringTrim(std::string_view{}));
+  const char* p = " x ";
+  EXPECT_EQ("x", StringTrim(p));
+}

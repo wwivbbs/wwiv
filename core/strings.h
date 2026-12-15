@@ -120,8 +120,18 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
   // Comparisons
   [[nodiscard]] bool IsEquals(const char* str1, const char* str2);
   [[nodiscard]] bool iequals(const char* str1, const char* str2);
-  [[nodiscard]] bool iequals(const std::string& s1, const std::string& s2);
+  [[nodiscard]] bool iequals(std::string_view s1, std::string_view s2) noexcept;
   [[nodiscard]] int StringCompareIgnoreCase(const char* str1, const char* str2);
+
+  /**
+   * Compares a and b ignoring ASCII case, like strcasecmp: returns a negative
+   * number, 0 or a positive number. Embedded '\0' characters are compared
+   * like any other.
+   */
+  [[nodiscard]] int icompare(std::string_view a, std::string_view b) noexcept;
+
+  /** Returns true if s starts with prefix, ignoring case. */
+  [[nodiscard]] bool istarts_with(std::string_view s, std::string_view prefix) noexcept;
   [[nodiscard]] int StringCompare(const char* str1, const char* str2);
 
   /**
@@ -129,6 +139,7 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * @param[in,out] orig original string containing the text to which to apply substitutions
    * @param[in]     old_string    substrings to be replaced by new_string
    * @param[in]     new_string    substrings to replace old_string
+   * Does nothing if old_string is empty.
   */
   void StringReplace(std::string* orig, const std::string& old_string,
                      const std::string& new_string);
@@ -140,8 +151,8 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * @param[in] delims          the boundaries at which to split the strong
    * @return                    A vector containing original_string split at delims
   */
-  std::vector<std::string> SplitString(const std::string& original_string,
-                                       const std::string& delims);
+  std::vector<std::string> SplitString(std::string_view original_string,
+                                       std::string_view delims);
 
   /**
    * @brief Splits a string on the boundaries defined by delims
@@ -151,8 +162,8 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * @param[in[ skip_empty      Should empty strings be not included in the returned std::vector.
    * @return                    A vector containing original_string split at delims
    */
-  [[nodiscard]] std::vector<std::string> SplitString(const std::string& original_string,
-                                       const std::string& delims, bool skip_empty);
+  [[nodiscard]] std::vector<std::string> SplitString(std::string_view original_string,
+                                       std::string_view delims, bool skip_empty);
 
   /**
    * @brief Splits a string on the boundaries defined by delims
@@ -161,7 +172,7 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * @param[in] delims          the boundaries at which to split the strong
    * @param[out] out            A vector containing original_string split at delims
    */
-  void SplitString(const std::string& original_string, const std::string& delims,
+  void SplitString(std::string_view original_string, std::string_view delims,
                    std::vector<std::string>* out);
 
   /**
@@ -172,24 +183,24 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * @param[in[ skip_empty      Should empty strings be not included in the returned std::vector.
    * @param[out] out            A vector containing original_string split at delims
    */
-  void SplitString(const std::string& original_string, const std::string& delims, bool skip_empty,
+  void SplitString(std::string_view original_string, std::string_view delims, bool skip_empty,
                    std::vector<std::string>* out);
 
   /**
    * Splits a string once on the first occurrence of any character in delims.
    */
-  std::pair<std::string, std::string> SplitOnce(const std::string& original_string, const std::string& delims);
+  std::pair<std::string, std::string> SplitOnce(std::string_view original_string, std::string_view delims);
 
   /**
    * Splits a string once on the last occurrence of any character in delims.
    */
-  std::pair<std::string, std::string> SplitOnceLast(const std::string& original_string, const std::string& delims);
+  std::pair<std::string, std::string> SplitOnceLast(std::string_view original_string, std::string_view delims);
 
   void StringJustify(std::string* s, int length, char bg,
                      JustificationType just_type);
   void StringTrim(char* str);
   void StringTrim(std::string* s);
-  [[nodiscard]] std::string StringTrim(const std::string& orig);
+  [[nodiscard]] std::string StringTrim(std::string_view orig);
 
   void StringTrimCRLF(std::string* s);
 
@@ -203,14 +214,14 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
 
   void StringTrimBegin(std::string* s);
   void StringUpperCase(std::string* s);
-  [[nodiscard]] std::string ToStringUpperCase(const std::string& s);
+  [[nodiscard]] std::string ToStringUpperCase(std::string_view s);
   void StringLowerCase(std::string* s);
-  [[nodiscard]] std::string ToStringLowerCase(const std::string& s);
+  [[nodiscard]] std::string ToStringLowerCase(std::string_view s);
 
   /**
    * Joints the strings in lines, using end_of_line in between each line.
    */
-  [[nodiscard]] std::string JoinStrings(const std::vector<std::string>& lines, const std::string& end_of_line);
+  [[nodiscard]] std::string JoinStrings(const std::vector<std::string>& lines, std::string_view end_of_line);
 
   // String length without colors
   [[nodiscard]] int size_without_colors(const std::string& s);
@@ -380,16 +391,9 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
   extern const char* DELIMS_WHITE;
 
   /** returns true if needle is found in haystack ,ignoring case */
-  [[nodiscard]] bool ifind_first(const std::string& haystack, const std::string& needle);
+  [[nodiscard]] bool ifind_first(std::string_view haystack, std::string_view needle) noexcept;
 
 #ifdef _WIN32
-#ifndef strcasecmp
-  #define strcasecmp(a, b) _stricmp(a, b)
-#endif
-#ifndef strncasecmp
-  #define strncasecmp(a, b, c) _strnicmp(a, b, c)
-#endif
-
   char* strcasestr(const char* haystack, const char* needle);
 
 #else // _WIN32
