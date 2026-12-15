@@ -46,7 +46,10 @@ namespace wwiv::core {
  *  return true;
  *  \endcode
  */
-template <std::invocable F> class [[nodiscard]] ScopeExit final {
+// F& because the destructor calls the stored fn_, an lvalue.
+template <class F>
+  requires std::invocable<F&>
+class [[nodiscard]] ScopeExit final {
 public:
   /** Constructs a scope guard that calls fn when it goes out of scope. */
   explicit ScopeExit(F fn) noexcept(std::is_nothrow_move_constructible_v<F>)

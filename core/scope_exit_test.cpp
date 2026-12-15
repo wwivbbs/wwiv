@@ -92,3 +92,25 @@ TEST(ScopeExitTest, StoresTheLambda) {
   static_assert(!std::is_copy_constructible_v<Guard>);
   static_assert(!std::is_move_assignable_v<Guard>);
 }
+
+// True if ScopeExit<F> satisfies its constraints.
+template <class F> concept CanGuard = requires { typename ScopeExit<F>; };
+
+TEST(ScopeExitTest, LvalueOnlyFunctor) {
+  // The guard calls its stored functor as an lvalue.
+  struct Cleanup {
+    int* count;
+    void operator()() & { ++*count; }
+  };
+  struct RvalueOnly {
+    void operator()() && {}
+  };
+  static_assert(CanGuard<Cleanup>);
+  static_assert(!CanGuard<RvalueOnly>);
+
+  auto count = 0;
+  {
+    auto e = finally(Cleanup{&count});
+  }
+  EXPECT_EQ(1, count);
+}
