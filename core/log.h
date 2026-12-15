@@ -62,11 +62,16 @@ typedef std::basic_ostream<char>&(ENDL_TYPE)(std::basic_ostream<char>&);
 #define LOG_FATAL wwiv::core::Logger(wwiv::core::LoggerLevel::fatal, 0)
 #define LOG_VERBOSE(verbosity) wwiv::core::Logger(wwiv::core::LoggerLevel::verbose, verbosity)
 
+// CHECK and LOG_IF are expressions, not `if` statements, so an `else` after
+// them binds to the caller's `if` (`if (a) CHECK(x); else f();`). The stream
+// after LogVoidify() & is only built when the condition says to log: & binds
+// more loosely than << and more tightly than ?:.
 #define CHECK(x)                                                                                   \
-  if (!(x))                                                                                        \
-  wwiv::core::Logger(wwiv::core::LoggerLevel::fatal, 0)                                            \
-      << "Failed Precondition: at " << __FILE__ << ":" << __LINE__ << " Condition: " #x " "        \
-      << wwiv::os::stacktrace()
+  (x) ? (void)0                                                                                    \
+      : wwiv::core::LogVoidify() &                                                                 \
+            wwiv::core::Logger(wwiv::core::LoggerLevel::fatal, 0)                                  \
+                << "Failed Precondition: at " << __FILE__ << ":" << __LINE__                      \
+                << " Condition: " #x " " << wwiv::os::stacktrace()
 
 #define CHECK_LE(x, y) LOG_IF(!((x) <= (y)), FATAL)
 #define CHECK_EQ(x, y) LOG_IF(!((x) == (y)), FATAL)
@@ -101,8 +106,7 @@ typedef std::basic_ostream<char>&(ENDL_TYPE)(std::basic_ostream<char>&);
 
 #define CHECK_NOTNULL(x) CHECK((x) != nullptr)
 #define LOG_IF(condition, LEVEL)                                                                   \
-  if (condition)                                                                                   \
-  LOG(LEVEL)
+  !(condition) ? (void)0 : wwiv::core::LogVoidify() & LOG(LEVEL)
 
 #define VLOG_IS_ON(level) wwiv::core::Logger::vlog_is_on(level)
 
@@ -220,6 +224,15 @@ private:
   int verbosity_;
   bool used_{false};
   std::ostringstream ss_;
+};
+
+/**
+ * Makes a log statement a void expression, so CHECK and LOG_IF can put it on
+ * one side of ?: with (void)0 on the other.
+ */
+class LogVoidify {
+public:
+  void operator&(const Logger&) const noexcept {}
 };
 
 } // namespace

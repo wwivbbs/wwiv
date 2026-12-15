@@ -70,9 +70,9 @@ bool iequals(const char* str1, const char* str2) {
 bool iequals(const std::string& s1, const std::string& s2) {
   return s1.size() == s2.size() &&
          std::equal(s1.begin(), s1.end(), s2.begin(),
-                    [](const char& c1, const char& c2)
-                    {
-                      return (std::tolower(c1) == std::tolower(c2));
+                    [](const char c1, const char c2) {
+                      return std::tolower(static_cast<unsigned char>(c1)) ==
+                             std::tolower(static_cast<unsigned char>(c2));
                     });
 }
 
@@ -385,7 +385,7 @@ static bool IsColorCode(char c) {
   if (!c) {
     return false;
   }
-  return c == '#' || isdigit(c);
+  return c == '#' || isdigit(static_cast<unsigned char>(c));
 }
 
 bool wwiv::strings::contains(const std::string& haystack, const std::string_view& needle) noexcept {
@@ -401,10 +401,11 @@ bool wwiv::strings::contains(const std::string& haystack, const std::string_view
 char* stripcolors(const char* str) {
   CHECK(str);
   WWIV_ANALYSIS_ASSUME(str != nullptr);
-  static char s[255];
-  const auto result = stripcolors(std::string(str));
-  strcpy(s, result.c_str());
-  return s;
+  // One buffer per thread, sized to fit: callers get a pointer that stays
+  // valid until their thread's next call, as with the old static buffer.
+  thread_local std::string s;
+  s = stripcolors(std::string(str));
+  return s.data();
 }
 
 template <typename I>
@@ -435,7 +436,7 @@ std::string stripcolors(const std::string& orig) {
         continue;
       }
       // skip everything until we have the end of the ansi sequence.
-      while (i != end(orig) && !std::isalpha(*i)) {
+      while (i != end(orig) && !std::isalpha(static_cast<unsigned char>(*i))) {
         ++i;
       }
       if (i != end(orig)) {
@@ -454,7 +455,7 @@ std::string stripcolors(const std::string& orig) {
       ++i;
     } else if ((i + 1) != end(orig)
                && *i == 3
-               && isdigit(*(i + 1))) {
+               && isdigit(static_cast<unsigned char>(*(i + 1)))) {
       ++i;
     } else {
       out.push_back(*i);
@@ -523,7 +524,10 @@ std::string properize(const std::string& text) {
 bool ifind_first(const std::string& haystack, const std::string& needle) {
   const auto it =
       std::search(std::begin(haystack), std::end(haystack), std::begin(needle), std::end(needle),
-                  [](char a, char b) { return std::toupper(a) == std::toupper(b); });
+                  [](char a, char b) {
+                    return std::toupper(static_cast<unsigned char>(a)) ==
+                           std::toupper(static_cast<unsigned char>(b));
+                  });
   return it != std::end(haystack);
 }
 
@@ -553,14 +557,7 @@ char *strupr(char *s) {
 // Reverses a string
 char *strrev(char *s) {
   CHECK(s != nullptr);
-  char szTempBuffer[255];
-  auto str = static_cast<int>(strlen(s));
-  CHECK_LE(str, 255);
-
-  for (int i = str; i > - 1; i--) {
-    s[i] = szTempBuffer[str - i];
-  }
-  strcpy(s, szTempBuffer);
+  std::reverse(s, s + strlen(s));
   return s;
 }
 

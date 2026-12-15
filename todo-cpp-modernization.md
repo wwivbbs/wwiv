@@ -14,31 +14,33 @@ Line numbers are as of commit 11adbaf.
 
 ## Phase 1: Bugs (fix first, each with a regression test)
 
-- [ ] **`core/strings.cpp:554` `strrev` (non-Windows) corrupts its input.** It copies *from* an uninitialized `szTempBuffer` into `s`, then `strcpy`s the garbage back. Used by `bbs/xferovl1.cpp:162` (extended descriptions), so it is broken on Linux. `CHECK_LE(str, 255)` also lets a 255-character string overflow the 255-byte buffer. Fix: `std::reverse`.
+- [x] **`core/strings.cpp:554` `strrev` (non-Windows) corrupts its input.** It copies *from* an uninitialized `szTempBuffer` into `s`, then `strcpy`s the garbage back. Used by `bbs/xferovl1.cpp:162` (extended descriptions), so it is broken on Linux. `CHECK_LE(str, 255)` also lets a 255-character string overflow the 255-byte buffer. Fix: `std::reverse`.
 - [ ] **`core/strings.h:77` `to_char_array` behaves differently on each platform.**
   - On MSVC, `strncpy_s(out, src, SIZE)` with a source that is too long calls the invalid-parameter handler, which crashes release builds too. On Linux, it truncates.
   - It returns `s.size() <= SIZE`, which is off by one: a string of exactly `SIZE` characters loses its last character but reports success.
   - Fix: see the `s.copy()` version in Phase 2.
-- [ ] **`core/strings.h:261,277` `to_number` can return 0 for valid input.**
+- [x] **`core/strings.h:261,277` `to_number` can return 0 for valid input.**
   - `errno` is not reset before `strtol`/`strtoul`, so an `ERANGE` left over from any earlier call makes a valid number come back as 0.
   - `strtoul("-1")` wraps around to a huge value.
   - `long` is 32-bit on Windows, so `to_number<int64_t>` truncates.
-  - Fix: see `std::from_chars` in Phase 2.
-- [ ] **`core/log.h:65,103` `CHECK` and `LOG_IF` expand to a bare `if`.** In `if (a) CHECK(x); else foo();` the `else` binds to the `CHECK`. Fix: use glog's `!(cond) ? (void)0 : LogMessageVoidify() & stream` form.
-- [ ] **`core/scope_exit.h:50,56` move operations are broken.** No current code moves a `ScopeExit`, so this is latent.
+  - Fixed in place: `strtoll`/`strtoull` with no `errno` check (overflow saturates), and a leading `-` gives 0 for unsigned types. Prefix parsing and saturation are unchanged.
+- [x] **`core/log.h:65,103` `CHECK` and `LOG_IF` expand to a bare `if`.** In `if (a) CHECK(x); else foo();` the `else` binds to the `CHECK`. Fix: use glog's `!(cond) ? (void)0 : LogMessageVoidify() & stream` form.
+- [x] **`core/scope_exit.h:50,56` move operations are broken.** No current code moves a `ScopeExit`, so this is latent. (With a lambda, the old move operations didn't even compile.)
   - The move constructor leaves `other.invoke_` true, so the moved-from guard calls an empty `std::function` in its destructor, which throws inside a `noexcept` destructor and terminates.
   - The move assignment does `fn_(std::move(other.fn_))`, which *calls* the function instead of assigning it.
-- [ ] **`core/uuid.cpp:140` UUIDs have only 32 bits of entropy.** A new `mt19937` is seeded from a single 32-bit `random_device` value on every call, so there are only 2³² possible UUIDs and a collision is expected after about 65k. Fix: take the four 32-bit words directly from `rd_()`.
-- [ ] **`core/ip_address.cpp`:**
+- [x] **`core/uuid.cpp:140` UUIDs have only 32 bits of entropy.** A new `mt19937` is seeded from a single 32-bit `random_device` value on every call, so there are only 2³² possible UUIDs and a collision is expected after about 65k. Fix: take the four 32-bit words directly from `rd_()`.
+- [x] **`core/ip_address.cpp`:**
   - Line 70: `std::string s = inet_ntop(...)` is undefined behaviour when `inet_ntop` returns null.
-  - Line 59 / `core/ip_address.h:30`: `ip_address(char* data)` reads 16 bytes from a pointer with no size. Fix: take `std::span<const uint8_t, 16>` or `std::array<uint8_t, 16>`.
-- [ ] **Signed `char` passed to `<cctype>`.** Undefined behaviour for CP437 bytes above 0x7F, and an assertion in the MSVC debug CRT. Fix: one `unsigned char` helper (`StringUpperCase` already does this right), used everywhere:
+  - Line 59 / `core/ip_address.h:30`: `ip_address(char* data)` reads 16 bytes from a pointer with no size. Fixed: it takes `std::array<uint8_t, 16>`.
+- [x] **Signed `char` passed to `<cctype>`.** Undefined behaviour for CP437 bytes above 0x7F, and an assertion in the MSVC debug CRT. Fix: one `unsigned char` helper (`StringUpperCase` already does this right), used everywhere:
   - `iequals` (`core/strings.cpp:75`)
   - `ifind_first` (`core/strings.cpp:526`)
   - `IsColorCode` (`core/strings.cpp:388`)
   - `stripcolors` (`core/strings.cpp:438`)
   - `to_upper_case` / `to_lower_case` (`core/strings.h:246`), and so `properize`.
-- [ ] **`core/strings.cpp:401` `char* stripcolors(const char*)`** returns a `static char[255]`. It is not thread-safe (wwivd runs threads), and long input overflows it. Also see the `core/strings.h` C-string API item in `todo-c-isms.md`.
+  - Also `core/command_line.cpp`, `core/datetime.cpp`, `core/uuid.cpp`, `core/parser/ast.cpp` and `core/parser/lexer.cpp`.
+- [x] **`core/strings.cpp:401` `char* stripcolors(const char*)`** returns a `static char[255]`. It is not thread-safe (wwivd runs threads), and long input overflows it. Fixed with a `thread_local std::string`; the C-string API itself is still tracked in `todo-c-isms.md`.
+- [ ] **`to_number<float>` truncates and mangles zero** (`sdk/net/connect.cpp:55`, the only caller). The signed overload parses with `strtoll`, so `"1.50"` is 1, and because `numeric_limits<float>::min()` is the smallest *positive* float, 0 comes back as about 1.2e-38. Fix: a floating-point overload using `strtod`, or have `connect.cpp` parse the cost itself. This changes how WWIVnet route costs are read, so check what values `connect.net` files use first.
 
 ## Phase 2: High-traffic helpers (same signatures, safer insides)
 
@@ -65,9 +67,9 @@ Line numbers are as of commit 11adbaf.
   - [ ] `to_char_array_trim` (becomes the same as `to_char_array`)
   - [ ] Decide on `[[nodiscard]]`: it flags every caller that ignores truncation. Either fix the callers or cast to `void` where truncation is intended.
 - [ ] **Add `from_char_array(const char (&in)[N]) -> std::string_view`** using `std::find(in, in + N, '\0')`. Use it in place of `std::string(rec.field)`, which reads past the end when a field fills all `N` bytes.
-- [ ] **`to_number` on `std::from_chars`.** No `errno`, no locale, and the right range for every integer type.
-  - **Keep `to_number`'s current behavior:** it parses a leading number and ignores the rest (`date_to_daten` passes all of `"MM/DD/YY"` to get the month, `core/datetime.cpp:62`), returns 0 when there are no digits, and saturates at the type's limits (`core/strings_test.cpp:179-195`). Only fix the bugs listed in Phase 1.
-  - **Add a separate strict parser** (e.g. `parse_number<T>` returning `std::optional<T>`) that requires the whole string to be a number and rejects out-of-range values. Use it in new code, and move callers over one by one where strictness is wanted.
+- [ ] **Strict number parsing on `std::from_chars`.** No `errno`, no locale, and the right range for every integer type.
+  - **Keep `to_number`'s current behavior:** it parses a leading number and ignores the rest (`date_to_daten` passes all of `"MM/DD/YY"` to get the month, `core/datetime.cpp:62`), returns 0 when there are no digits, and saturates at the type's limits (`core/strings_test.cpp:179-195`). Its bugs were fixed in place in Phase 1 (`strtoll`/`strtoull`).
+  - **Add a separate strict parser** (e.g. `parse_number<T>` returning `std::optional<T>`) on `std::from_chars`, that requires the whole string to be a number and rejects out-of-range values. Use it in new code, and move callers over one by one where strictness is wanted.
   - Then convert the `atoi` calls (see `todo-c-isms.md`, e.g. `core/datetime.cpp:63,65`).
 - [ ] **`StrCat` as a fold expression** (`core/strings.h:51`, about 450 uses). It builds a new `ostringstream` for each argument, recursively, which is quadratic. Use `(ss << ... << args)` on one stream. Also in `todo-c-isms.md`.
   - **This is not a drop-in change for manipulators.** Today each argument after the first goes into its own stream, so stream state doesn't carry over: `StrCat(std::hex, 255)` gives `"255"`, but a single stream gives `"ff"`. The same applies to any `operator<<` that changes stream flags.

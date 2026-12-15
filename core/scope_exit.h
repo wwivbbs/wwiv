@@ -47,15 +47,21 @@ template <class F = std::function<void()>> class ScopeExit final {
 public:
   ScopeExit() noexcept = default;
   ScopeExit(const ScopeExit&) = delete;
-  ScopeExit(ScopeExit&& other) noexcept {
-    fn_.swap(other.fn_);
-    invoke_ = other.invoke_;
-  }
+  // The moved-from guard no longer runs the exit function; this one does.
+  ScopeExit(ScopeExit&& other) noexcept
+    : fn_(std::move(other.fn_)), invoke_(std::exchange(other.invoke_, false)) {}
 
   ScopeExit& operator=(const ScopeExit&) = delete;
+  // Runs this guard's pending exit function first (it is being replaced, as
+  // if this guard went out of scope), then takes over other's.
   ScopeExit& operator=(ScopeExit&& other) noexcept {
-    fn_(std::move(other.fn_));
-    invoke_ = other.invoke_;
+    if (this != &other) {
+      if (invoke_) {
+        fn_();
+      }
+      fn_ = std::move(other.fn_);
+      invoke_ = std::exchange(other.invoke_, false);
+    }
     return *this;
   }
 

@@ -43,7 +43,7 @@ CommandLineArgument::CommandLineArgument(std::string name, char key,
                                          std::string help_text,
                                          std::string default_value,
                                          std::string environment_variable)
-  : name_(std::move(name)), key_(static_cast<char>(std::toupper(key))), help_text_(
+  : name_(std::move(name)), key_(static_cast<char>(std::toupper(static_cast<unsigned char>(key)))), help_text_(
         std::move(help_text)),
     default_value_(std::move(default_value)), environment_variable_(std::move(environment_variable)) {
 }
@@ -225,7 +225,7 @@ int CommandLineCommand::Parse(int start_pos) {
       if (s.size() < 2) {
         throw unknown_argument_error("Missing argument letter, args must be -X or --XXXX");
       }
-      const auto letter = static_cast<char>(std::toupper(s[1]));
+      const auto letter = static_cast<char>(std::toupper(static_cast<unsigned char>(s[1])));
       const auto key = ArgNameForKey(letter);
       if (key.empty()) {
         if (unknown_args_allowed()) {

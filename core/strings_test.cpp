@@ -18,7 +18,10 @@
 /**************************************************************************/
 #include "gtest/gtest.h"
 
+#include <cerrno>
 #include <chrono>
+#include <cstdint>
+#include <limits>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -442,4 +445,107 @@ TEST(StringsTest, SSize) {
   const std::string yo = "Yo!";
   EXPECT_EQ(3, wwiv::strings::ssize(yo));
   EXPECT_EQ(0, wwiv::strings::ssize(std::string("")));
+}
+
+TEST(StringsTest, ToNumber_IgnoresStaleErrno) {
+  // A leftover ERANGE from an unrelated call used to make a valid number 0.
+  errno = ERANGE;
+  EXPECT_EQ(42, to_number<int>("42"));
+  errno = ERANGE;
+  EXPECT_EQ(42u, to_number<unsigned int>("42"));
+}
+
+TEST(StringsTest, ToNumber_Int64) {
+  // long is 32 bits on Windows, so these used to be truncated there.
+  EXPECT_EQ(9'000'000'000LL, to_number<int64_t>("9000000000"));
+  EXPECT_EQ(-9'000'000'000LL, to_number<int64_t>("-9000000000"));
+  EXPECT_EQ(9'000'000'000ULL, to_number<uint64_t>("9000000000"));
+}
+
+TEST(StringsTest, ToNumber_Unsigned_Negative) {
+  // strtoul negates "-1" to ULONG_MAX, which used to saturate to the maximum.
+  EXPECT_EQ(0, to_number<uint16_t>("-1"));
+  EXPECT_EQ(0u, to_number<uint32_t>(" -5"));
+  EXPECT_EQ(0u, to_number<unsigned int>("-0"));
+}
+
+TEST(StringsTest, ToNumber_Saturates) {
+  // Values too big for long used to come back as 0 instead of saturating.
+  EXPECT_EQ(std::numeric_limits<int>::max(), to_number<int>("99999999999999999999999"));
+  EXPECT_EQ(std::numeric_limits<int>::min(), to_number<int>("-99999999999999999999999"));
+  EXPECT_EQ(std::numeric_limits<uint64_t>::max(), to_number<uint64_t>("99999999999999999999999"));
+  EXPECT_EQ(std::numeric_limits<int8_t>::max(), to_number<int8_t>("1000"));
+  EXPECT_EQ(std::numeric_limits<int8_t>::min(), to_number<int8_t>("-1000"));
+}
+
+TEST(StringsTest, ToNumber_ParsesLeadingNumber) {
+  // date_to_daten relies on this to read the month from "MM/DD/YY".
+  EXPECT_EQ(12, to_number<int>("12/25/99"));
+  EXPECT_EQ(42, to_number<int>("  42abc"));
+  EXPECT_EQ(42, to_number<int>("+42"));
+  EXPECT_EQ(0, to_number<int>("abc42"));
+  EXPECT_EQ(255, to_number<int>("ff", 16));
+  EXPECT_EQ(255u, to_number<unsigned int>("0xff", 16));
+}
+
+#ifndef _WIN32
+TEST(StringsTest, StrRev) {
+  // strrev used to copy from an uninitialized buffer into its argument.
+  char s[] = "abc";
+  EXPECT_STREQ("cba", strrev(s));
+  char one[] = "a";
+  EXPECT_STREQ("a", strrev(one));
+  char empty[] = "";
+  EXPECT_STREQ("", strrev(empty));
+}
+#endif
+
+TEST(StringsTest, StripColors_CharPtr_Long) {
+  // The char* overload used to copy into a static char[255].
+  const std::string s(1000, 'x');
+  const auto in = "|15" + s;
+  EXPECT_EQ(s, std::string(stripcolors(in.c_str())));
+}
+
+// The <cctype> functions need an unsigned char value. CP437 bytes above 0x7F
+// are negative as char, which is undefined behaviour and asserts in MSVC's
+// debug CRT.
+TEST(StringsTest, IEquals_HighBit) {
+  EXPECT_TRUE(iequals(std::string("\xE9t\xE9"), std::string("\xE9T\xE9")));
+  EXPECT_FALSE(iequals(std::string("\xE9"), std::string("\xEA")));
+}
+
+TEST(StringsTest, IFindFirst_HighBit) {
+  EXPECT_TRUE(ifind_first("caf\xE9 au lait", "AU"));
+  EXPECT_TRUE(ifind_first("caf\xE9", "\xE9"));
+  EXPECT_FALSE(ifind_first("caf\xE9", "\xEA"));
+}
+
+TEST(StringsTest, StripColors_HighBit) {
+  EXPECT_EQ(std::string("|1\xE9"), stripcolors(std::string("|1\xE9")));
+  EXPECT_EQ(std::string("\x03\xE9"), stripcolors(std::string("\x03\xE9")));
+  EXPECT_EQ(std::string("\xE9"), stripcolors(std::string("\x1b[1m\xE9")));
+}
+
+TEST(StringsTest, ChangeCase_HighBit) {
+  EXPECT_EQ('A', to_upper_case<char>('a'));
+  EXPECT_EQ('a', to_lower_case<char>('A'));
+  EXPECT_EQ('\xE9', to_upper_case<char>('\xE9'));
+  EXPECT_EQ('\xE9', to_lower_case<char>('\xE9'));
+  EXPECT_EQ(0xE9, to_upper_case<unsigned char>(0xE9));
+  EXPECT_EQ('A', to_upper_case_char('a'));
+}
+
+TEST(StringsTest, ChangeCase_Int) {
+  EXPECT_EQ('A', to_upper_case<int>('a'));
+  // A char converted to int keeps its sign.
+  EXPECT_EQ(static_cast<int>('\xE9'), to_upper_case<int>('\xE9'));
+  EXPECT_EQ(0xE9, to_upper_case<int>(0xE9));
+  // Values that aren't characters, like key codes, are returned unchanged.
+  EXPECT_EQ(0x1234, to_upper_case<int>(0x1234));
+  EXPECT_EQ(-1000, to_lower_case<int>(-1000));
+}
+
+TEST(StringsTest, Properize_HighBit) {
+  EXPECT_EQ("Caf\xE9 Au Lait", properize(std::string("CAF\xE9 AU LAIT")));
 }

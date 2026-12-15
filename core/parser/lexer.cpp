@@ -135,9 +135,9 @@ Lexer::Lexer(std::string source)
         // skip WS
         break;
       }
-      if (isalpha(*it_)) {
+      if (isalpha(static_cast<unsigned char>(*it_))) {
         identifier();
-      } else if (isdigit(*it_)) {
+      } else if (isdigit(static_cast<unsigned char>(*it_))) {
         number();
       }
     } break;
@@ -206,7 +206,7 @@ void Lexer::identifier() {
   std::string tx;
   while (it_ != end) {
     const auto c = *it_;
-    if (!isalnum(c) && c != '.' && c != '_' && c != '-') {
+    if (!isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '_' && c != '-') {
       // end if identifier.
       if (it_ != start) {
         // put back token
@@ -226,7 +226,7 @@ void Lexer::number() {
   std::string tx;
   while (it_ != end) {
     const auto c = *it_;
-    if (!isdigit(c)) {
+    if (!isdigit(static_cast<unsigned char>(c))) {
       // end if identifier.
       if (it_ != start) {
         // put back token

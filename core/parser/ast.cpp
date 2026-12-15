@@ -161,7 +161,7 @@ static std::unique_ptr<Factor> createFactor(const Token& token) {
 
   if (token.type == TokenType::string || token.type == TokenType::character) {
     return std::make_unique<String>(l);
-  } else if (isdigit(l.front())) {
+  } else if (isdigit(static_cast<unsigned char>(l.front()))) {
     return std::make_unique<Number>(to_number<int>(l));
   } else {
     return std::make_unique<Variable>(l);
