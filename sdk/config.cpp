@@ -212,7 +212,7 @@ void Config::newuser_password(const std::string& s) { config_.newuserpw = s; }
 void Config::newuser_restrict(uint16_t d) { config_.newuser_restrict = d; }
 
 validation_config_t Config::auto_val(int n) const {
-  if (!stl::contains(config_.autoval, n)) {
+  if (!config_.autoval.contains(n)) {
     return {};
   }
   return stl::at(config_.autoval, n);
@@ -221,7 +221,7 @@ validation_config_t Config::auto_val(int n) const {
 static const slrec empty_sl{};
 
 const slrec& Config::sl(int n) const {
-  if (!stl::contains(config_.sl, n)) {
+  if (!config_.sl.contains(n)) {
     return empty_sl;
   }
   return stl::at(config_.sl, n);

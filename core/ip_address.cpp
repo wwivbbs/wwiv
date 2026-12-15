@@ -82,7 +82,7 @@ std::string ip_address::to_string() const {
     return {};
   }
   std::string s{p};
-  if (starts_with(s, "::ffff:") && s.find('.') != std::string::npos) {
+  if (s.starts_with("::ffff:") && s.find('.') != std::string::npos) {
     // Even though we store it IPv6 internally, display as IPv4
     return s.substr(7);
   }

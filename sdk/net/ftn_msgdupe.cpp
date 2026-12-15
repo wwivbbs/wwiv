@@ -137,7 +137,7 @@ std::string FtnMessageDupe::GetMessageIDFromText(const std::string& text) {
       continue;
     }
     auto s = line.substr(1);
-    if (starts_with(s, kMSGID)) {
+    if (s.starts_with(kMSGID)) {
       // Found the message ID, mail here.
       return StringTrim(s.substr(kMSGID.size()));
     }
@@ -154,7 +154,7 @@ std::string FtnMessageDupe::GetMessageIDFromWWIVText(const std::string& text) {
       continue;
     }
     auto s = line.substr(1);
-    if (starts_with(s, kMSGID)) {
+    if (s.starts_with(kMSGID)) {
       // Found the message ID, mail here.
       return StringTrim(s.substr(kMSGID.size()));
     }

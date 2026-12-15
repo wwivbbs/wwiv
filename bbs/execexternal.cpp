@@ -114,7 +114,7 @@ int ExecuteExternalProgram(wwiv::bbs::CommandLine& cmdline, uint32_t flags) {
  
   // Let's see if we need to run a basic script.
   const std::string BASIC_PREFIX = "@basic:";
-  if (!wwiv::strings::starts_with(command_line, BASIC_PREFIX)) {
+  if (!command_line.starts_with(BASIC_PREFIX)) {
     return 1;
   }
 

@@ -197,7 +197,7 @@ void Logger::Init(int argc, char** argv, LoggerConfig& c) {
   config_.cmdline_verbosity = cmdline.iarg("v");
 
   std::string filename(argv[0]);
-  if (ends_with(filename, ".exe") || ends_with(filename, ".EXE")) {
+  if (filename.ends_with(".exe") || filename.ends_with(".EXE")) {
     filename = filename.substr(0, filename.size() - 4);
   }
   if (const auto last_slash = filename.rfind(File::pathSeparatorChar); last_slash != std::string::npos) {

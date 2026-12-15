@@ -93,10 +93,6 @@ bool is_wrapped(const line_t& line) {
   return line.wrapped() || (!line.cells().empty() && line.cells().back().ch == '\x01');
 }
 
-bool starts_with(const std::string& s, const std::string& prefix) {
-  return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
-}
-
 std::string to_lower_ascii(std::string s) {
   for (auto& c : s) {
     if (is_upper(c)) {
@@ -113,7 +109,7 @@ bool is_unchecked_chunk(const std::string& chunk) {
     // URLs (http://), paths, emails and identifiers.
     return true;
   }
-  if (starts_with(to_lower_ascii(chunk), "www.")) {
+  if (to_lower_ascii(chunk).starts_with("www.")) {
     return true;
   }
   // A dot with a letter or digit on both sides: example.com, readme.txt, e.g.
@@ -293,10 +289,10 @@ bool is_spell_skip_line(const std::string& text) {
   }
   const auto t = text.substr(i);
   // Signature separators ("--" and "-- ") and tag lines ("---" and longer).
-  if (t == "--" || t == "-- " || starts_with(t, "---")) {
+  if (t == "--" || t == "-- " || t.starts_with("---")) {
     return true;
   }
-  if (starts_with(t, "* Origin:") || starts_with(t, "SEEN-BY:")) {
+  if (t.starts_with("* Origin:") || t.starts_with("SEEN-BY:")) {
     return true;
   }
   // Quotes: "> text", ">> text", and WWIV's "FR> text" with up to four

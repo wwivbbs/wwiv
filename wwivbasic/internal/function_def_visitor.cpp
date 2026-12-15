@@ -34,7 +34,7 @@ FunctionDefVisitor::visitProcedureDefinition(BasicParser::ProcedureDefinitionCon
 
 std::any FunctionDefVisitor::visitModuleDefinition(BasicParser::ModuleDefinitionContext* context) {
   const auto name = remove_quotes(context->STRING()->getText());
-  if (!contains(ec_.modules, name)) {
+  if (!ec_.modules.contains(name)) {
     ec_.add_module(name);
   }
   ec_.module = &ec_.modules.at(name);

@@ -153,16 +153,6 @@ std::pair<std::string, std::string> SplitOnceLast(const std::string& original_st
 }
 
 
-bool starts_with(const std::string& input, const std::string& match) {
-  return input.size() >= match.size()
-         && std::equal(std::begin(match), std::end(match), std::begin(input));
-}
-
-bool ends_with(const std::string& input, const std::string& match) {
-  return input.size() >= match.size()
-         && std::equal(match.rbegin(), match.rend(), input.rbegin());
-}
-
 /**
  * Returns a string justified and padded with "bg".
  *
@@ -393,16 +383,6 @@ static bool IsColorCode(char c) {
     return false;
   }
   return c == '#' || isdigit(static_cast<unsigned char>(c));
-}
-
-bool wwiv::strings::contains(const std::string& haystack, const std::string_view& needle) noexcept {
-  try {
-    return haystack.find(needle) != std::string::npos;
-  } catch (...) {
-    DLOG(FATAL) << "Caught exeption in wwiv::strings::contains: '"
-                <<  haystack << "' : '" << needle << "'";
-    return false;
-  }
 }
 
 char* stripcolors(const char* str) {

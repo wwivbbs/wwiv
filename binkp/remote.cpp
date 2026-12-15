@@ -41,7 +41,7 @@ std::string ftn_address_from_address_list(const std::string& address_list, const
   for (auto s : v) {
     StringTrim(&s);
     VLOG(1) << "       ftn_address_from_address_list(s): '" << s << "'";
-    if (ends_with(s, StrCat("@", domain))) {
+    if (s.ends_with(StrCat("@", domain))) {
       if (first.empty()) {
         first = s;
       }
@@ -92,7 +92,7 @@ ftn_addresses_from_address_list(const std::string& address_list,
 uint16_t wwivnet_node_number_from_ftn_address(const std::string& address) {
   std::string s = address;
   LOG(INFO) << "wwivnet_node_number_from_ftn_address: '" << s << "'";
-  if (starts_with(s, "20000:20000/")) {
+  if (s.starts_with("20000:20000/")) {
     s = s.substr(12);
     s = s.substr(0, s.find('/'));
 

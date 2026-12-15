@@ -240,7 +240,7 @@ bool NodeManager::AcquireNode(int& node, const std::string& peer) {
 
 bool NodeManager::ReleaseNode(int node) {
   std::lock_guard<std::mutex> lock(mu_);
-  if (!contains(nodes_, node)) {
+  if (!nodes_.contains(node)) {
     return false;
   }
   auto& n = nodes_.at(node);

@@ -94,13 +94,13 @@ const net_call_out_rec* FidoCallout::net_call_out_for(const std::string& node) c
 
 fido_node_config_t FidoCallout::fido_node_config_for(const FidoAddress& address) const {
   FidoAddress a = address;
-  if (!contains(node_configs_, a)) {
+  if (!node_configs_.contains(a)) {
     // Try 4D addressing if we don't have 5D.
     VLOG(2) << "FidoCallout::fido_node_config_for: Trying address without domain: " << address;
     a = FidoAddress(address.zone(), address.net(), address.node(), address.point(), "");
   }
 
-  if (contains(node_configs_, a)) {
+  if (node_configs_.contains(a)) {
     return at(node_configs_, a);
   }
   return {};
@@ -126,11 +126,11 @@ fido_packet_config_t FidoCallout::packet_config_for(const FidoAddress& address) 
 fido_packet_config_t
 FidoCallout::packet_config_for(const FidoAddress& address,
                                const fido_packet_config_t& default_config) const {
-  if (!contains(node_configs_, address)) {
+  if (!node_configs_.contains(address)) {
     // Try 4D addressing if we don't have 5D.
     VLOG(2) << "FidoCallout::packet_config_for: Trying address without domain: " << address;
     const auto a = FidoAddress(address.zone(), address.net(), address.node(), address.point(), "");
-    if (contains(node_configs_, a)) {
+    if (node_configs_.contains(a)) {
       return at(node_configs_, a).packet_config;
     }
     VLOG(2) << "FidoCallout::packet_config_for: Didn't have without zone, returning default";
@@ -142,7 +142,7 @@ FidoCallout::packet_config_for(const FidoAddress& address,
 fido_packet_config_t FidoCallout::merged_packet_config_for(const FidoAddress& address,
     const fido_packet_config_t& base_config) const {
   auto a = address;
-  if (!contains(node_configs_, a)) {
+  if (!node_configs_.contains(a)) {
     // Try 4D addressing if we don't have 5D.
     VLOG(2) << "FidoCallout::packet_config_for: Trying address without domain: " << address;
     a = FidoAddress(address.zone(), address.net(), address.node(), address.point(), "");
@@ -150,7 +150,7 @@ fido_packet_config_t FidoCallout::merged_packet_config_for(const FidoAddress& ad
 
   auto config = base_config;
   // base config
-  if (contains(node_configs_, a)) {
+  if (node_configs_.contains(a)) {
     // handle overrides
     auto n = at(node_configs_, a).packet_config;
     if (base_config.packet_type == fido_packet_t::unset) {

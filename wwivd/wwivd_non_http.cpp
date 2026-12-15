@@ -337,7 +337,7 @@ static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
 
   VLOG(2) << "raw_cmd: " << raw_cmd;
   auto at_exit = finally([=] { nodes->ReleaseNode(node_number); });
-  if (starts_with(raw_cmd, "@telnet:")) {
+  if (raw_cmd.starts_with("@telnet:")) {
     return telnet_to(raw_cmd.substr(8), node_number, sock.get());
   }
   const auto cmd = CreateCommandLine(raw_cmd, params);
@@ -781,7 +781,7 @@ ConnectionHandler::BlockedConnectionResult ConnectionHandler::CheckForBlockedCon
 
   VLOG(4) << "ConnectionHandler::CheckForBlockedConnection; (5b): " << sock;
   // Check for country blocking if we have a DNS cc server defined.
-  if (b.use_dns_cc && !b.dns_cc_server.empty() && !ends_with(b.dns_cc_server, "nerd.dk")) {
+  if (b.use_dns_cc && !b.dns_cc_server.empty() && !b.dns_cc_server.ends_with("nerd.dk")) {
     // TODO(rushfan): HACK to disable using nerd.dk which is down.
     const auto cc = get_dns_cc(remote_peer, b.dns_cc_server);
     LOG(INFO) << "Validating country code for connection on port: " << port_
@@ -910,7 +910,7 @@ void ConnectionHandler::HandleConnection() {
 
     VLOG(2) << "BBS is: " << bbs->name;
 
-    if (!contains(*data.nodes, bbs->name)) {
+    if (!data.nodes->contains(bbs->name)) {
       LOG(ERROR) << "Can't find node manager for bbs: " << bbs->name;
       conn.send_line(StrCat("Can't find config for bbs: ", bbs->name), std::chrono::seconds(1));
       return;

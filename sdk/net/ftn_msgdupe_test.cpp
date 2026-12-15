@@ -96,7 +96,7 @@ TEST_F(FtnMsgDupeTest, MsgId_NoExists) {
   const auto line = dupe.CreateMessageID(a);
   auto parts = SplitString(line, " ");
   ASSERT_EQ(2, wwiv::stl::ssize(parts));
-  EXPECT_TRUE(starts_with(parts.at(0), "1:2/3"));
+  EXPECT_TRUE(parts.at(0).starts_with("1:2/3"));
   const auto id = std::stol(parts.at(1), nullptr, 16);
 
   EXPECT_LT(std::abs(id - now), 11) << "id: " << id << "; now: " << now;

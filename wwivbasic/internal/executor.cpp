@@ -150,7 +150,7 @@ ExecutionVisitor::NamePath ExecutionVisitor::resolve_name(const std::string& nam
     for (size_t i = 1; i < k; i++) {
       prefix += "." + parts[i];
     }
-    if (contains(ec_.modules, prefix)) {
+    if (ec_.modules.contains(prefix)) {
       path.variable = prefix + "." + parts[k];
       first_member = k + 1;
       break;
@@ -317,13 +317,13 @@ std::any ExecutionVisitor::visitImportModule(BasicParser::ImportModuleContext* c
     name = context->qualifiedName()->getText();
   } else {
     name = remove_quotes(context->STRING()->getText());
-    if (!starts_with(name, "@")) {
+    if (!name.starts_with("@")) {
       import_file(name);
       return {};
     }
     name = name.substr(1);
   }
-  if (!contains(ec_.modules, name)) {
+  if (!ec_.modules.contains(name)) {
     throw BasicError(fmt::format("Unknown module: '@{}'", name));
   }
   ec_.trace_log("IMPORT @{}", name);

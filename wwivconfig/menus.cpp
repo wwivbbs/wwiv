@@ -612,7 +612,7 @@ static void select_menu(const wwiv::sdk::Config& config, const std::filesystem::
       std::vector<ListBoxItem> items;
       for (const auto& m : menus) {
         auto lm = ToStringLowerCase(m.name);
-        if (!ends_with(lm, ".mnu.json")) {
+        if (!lm.ends_with(".mnu.json")) {
           continue;
         }
         const auto name = m.name.substr(0, m.name.size() - 9);
@@ -694,7 +694,7 @@ void menus(const Config& config) {
       auto dirs = FindFiles(FilePath(menu_dir, "*"), FindFiles::FindFilesType::directories);
       std::vector<ListBoxItem> items;
       for (const auto& d : dirs) {
-        if (starts_with(d.name, ".")) {
+        if (d.name.starts_with(".")) {
           continue;
         }
         items.emplace_back(d.name);

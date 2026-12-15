@@ -39,7 +39,7 @@ public:
 };
 
 TEST_F(ConfigTest, Helper_CreatedBBSRoot) {
-  ASSERT_TRUE(ends_with(helper.root_directory().string(), "bbs")) << helper.root_directory();
+  ASSERT_TRUE(helper.root_directory().string().ends_with("bbs")) << helper.root_directory();
 }
 
 TEST_F(ConfigTest, Helper_ConfigWorks) { ASSERT_EQ(helper.config().datadir(), helper.datadir()); }

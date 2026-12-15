@@ -75,7 +75,7 @@ protected:
     // Collect first: removing entries while iterating is unspecified.
     std::vector<std::filesystem::path> files;
     for (const auto& f : std::filesystem::directory_iterator(helper.config().datadir())) {
-      if (ends_with(f.path().filename().string(), ".script.json")) {
+      if (f.path().filename().string().ends_with(".script.json")) {
         files.push_back(f.path());
       }
     }

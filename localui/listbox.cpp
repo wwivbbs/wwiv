@@ -127,7 +127,7 @@ bool ListBox::ApplyTypeahead(const std::vector<ListBoxItem>& items) {
   }
   const auto needle = ToStringUpperCase(typeahead_);
   for (auto i = 0; i < size_int(items); i++) {
-    if (starts_with(ToStringUpperCase(items[i].text()), needle)) {
+    if (ToStringUpperCase(items[i].text()).starts_with(needle)) {
       selected_ = i;
       EnsureSelectedVisible(size_int(items));
       return true;

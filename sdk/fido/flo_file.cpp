@@ -88,7 +88,7 @@ FloFile::FloFile(const Network& net, std::filesystem::path p)
     LOG(ERROR) << "Malformed FLO file found, bad stem: " << path_;
     return;
   }
-  if (!ends_with(ext, "lo")) {
+  if (!ext.ends_with("lo")) {
     // malformed flo file
     LOG(ERROR) << "Malformed FLO file found, bad extension: " << path_;
     return;

@@ -228,7 +228,7 @@ static FtnControlLineType determine_kludge_line_type(const std::string& line) {
   if (line.front() == 0x01) {
     return line.size() > 1 ? FtnControlLineType::control_a : FtnControlLineType::none;
   }
-  if (starts_with(line, "AREA:") || starts_with(line, "SEEN-BY: ")) {
+  if (line.starts_with("AREA:") || line.starts_with("SEEN-BY: ")) {
     return FtnControlLineType::plain_control_line;
   }
   return FtnControlLineType::none;
@@ -328,11 +328,11 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
       line = line.substr(2);
       const int8_t code_num = code - '0';
       if (code == '0') {
-        if (starts_with(line, "MSGID:") || starts_with(line, "REPLY:") ||
-            starts_with(line, "PID:")) {
+        if (line.starts_with("MSGID:") || line.starts_with("REPLY:") ||
+            line.starts_with("PID:")) {
           // Handle ^A Control Lines
           out << "\001" << line << "\r";
-        } else if (starts_with(line, "AREA:") || starts_with(line, "SEEN-BY: ")) {
+        } else if (line.starts_with("AREA:") || line.starts_with("SEEN-BY: ")) {
           // Handle kludge lines that do not start with ^A
           out << line << "\r";
         }
@@ -416,7 +416,7 @@ std::optional<FidoAddress> get_address_from_single_line(const std::string& line)
 std::optional<FidoAddress> get_address_from_origin(const std::string& text) {
   auto lines = split_message(text);
   for (const auto& line : lines) {
-    if (starts_with(line, " * Origin:")) {
+    if (line.starts_with(" * Origin:")) {
       return get_address_from_single_line(line);
     }
   }
@@ -469,7 +469,7 @@ static RouteMatch matches_route(const wwiv::sdk::fido::FidoAddress& a, const std
   auto positive = RouteMatch::yes;
 
   // Negated route.
-  if (starts_with(r, "!")) {
+  if (r.starts_with("!")) {
     r = r.substr(1);
     positive = RouteMatch::exclude;
   }
@@ -480,7 +480,7 @@ static RouteMatch matches_route(const wwiv::sdk::fido::FidoAddress& a, const std
   }
 
   // No wild card, so see if it's a complete route.
-  if (!ends_with(r, "*")) {
+  if (!r.ends_with("*")) {
     try {
       // Let's see if it's an address.
       FidoAddress route_address(r);
@@ -494,7 +494,7 @@ static RouteMatch matches_route(const wwiv::sdk::fido::FidoAddress& a, const std
   // Remove the trailing *
   r.pop_back();
 
-  if (contains(r, ':') && ends_with(r, "/")) {
+  if (contains(r, ':') && r.ends_with("/")) {
     // We have a ZONE:NET/*
     r.pop_back();
     auto parts = SplitString(r, ":");
@@ -507,7 +507,7 @@ static RouteMatch matches_route(const wwiv::sdk::fido::FidoAddress& a, const std
     if (a.zone() == zone && a.net() == net) {
       return positive;
     }
-  } else if (ends_with(r, ":")) {
+  } else if (r.ends_with(":")) {
     // We have a ZONE:*
     r.pop_back();
     const auto zone = to_number<uint16_t>(r);

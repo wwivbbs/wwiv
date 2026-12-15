@@ -147,7 +147,7 @@ bool CommandLineCommand::HandleCommandLineArgument(const std::string& key,
 bool CommandLineCommand::SetCommandLineArgument(const std::string& key, const std::string& value,
                                                 bool default_value) {
   args_.erase(key); // "emplace" doesn't replace, so erase it first.
-  if (!contains(args_allowed_, key)) {
+  if (!args_allowed_.contains(key)) {
     VLOG(1) << "No arg: " << key << " to use for dot argument.";
     return false;
   }
@@ -164,11 +164,11 @@ bool CommandLineCommand::SetCommandLineArgument(const std::string& key, const st
 }
 
 bool CommandLineCommand::contains_arg(const std::string& name) const noexcept {
-  return contains(args_, name);
+  return args_.contains(name);
 }
 
 CommandLineValue CommandLineCommand::arg(const std::string& name) const {
-  if (!contains(args_, name)) {
+  if (!args_.contains(name)) {
     VLOG(1) << "Unknown argument name: " << name << std::endl;
     return CommandLineValue("", true);
   }
@@ -210,11 +210,11 @@ int CommandLineCommand::Parse(int start_pos) {
       }
       continue;
     }
-    if (starts_with(s, "--")) {
+    if (s.starts_with("--")) {
       const auto delims = SplitString(s, "=");
       const auto key = delims[0].substr(2);
       const auto value = (delims.size() > 1) ? delims[1] : "";
-      if (!contains(args_allowed_, key)) {
+      if (!args_allowed_.contains(key)) {
         if (unknown_args_allowed()) {
           continue;
         }
@@ -247,7 +247,7 @@ int CommandLineCommand::Parse(int start_pos) {
         HandleCommandLineArgument(dot_argument_, value);
       }
     } else {
-      if (contains(commands_allowed_, s)) {
+      if (commands_allowed_.contains(s)) {
         // If s is a sub-command, parse it, incrementing our pointer.
         command_ = at(commands_allowed_, s).get();
         i = command_->Parse(++i);

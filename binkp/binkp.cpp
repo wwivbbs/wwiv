@@ -93,7 +93,7 @@ bool BinkP::process_opt(const std::string& opt) {
 
   const auto opts = SplitString(opt, " ");
   for (const auto& s : opts) {
-    if (starts_with(s, "CRAM")) {
+    if (s.starts_with("CRAM")) {
       LOG(INFO) << "       CRAM Requested by Remote Side.";
       if (const auto last_dash = s.find_last_of('-'); last_dash != std::string::npos) {
         // we really have CRAM-MD5
@@ -148,14 +148,14 @@ bool BinkP::process_command(int16_t length, duration<double> d) {
   switch (command_id) {
   case BinkpCommands::M_NUL: {
     // TODO(rushfan): process these.
-    if (starts_with(s, "OPT")) {
+    if (s.starts_with("OPT")) {
       s = s.substr(3);
       StringTrimBegin(&s);
 
       process_opt(s);
-    } else if (starts_with(s, "SYS ")) {
+    } else if (s.starts_with("SYS ")) {
       remote_.set_system_name(s.substr(4));
-    } else if (starts_with(s, "VER ")) {
+    } else if (s.starts_with("VER ")) {
       remote_.set_version(s.substr(4));
     }
   } break;
@@ -705,7 +705,7 @@ bool BinkP::SendFilePacket(TransferFile* file) {
   process_frames(seconds(2));
 
   // file* may not be viable anymore if it was already send.
-  if (contains(files_to_send_, filename)) {
+  if (files_to_send_.contains(filename)) {
     // We have the file still to send.
     SendFileData(file);
   }
@@ -733,7 +733,7 @@ bool BinkP::SendFileData(TransferFile* file) {
 bool BinkP::HandlePassword(const std::string& password_line) {
   VLOG(1) << "        HandlePassword: ";
   VLOG(2) << "        password_line: " << password_line;
-  if (!starts_with(password_line, "CRAM")) {
+  if (!password_line.starts_with("CRAM")) {
     LOG(INFO) << "        HandlePassword: Received Plain text password";
     auth_type_ = AuthType::PLAIN_TEXT;
     remote_password_ = password_line;
@@ -741,7 +741,7 @@ bool BinkP::HandlePassword(const std::string& password_line) {
   }
 
   static const std::string CRAM_MD5_PREFIX = "CRAM-MD5-";
-  if (!starts_with(password_line, CRAM_MD5_PREFIX)) {
+  if (!password_line.starts_with(CRAM_MD5_PREFIX)) {
     send_command_packet(BinkpCommands::M_ERR,
                         "CRAM authentication required, no common hash function");
     return false;

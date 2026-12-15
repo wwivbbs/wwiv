@@ -52,7 +52,7 @@ static int LaunchOldNetworkingStack(const NetworkCommandLine& net_cmdline, const
   os << FilePath(net_cmdline.cmdline().bindir(), exe).string();
   for (auto i = 1; i < argc; i++) {
     const std::string s(argv[1]);
-    if (starts_with(s, "/")) {
+    if (s.starts_with("/")) {
       os << " " << argv[i];
     }
   }

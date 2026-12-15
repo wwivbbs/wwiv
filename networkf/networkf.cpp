@@ -102,7 +102,7 @@ void ShowNetworkfHelp(const NetworkCommandLine& cmdline) {
 static std::string get_echomail_areaname(const std::string& text) {
   auto lines = split_message(text);
   for (const auto& line : lines) {
-    if (starts_with(line, "AREA:")) {
+    if (line.starts_with("AREA:")) {
       return line.substr(5);
     }
   }
@@ -341,7 +341,7 @@ int NetworkF::import_bundles(const std::filesystem::path& dir, const std::string
     const auto lname = ToStringLowerCase(f.name);
     const auto path = FilePath(dir, f.name);
     LOG(INFO) << "Attempting to import packet: " << path;
-    if (ends_with(lname, ".pkt")) {
+    if (lname.ends_with(".pkt")) {
       if (import_packet_file(path)) {
         LOG(INFO) << "Successfully imported packet: " << path;
         ++num_bundles_processed;
@@ -363,7 +363,7 @@ int NetworkF::import_bundles(const std::filesystem::path& dir, const std::string
 }
 
 static std::string rename_fido_packet(const std::filesystem::path& dir, const std::string& origname) {
-  if (!ends_with(origname, ".pkt") || origname.size() != 12) {
+  if (!origname.ends_with(".pkt") || origname.size() != 12) {
     LOG(ERROR) << "rename_fido_packet: not allowed on name: '" << origname << "'";
     return origname;
   }
@@ -495,7 +495,7 @@ static std::string get_fido_addr(const C& c, I& iter, std::set<char> stop, std::
     if (address.size() > 2 && address[1] == '\004') {
       address.erase(address.begin());
     }
-    if (starts_with(address, kFidoAddr)) {
+    if (address.starts_with(kFidoAddr)) {
       // This is the address line.
       return address.substr(kFidoAddr.size());
     }

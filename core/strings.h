@@ -185,9 +185,6 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    */
   std::pair<std::string, std::string> SplitOnceLast(const std::string& original_string, const std::string& delims);
 
-  [[nodiscard]] bool starts_with(const std::string& input, const std::string& match);
-  [[nodiscard]] bool ends_with(const std::string& input, const std::string& match);
-
   void StringJustify(std::string* s, int length, char bg,
                      JustificationType just_type);
   void StringTrim(char* str);
@@ -368,15 +365,6 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
     }
     return value;
   }
-
-  /**
-   * Return true if haystack contains needed as a substring.
-   *
-   * Like boost::contains.
-   * See http://www.open-std.org/jtc1/sc22/wg21/docs/papers/2020/p1679r3.html
-   * for proposal to add as std::string::contains.
-   */
-  bool contains(const std::string& haystack, const std::string_view& needle) noexcept;
 
   } // namespace wwiv
 

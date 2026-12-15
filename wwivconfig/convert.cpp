@@ -389,7 +389,7 @@ static bool convert_to_v3(UIWindow* window, Config& config) {
     auto menus = FindFiles(FilePath(path, "*"), FindFiles::FindFilesType::files, FindFiles::WinNameType::long_name);
     for (const auto& m : menus) {
       auto lm = ToStringLowerCase(m.name);
-      if (ends_with(lm, ".mnu")) {
+      if (lm.ends_with(".mnu")) {
         const auto name = m.name.substr(0, m.name.size() - 4 ); 
         if (!convert_menu(config.menudir(), menu_set, name, config.max_backups())) {
           LOG(ERROR) << "Unable to convert 4.3 menu:" << menu_set << File::pathSeparatorChar
