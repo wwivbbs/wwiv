@@ -108,7 +108,7 @@ static void GetMessageTitle(MessageEditorData& data) {
       std::string s1;
       auto ch = '\0';
       irt = stripcolors(StringTrim(a()->sess().irt()));
-      if (strncasecmp(irt.c_str(), "re:", 3) != 0) {
+      if (!istarts_with(irt, "re:")) {
         if (data.silent_mode) {
           s1 = irt;
           a()->sess().clear_irt();

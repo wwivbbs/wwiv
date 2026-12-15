@@ -105,9 +105,10 @@ Line numbers are as of commit 11adbaf.
 
 ## Phase 4: `string_view` parameters and sanitizers
 
-- [ ] **Take `std::string_view`** in `StringTrim*`, `SplitOnce`, `iequals`, `contains`, `ifind_first` and the other read-only string helpers, so `const char*` callers stop building temporary strings.
-- [ ] **`ci_less`** (`core/stl.h`): make it transparent (`using is_transparent = void;`) and take `std::string_view`, so map lookups don't allocate.
-- [ ] **Replace the global `strcasecmp` / `strncasecmp` macros** (`core/strings.h:319`) with inline functions in `wwiv::strings`.
+- [x] **Take `std::string_view`** in `StringTrim*`, `SplitOnce`, `iequals`, `contains`, `ifind_first` and the other read-only string helpers, so `const char*` callers stop building temporary strings. Done for `iequals`, `ifind_first`, `SplitString`, `SplitOnce`/`SplitOnceLast`, `StringTrim` (the copying one), `ToStringUpperCase`/`ToStringLowerCase` and `JoinStrings`' `end_of_line`. `StringReplace` keeps `const std::string&` because its arguments could point into the string it changes; it now ignores an empty `old_string`, which used to loop forever.
+  - Watch out: GCC lets a string literal convert to `char*` (with `-Wwrite-strings`), so `StringTrim("literal")` picks the in-place `StringTrim(char*)`. Pass a `std::string_view` or a `std::string`.
+- [x] **`ci_less`** (`core/stl.h`): make it transparent (`using is_transparent = void;`) and take `std::string_view`, so map lookups don't allocate. Built on a new `wwiv::strings::icompare`.
+- [x] **Replace the global `strcasecmp` / `strncasecmp` macros** (`core/strings.h:319`) with inline functions in `wwiv::strings`. Removed them instead: their 4 callers now use `icompare` and a new `istarts_with`.
 - [ ] **Build hardening:**
   - [ ] Add `-D_GLIBCXX_ASSERTIONS` to `linux-debug` (bounds-checks `operator[]`, `front()` and similar in libstdc++).
   - [ ] Add a Linux ASan/UBSan preset. These would have caught the `strrev` and signed-`char` bugs in Phase 1.
