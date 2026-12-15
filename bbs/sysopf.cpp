@@ -966,7 +966,11 @@ void beginday(bool displayStatus) {
     File fileZLog(FilePath(a()->config()->datadir(), ZLOG_DAT));
     zlogrec z1{};
     if (!fileZLog.Open(File::modeReadWrite | File::modeBinary)) {
-      fileZLog.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile, File::shareDenyNone);
+      if (const auto r = fileZLog.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile,
+                                       File::shareDenyNone);
+          !r) {
+        LOG(ERROR) << "Unable to create " << fileZLog << ": " << r.error().message();
+      }
       z1.date[0] = '\0';
       z1.active = 0;
       z1.calls = 0;

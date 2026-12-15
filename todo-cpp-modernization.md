@@ -121,6 +121,11 @@ Line numbers are as of commit 11adbaf.
 ## Phase 5: Error handling and API shape
 
 - [ ] **`std::expected<T, std::error_code>` (C++23)** for `File::Open` / `Read` / `Write`, `TextFile::ReadLine` and `IniFile` values, in place of a `bool` plus a `last_error()` string.
+  - [x] `File::Open` returns `std::expected<void, std::error_code>` and is `[[nodiscard]]`. `if (!f.Open(...))` still works, because `expected` tests true on success. `last_error()` is gone; the two callers log `error().message()`. `errno` is saved straight after each open attempt, since the logging and retry sleeps could change it before.
+  - [x] The 31 callers that ignored the result now check it. Packet writers (`bbs/email.cpp`, `bbs/shortmsg.cpp`, `sdk/ssm.cpp`) log and stop instead of writing to a closed handle, and `bbs/external_edit_wwiv.cpp` no longer takes a failed `Read` (-1) as success. Re-opens that only came before `length()` were removed, since `length()` reads the size from the path.
+  - [ ] `Read` / `Write`: callers do arithmetic and comparisons on the byte count, so returning `expected` would touch most of them. Not started.
+  - [ ] `TextFile::ReadLine`: `while (f.ReadLine(&s))` can't tell end of file from an error. Not started.
+  - [ ] `IniFile` values: they return the default when a value is missing or doesn't parse. Not started.
 - [x] **`File` mode and share flags:** the `static const int` values combined with `|` → a scoped `enum class` with bit operators, so wrong arguments fail to compile. `File::Mode` (with `|`, `&`, `|=`) and `File::Share`; the `File::modeX` / `File::shareX` names are unchanged, so callers that combine them with `|` didn't change. Two places that stored a mode in an `int` now use `auto`.
   - [x] `File::permReadWrite` was `O_RDWR` (2, an open flag) on Unix, so `File::Remove(path, true)` did `chmod(path, 02)`, write for others only. It is now owner read and write, as on Windows and OS/2.
   - [ ] On Unix `shareDenyWrite` and `shareDenyNone` are both 0, so `File::Open` takes an exclusive `flock` for `shareDenyNone` too. Making it a shared lock would change locking between BBS instances, so it's left as is.

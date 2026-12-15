@@ -277,11 +277,15 @@ void sendout_email(EmailData& data) {
       const auto fn =
           fmt::format("{}{}", data.forwarded_code ? "p1" : "p0", a()->network_extension());
       File packet(FilePath(a()->network_directory(), fn));
-      packet.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
-      packet.Seek(0L, File::Whence::end);
-      packet.Write(&nh, sizeof(net_header_rec));
-      packet.Write(b1.get(), nh.length);
-      packet.Close();
+      if (const auto r = packet.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
+          !r) {
+        LOG(ERROR) << "Unable to open " << packet << ": " << r.error().message();
+      } else {
+        packet.Seek(0L, File::Whence::end);
+        packet.Write(&nh, sizeof(net_header_rec));
+        packet.Write(b1.get(), nh.length);
+        packet.Close();
+      }
     }
   }
   std::string logMessage = "Mail sent to ";

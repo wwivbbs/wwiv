@@ -65,8 +65,8 @@ static void ReadWWIVResultFiles(std::string* title, int* anon, const std::filesy
     fedit_data_rec fedit_data{};
     memset(&fedit_data, '\0', sizeof(fedit_data_rec));
     File file(FilePath(tempdir, FEDIT_INF));
-    file.Open(File::modeBinary | File::modeReadOnly);
-    if (file.Read(&fedit_data, sizeof(fedit_data))) {
+    if (file.Open(File::modeBinary | File::modeReadOnly) &&
+        file.Read(&fedit_data, sizeof(fedit_data)) == sizeof(fedit_data)) {
       title->assign(fedit_data.ttl);
       *anon = fedit_data.anon;
     }

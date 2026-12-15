@@ -206,7 +206,8 @@ int LNet::Run() {
   const std::filesystem::path filename = net_cmdline_.cmdline().remaining().front();
   NetMailFile file(filename, true, true);
   if (!file) {
-    LOG(ERROR) << "Unable to open file: " << filename << "; error: " << file.file().last_error();
+    // NetMailFile has already logged why the open failed.
+    LOG(ERROR) << "Unable to open file: " << filename;
     return 1;
   }
 

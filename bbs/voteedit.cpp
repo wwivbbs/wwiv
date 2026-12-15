@@ -95,7 +95,10 @@ static void set_question(int ii) {
   }
 
   File file(FilePath(a()->config()->datadir(), VOTING_DAT));
-  file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+  if (const auto r = file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile); !r) {
+    LOG(ERROR) << "Unable to open " << file << ": " << r.error().message();
+    return;
+  }
   file.Seek(ii * sizeof(votingrec), File::Whence::begin);
   file.Write(&v, sizeof(votingrec));
   file.Close();
@@ -114,7 +117,11 @@ void ivotes() {
   votingrec v{};
 
   File votingDat(FilePath(a()->config()->datadir(), VOTING_DAT));
-  votingDat.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+  if (const auto r = votingDat.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+      !r) {
+    LOG(ERROR) << "Unable to open " << votingDat << ": " << r.error().message();
+    return;
+  }
   int n = static_cast<int>((votingDat.length() / sizeof(votingrec)) - 1);
   if (n < 20) {
     v.question[0] = '\0';
@@ -155,8 +162,10 @@ void voteprint() {
     }
   }
   File votingText(FilePath(a()->config()->gfilesdir(), VOTING_TXT));
-  votingText.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile | File::modeText);
-  votingText.Write(votingText.full_pathname());
+  if (votingText.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile |
+                      File::modeText)) {
+    votingText.Write(votingText.full_pathname());
+  }
 
   File votingDat(FilePath(a()->config()->datadir(), VOTING_DAT));
   a()->status_manager()->reload_status();

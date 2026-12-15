@@ -52,7 +52,8 @@ public:
                     File::Mode mode = File::modeDefault,
                     File::Share share = File::shareUnknown)
     : file_(full_file_name) {
-    file_.Open(mode, share);
+    // ok() reports whether this worked.
+    (void)file_.Open(mode, share);
   }
 
   ~DataFile() = default;

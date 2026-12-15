@@ -119,7 +119,10 @@ bool edit_archivers(wwiv::sdk::Config& config) {
     if (!create_arcs(curses_out->window(), config.datadir())) {
       return false;
     }
-    file.Open(File::modeReadWrite | File::modeBinary);
+    if (const auto r = file.Open(File::modeReadWrite | File::modeBinary); !r) {
+      LOG(ERROR) << "Unable to open " << file << ": " << r.error().message();
+      return false;
+    }
   }
   file.Read(&arc, MAX_ARCS * sizeof(arcrec));
 

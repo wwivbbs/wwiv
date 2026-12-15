@@ -56,15 +56,22 @@ static std::unique_ptr<File> OpenMessageFile(const std::string messageAreaFileNa
   auto file = std::make_unique<File>(filename);
   if (!file->Open(File::modeReadWrite | File::modeBinary)) {
     // Create message area file if it doesn't exist.
-    file->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
     for (int i = 0; i < GAT_NUMBER_ELEMENTS; i++) {
       gat[i] = 0;
+    }
+    gat_section = 0;
+    if (const auto r = file->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
+        !r) {
+      LOG(ERROR) << "Unable to create " << *file << ": " << r.error().message();
+      return file;
     }
     file->Write(gat, GAT_SECTION_SIZE);
     file->Close();
     file->set_length(GAT_SECTION_SIZE + (75L * 1024L));
-    file->Open(File::modeReadWrite | File::modeBinary);
-    gat_section = 0;
+    if (const auto r = file->Open(File::modeReadWrite | File::modeBinary); !r) {
+      LOG(ERROR) << "Unable to open " << *file << ": " << r.error().message();
+      return file;
+    }
   }
   file->Seek(0L, File::Whence::begin);
   file->Read(gat, GAT_SECTION_SIZE);
