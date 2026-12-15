@@ -86,6 +86,23 @@ TEST(RemoteSocketIOTest, TwoFFAtEnd) {
   EXPECT_EQ(io.queue().size(), 4u) << DumpQueue(io.queue());
 }
 
+TEST(RemoteSocketIOTest, NonTelnetBinaryInputPreservesBytesAndRestoresTextMode) {
+  RemoteSocketIO io(1, false);
+  {
+    ScopedBinaryMode binary(io);
+    io.AddStringToInputBuffer(0, 3, "\0\xff\xff");
+    io.AddStringToInputBuffer(0, 3, "\xff\0\x01");
+    EXPECT_EQ(std::string("\0\xff\xff\xff\0\x01", 6),
+              std::string(io.queue().begin(), io.queue().end()));
+    io.queue().clear();
+  }
+  EXPECT_FALSE(io.binary_mode());
+  io.AddStringToInputBuffer(0, 2, "\0\xff");
+  io.AddStringToInputBuffer(0, 3, "\xff\xfb\x01");
+  EXPECT_EQ(std::string("\xff\xff\xfb\x01", 4),
+            std::string(io.queue().begin(), io.queue().end()));
+}
+
 //TEST(RemoteSocketIOTest, DSR_Smoke) {
 //  RemoteSocketIO io(2, true);
 //  io.AddStringToInputBuffer(0, 4, "\x1b[21;12R");
@@ -108,10 +125,26 @@ TEST(RemoteSocketIOTest, Put_SendsNulAndEscapesIAC) {
     EXPECT_EQ(1u, io.put('\0'));
     EXPECT_EQ(1u, io.put('a'));
     EXPECT_EQ(2u, io.put(0xff));
+    EXPECT_EQ(3u, io.write("\0\xff", 2));
   }
   char buf[16]{};
   const auto n = recv(fds[1], buf, sizeof(buf), MSG_DONTWAIT);
-  EXPECT_EQ(std::string("\0a\xff\xff", 4), std::string(buf, n > 0 ? n : 0));
+  EXPECT_EQ(std::string("\0a\xff\xff\0\xff\xff", 7), std::string(buf, n > 0 ? n : 0));
+  ::close(fds[0]);
+  ::close(fds[1]);
+}
+
+TEST(RemoteSocketIOTest, NonTelnetOutputDoesNotEscapeIAC) {
+  int fds[2];
+  ASSERT_EQ(0, socketpair(AF_UNIX, SOCK_STREAM, 0, fds));
+  {
+    RemoteSocketIO io(fds[0], false);
+    EXPECT_EQ(1u, io.put(0xff));
+    EXPECT_EQ(3u, io.write("\0\xff\xff", 3));
+  }
+  char buf[16]{};
+  const auto n = recv(fds[1], buf, sizeof(buf), MSG_DONTWAIT);
+  EXPECT_EQ(std::string("\xff\0\xff\xff", 4), std::string(buf, n > 0 ? n : 0));
   ::close(fds[0]);
   ::close(fds[1]);
 }
