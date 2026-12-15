@@ -762,3 +762,102 @@ TEST(ExecSocketTest, Binary_SetWhilePumping) {
     EXPECT_FALSE(io.binary_mode());
   }
 }
+
+// The door is always a local child process, so the listener must only be
+// reachable over loopback (#1874).
+TEST(ExecSocketTest, Port_ListensOnLoopbackOnly) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+  EXPECT_NE(0, es.port());
+  EXPECT_EQ("127.0.0.1", es.listen_address());
+}
+
+TEST(ExecSocketTest, Port_AcceptsLoopbackDoor) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+  FakeCallerIO io;
+  io.typed = "x";
+  io.typed_at = steady_clock::now();
+
+  const auto r = run_door(es, io, [](int sock) {
+    return read_until(sock, [](const auto& s) { return !s.empty(); });
+  });
+
+  EXPECT_EQ(pump_socket_result_t::process_exit, r.result);
+  EXPECT_EQ("x", r.door_received);
+}
+
+namespace {
+
+sockaddr_storage v4(const char* ip, socklen_t& len) {
+  sockaddr_storage ss{};
+  auto* in = reinterpret_cast<sockaddr_in*>(&ss);
+  in->sin_family = AF_INET;
+  EXPECT_EQ(1, inet_pton(AF_INET, ip, &in->sin_addr));
+  len = sizeof(sockaddr_in);
+  return ss;
+}
+
+sockaddr_storage v6(const char* ip, socklen_t& len) {
+  sockaddr_storage ss{};
+  auto* in6 = reinterpret_cast<sockaddr_in6*>(&ss);
+  in6->sin6_family = AF_INET6;
+  EXPECT_EQ(1, inet_pton(AF_INET6, ip, &in6->sin6_addr));
+  len = sizeof(sockaddr_in6);
+  return ss;
+}
+
+bool loopback_v4(const char* ip) {
+  socklen_t len{};
+  const auto ss = v4(ip, len);
+  return ExecSocket::is_loopback_address(reinterpret_cast<const sockaddr*>(&ss), len);
+}
+
+bool loopback_v6(const char* ip) {
+  socklen_t len{};
+  const auto ss = v6(ip, len);
+  return ExecSocket::is_loopback_address(reinterpret_cast<const sockaddr*>(&ss), len);
+}
+
+} // namespace
+
+// What ExecSocket::accept() uses to reject a door connection that isn't from
+// this machine (a non-loopback peer can't reach the loopback listener on CI,
+// so the check itself is tested here).
+TEST(ExecSocketTest, IsLoopbackAddress) {
+  EXPECT_TRUE(loopback_v4("127.0.0.1"));
+  EXPECT_TRUE(loopback_v4("127.1.2.3"));
+  EXPECT_TRUE(loopback_v4("127.255.255.255"));
+  EXPECT_FALSE(loopback_v4("0.0.0.0"));
+  EXPECT_FALSE(loopback_v4("10.0.0.1"));
+  EXPECT_FALSE(loopback_v4("192.168.1.10"));
+  EXPECT_FALSE(loopback_v4("128.0.0.1"));
+  EXPECT_FALSE(loopback_v4("1.127.0.1"));
+
+  EXPECT_TRUE(loopback_v6("::1"));
+  EXPECT_TRUE(loopback_v6("::ffff:127.0.0.1"));
+  EXPECT_TRUE(loopback_v6("::ffff:127.9.8.7"));
+  EXPECT_FALSE(loopback_v6("::"));
+  EXPECT_FALSE(loopback_v6("::2"));
+  EXPECT_FALSE(loopback_v6("::ffff:10.0.0.1"));
+  EXPECT_FALSE(loopback_v6("::127.0.0.1"));
+  EXPECT_FALSE(loopback_v6("fe80::1"));
+  EXPECT_FALSE(loopback_v6("2001:db8::1"));
+}
+
+TEST(ExecSocketTest, IsLoopbackAddress_BadInput) {
+  EXPECT_FALSE(ExecSocket::is_loopback_address(nullptr, 0));
+
+  socklen_t len{};
+  auto ss = v4("127.0.0.1", len);
+  const auto* sa = reinterpret_cast<const sockaddr*>(&ss);
+  EXPECT_FALSE(ExecSocket::is_loopback_address(sa, len - 1));
+  EXPECT_FALSE(ExecSocket::is_loopback_address(sa, 0));
+
+  ss.ss_family = AF_UNIX;
+  EXPECT_FALSE(ExecSocket::is_loopback_address(sa, sizeof(ss)));
+
+  auto ss6 = v6("::1", len);
+  EXPECT_FALSE(
+      ExecSocket::is_loopback_address(reinterpret_cast<const sockaddr*>(&ss6), len - 1));
+}

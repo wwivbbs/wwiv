@@ -118,7 +118,10 @@ ExecSocket::ExecSocket(const std::filesystem::path& dir, uint16_t port, exec_soc
     my_addr.sin_family = AF_INET;
     my_addr.sin_port = htons(port);
     memset(&(my_addr.sin_zero), 0, 8);
-    my_addr.sin_addr.s_addr = INADDR_ANY;
+    // Doors are always local child processes, so only listen on loopback;
+    // otherwise a remote host could connect first and take the caller's
+    // door session (#1874).
+    my_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
     if (bind(server_socket_, reinterpret_cast<sockaddr*>(&my_addr), sizeof(my_addr)) == -1) {
       // throw socket_error(msg);
@@ -154,22 +157,111 @@ ExecSocket::~ExecSocket() {
 }
 
 
+// static
+bool ExecSocket::is_loopback_address(const sockaddr* addr, socklen_t len) {
+  if (addr == nullptr || len < static_cast<socklen_t>(sizeof(addr->sa_family))) {
+    return false;
+  }
+  if (addr->sa_family == AF_INET) {
+    if (len < static_cast<socklen_t>(sizeof(sockaddr_in))) {
+      return false;
+    }
+    const auto* in = reinterpret_cast<const sockaddr_in*>(addr);
+    return (ntohl(in->sin_addr.s_addr) >> 24) == 127;
+  }
+  if (addr->sa_family == AF_INET6) {
+    if (len < static_cast<socklen_t>(sizeof(sockaddr_in6))) {
+      return false;
+    }
+    const auto* in6 = reinterpret_cast<const sockaddr_in6*>(addr);
+    const auto* b = in6->sin6_addr.s6_addr;
+    for (int i = 0; i < 10; i++) {
+      if (b[i] != 0) {
+        return false;
+      }
+    }
+    if (b[10] == 0xff && b[11] == 0xff) {
+      // IPv4-mapped (::ffff:a.b.c.d)
+      return b[12] == 127;
+    }
+    // ::1
+    return b[10] == 0 && b[11] == 0 && b[12] == 0 && b[13] == 0 && b[14] == 0 && b[15] == 1;
+  }
+  return false;
+}
+
+// The numeric address in ss, for logging.
+static std::string peer_address(const sockaddr_storage& ss) {
+  char buf[INET6_ADDRSTRLEN]{};
+  const void* a = nullptr;
+  if (ss.ss_family == AF_INET) {
+    a = &reinterpret_cast<const sockaddr_in*>(&ss)->sin_addr;
+  } else if (ss.ss_family == AF_INET6) {
+    a = &reinterpret_cast<const sockaddr_in6*>(&ss)->sin6_addr;
+  }
+  if (a == nullptr || inet_ntop(ss.ss_family, a, buf, sizeof(buf)) == nullptr) {
+    return fmt::format("(unknown; family {})", static_cast<int>(ss.ss_family));
+  }
+  return buf;
+}
+
+std::string ExecSocket::listen_address() const {
+  if (type_ != exec_socket_type_t::port || server_socket_ == INVALID_SOCKET) {
+    return {};
+  }
+  sockaddr_in addr{};
+  socklen_t len = sizeof(addr);
+  if (getsockname(server_socket_, reinterpret_cast<sockaddr*>(&addr), &len) != 0 ||
+      addr.sin_family != AF_INET) {
+    return {};
+  }
+  char buf[INET_ADDRSTRLEN]{};
+  if (inet_ntop(AF_INET, &addr.sin_addr, buf, sizeof(buf)) == nullptr) {
+    return {};
+  }
+  return buf;
+}
+
 std::optional<int> ExecSocket::accept() {
   VLOG(1) << "ExecSocket::accept()";
-  struct timeval tv;
-  fd_set rfds;
-  FD_ZERO(&rfds);
-  FD_SET(server_socket_, &rfds);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
 
-  tv.tv_sec = 20; // 10 seconds
-  tv.tv_usec = 0;
-  
-  if (const auto res = select(server_socket_ + 1, &rfds, nullptr, nullptr, &tv); res > 0) {
-    if (client_socket_ = ::accept(server_socket_, nullptr, nullptr); client_socket_ > 0) {
-      SetBlockingMode(client_socket_, false);
-      VLOG(1) << "Accepted: ";
-      return {client_socket_};
+  for (;;) {
+    const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
+        deadline - std::chrono::steady_clock::now());
+    if (remaining.count() <= 0) {
+      break;
     }
+    struct timeval tv {};
+    tv.tv_sec = static_cast<long>(remaining.count() / 1000000);
+    tv.tv_usec = static_cast<long>(remaining.count() % 1000000);
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(server_socket_, &rfds);
+
+    if (select(static_cast<int>(server_socket_ + 1), &rfds, nullptr, nullptr, &tv) <= 0) {
+      break;
+    }
+    client_socket_ = ::accept(server_socket_, nullptr, nullptr);
+    if (client_socket_ == INVALID_SOCKET) {
+      break;
+    }
+    if (type_ == exec_socket_type_t::port) {
+      // Only the door (a local child process) may connect (#1874).
+      sockaddr_storage peer{};
+      socklen_t peer_len = sizeof(peer);
+      if (getpeername(client_socket_, reinterpret_cast<sockaddr*>(&peer), &peer_len) != 0 ||
+          !is_loopback_address(reinterpret_cast<sockaddr*>(&peer), peer_len)) {
+        LOG(WARNING) << "ExecSocket: rejected non-loopback connection from: "
+                     << peer_address(peer);
+        closesocket(client_socket_);
+        client_socket_ = INVALID_SOCKET;
+        continue;
+      }
+    }
+    SetBlockingMode(client_socket_, false);
+    VLOG(1) << "Accepted: ";
+    return {static_cast<int>(client_socket_)};
   }
   LOG(ERROR) << "accept error";
   return std::nullopt;

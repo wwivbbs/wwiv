@@ -31,6 +31,8 @@
 #include <sys/types.h>
 #endif
 
+struct sockaddr;
+
 namespace wwiv::bbs {
 
 enum class exec_socket_type_t { port, unix_domain };
@@ -70,6 +72,12 @@ public:
   [[nodiscard]] int port() const noexcept { return port_; }
   [[nodiscard]] bool listening() const noexcept { return server_socket_ != -1; }
 
+  /**
+   * The numeric address the listening socket is bound to (e.g. "127.0.0.1"),
+   * or empty if it isn't a port socket or the address can't be read.
+   */
+  [[nodiscard]] std::string listen_address() const;
+
   /** returns the value to use for %Z, which is either the UNIX path or the socket hostname:port */
   [[nodiscard]] std::string z() const;
 
@@ -100,6 +108,12 @@ public:
 
   bool stop_pump();
   static bool process_still_active(EXEC_SOCKET_HANDLE h);
+
+  /**
+   * Whether addr (len bytes long) is a loopback address: IPv4 127.0.0.0/8,
+   * IPv6 ::1, or an IPv4-mapped IPv6 127.0.0.0/8 address.
+   */
+  [[nodiscard]] static bool is_loopback_address(const sockaddr* addr, socklen_t len);
 
 private:
   pump_socket_result_t pump_socket_wwivfoss(EXEC_SOCKET_HANDLE hProcess, SOCKET sock,
