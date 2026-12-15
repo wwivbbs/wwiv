@@ -280,6 +280,8 @@ void sendout_email(EmailData& data) {
       if (const auto r = packet.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
           !r) {
         LOG(ERROR) << "Unable to open " << packet << ": " << r.error().message();
+        bout.outstr("\r\n|#6Unable to send the message to the network.\r\n");
+        return;
       } else {
         packet.Seek(0L, File::Whence::end);
         packet.Write(&nh, sizeof(net_header_rec));

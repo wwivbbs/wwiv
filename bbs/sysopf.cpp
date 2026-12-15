@@ -965,11 +965,17 @@ void beginday(bool displayStatus) {
     }
     File fileZLog(FilePath(a()->config()->datadir(), ZLOG_DAT));
     zlogrec z1{};
-    if (!fileZLog.Open(File::modeReadWrite | File::modeBinary)) {
+    if (const auto opened = fileZLog.Open(File::modeReadWrite | File::modeBinary); !opened) {
+      // Only create the log when it is missing, so a busy or unreadable one isn't reset.
+      if (opened.error() != std::errc::no_such_file_or_directory) {
+        LOG(ERROR) << "Unable to open " << fileZLog << ": " << opened.error().message();
+        return;
+      }
       if (const auto r = fileZLog.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile,
                                        File::shareDenyNone);
           !r) {
         LOG(ERROR) << "Unable to create " << fileZLog << ": " << r.error().message();
+        return;
       }
       z1.date[0] = '\0';
       z1.active = 0;

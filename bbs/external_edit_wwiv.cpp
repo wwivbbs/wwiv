@@ -28,6 +28,7 @@
 #include "sdk/filenames.h"
 #include "sdk/user.h"
 
+#include <cstring>
 #include <string>
 
 using namespace wwiv::common;
@@ -67,7 +68,8 @@ static void ReadWWIVResultFiles(std::string* title, int* anon, const std::filesy
     File file(FilePath(tempdir, FEDIT_INF));
     if (file.Open(File::modeBinary | File::modeReadOnly) &&
         file.Read(&fedit_data, sizeof(fedit_data)) == sizeof(fedit_data)) {
-      title->assign(fedit_data.ttl);
+      // FEDIT.INF comes from the editor, so ttl may not end in a NUL.
+      title->assign(fedit_data.ttl, strnlen(fedit_data.ttl, sizeof(fedit_data.ttl)));
       *anon = fedit_data.anon;
     }
   }

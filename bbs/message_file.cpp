@@ -54,8 +54,13 @@ static std::unique_ptr<File> OpenMessageFile(const std::string messageAreaFileNa
   const auto filename =
       FilePath(a()->config()->msgsdir(), StrCat(messageAreaFileName, FILENAME_DAT_EXTENSION));
   auto file = std::make_unique<File>(filename);
-  if (!file->Open(File::modeReadWrite | File::modeBinary)) {
-    // Create message area file if it doesn't exist.
+  if (const auto opened = file->Open(File::modeReadWrite | File::modeBinary); !opened) {
+    // Only create the area when it is missing. Any other error (such as another node
+    // holding it) must not zero the GAT and truncate the messages.
+    if (opened.error() != std::errc::no_such_file_or_directory) {
+      LOG(ERROR) << "Unable to open " << *file << ": " << opened.error().message();
+      return file;
+    }
     for (int i = 0; i < GAT_NUMBER_ELEMENTS; i++) {
       gat[i] = 0;
     }
@@ -200,6 +205,9 @@ std::optional<std::string> readfile(const messagerec* msg, const std::string& fi
   }
 
   auto file(OpenMessageFile(fileName));
+  if (!file->IsOpen()) {
+    return std::nullopt;
+  }
   set_gat_section(*file, static_cast<int>(msg->stored_as) / GAT_NUMBER_ELEMENTS);
   auto current_section = static_cast<int>(msg->stored_as % GAT_NUMBER_ELEMENTS);
   long message_length = 0;
@@ -240,6 +248,9 @@ void lineadd(const messagerec* msg, const std::string& sx, std::string fileName)
   case 2:
   {
     auto message_file(OpenMessageFile(fileName));
+    if (!message_file->IsOpen()) {
+      break;
+    }
     set_gat_section(*message_file, msg->stored_as / GAT_NUMBER_ELEMENTS);
     int new1 = 1;
     while (new1 < GAT_NUMBER_ELEMENTS && gat[new1] != 0) {
