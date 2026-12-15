@@ -40,11 +40,12 @@ public:
 
   template<typename T, typename H> void add_handler(H handler) {
     static_assert(!std::is_reference<T>::value, "add_handler: Handler param must not be reference");
-    // A handler either takes no arguments or takes the event.
+    // A handler either takes no arguments or takes the event. mutable: the bus
+    // owns its copy of the handler, which may keep state (a mutable lambda).
     if constexpr (std::invocable<H&>) {
-      handlers_.emplace(typeid(T), [f = std::move(handler)](const std::any&) { f(); });
+      handlers_.emplace(typeid(T), [f = std::move(handler)](const std::any&) mutable { f(); });
     } else {
-      handlers_.emplace(typeid(T), [f = std::move(handler)](const std::any& value) {
+      handlers_.emplace(typeid(T), [f = std::move(handler)](const std::any& value) mutable {
         f(std::any_cast<T>(value));
       });
     }
