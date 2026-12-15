@@ -55,16 +55,19 @@ static std::unique_ptr<File> OpenMessageFile(const std::string messageAreaFileNa
       FilePath(a()->config()->msgsdir(), StrCat(messageAreaFileName, FILENAME_DAT_EXTENSION));
   auto file = std::make_unique<File>(filename);
   if (const auto opened = file->Open(File::modeReadWrite | File::modeBinary); !opened) {
-    // Only create the area when it is missing. Any other error (such as another node
-    // holding it) must not zero the GAT and truncate the messages.
-    if (opened.error() != std::errc::no_such_file_or_directory) {
-      LOG(ERROR) << "Unable to open " << *file << ": " << opened.error().message();
-      return file;
-    }
+    // Clear the in-memory GAT first, so every failed open leaves the same state and no
+    // other area's GAT or section is used.
     for (int i = 0; i < GAT_NUMBER_ELEMENTS; i++) {
       gat[i] = 0;
     }
     gat_section = 0;
+    // Only create the area when it is missing. Any other error (such as another node
+    // holding it) must not truncate the messages on disk.
+    if (opened.error() != std::errc::no_such_file_or_directory) {
+      LOG(ERROR) << "Unable to open " << *file << ": " << opened.error().message();
+      return file;
+    }
+    // Create the message area file.
     if (const auto r = file->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
         !r) {
       LOG(ERROR) << "Unable to create " << *file << ": " << r.error().message();
