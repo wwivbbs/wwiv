@@ -75,6 +75,9 @@ protected:
 
 public:
   WFindFile() noexcept { this->__close(); }
+  // Owns the platform's search results, which close() releases.
+  WFindFile(const WFindFile&) = delete;
+  WFindFile& operator=(const WFindFile&) = delete;
   bool open(const std::filesystem::path& filespec, WFindFileTypeMask nTypeMask);
   bool next();
   bool close();

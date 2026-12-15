@@ -299,6 +299,13 @@ TEST_F(TextFileTest, ReadLastLinesIntoVector_EmptyFile) {
   EXPECT_TRUE(file.ReadLastLinesIntoVector(4).empty());
 }
 
+TEST_F(TextFileTest, ReadLastLinesIntoVector_NoLines) {
+  const auto path = helper_.CreateTempFile(this->test_name(), "a\nb\n");
+  TextFile file(path, "rt");
+  EXPECT_TRUE(file.ReadLastLinesIntoVector(0).empty());
+  EXPECT_TRUE(file.ReadLastLinesIntoVector(-1).empty());
+}
+
 TEST_F(TextFileTest, ReadLastLinesIntoVector_LongerThanWindow) {
   // More than num_lines KB, so it reads from the middle of the file.
   std::string contents;

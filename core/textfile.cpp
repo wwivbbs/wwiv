@@ -269,6 +269,9 @@ std::vector<std::string> TextFile::ReadFileIntoVector(int64_t max_lines) {
 }
 
 std::vector<std::string> TextFile::ReadLastLinesIntoVector(int num_lines) {
+  if (num_lines <= 0) {
+    return {};
+  }
   fseek(file_, 0, SEEK_END);
   const auto len = ftell(file_);
   if (len <= 0) {
