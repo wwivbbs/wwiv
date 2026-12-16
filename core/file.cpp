@@ -78,18 +78,18 @@ namespace wwiv::core {
 /////////////////////////////////////////////////////////////////////////////
 // Constants
 
-const int File::modeDefault = O_RDWR | O_BINARY;
-const int File::modeAppend = O_APPEND;
-const int File::modeBinary = O_BINARY;
-const int File::modeCreateFile = O_CREAT;
-const int File::modeReadOnly = O_RDONLY;
-const int File::modeReadWrite = O_RDWR;
-const int File::modeText = O_TEXT;
-const int File::modeWriteOnly = O_WRONLY;
-const int File::modeTruncate = O_TRUNC;
-const int File::modeExclusive = O_EXCL;
-const int File::modeUnknown = -1;
-const int File::shareUnknown = -1;
+const File::Mode File::modeDefault = static_cast<File::Mode>(O_RDWR | O_BINARY);
+const File::Mode File::modeAppend = static_cast<File::Mode>(O_APPEND);
+const File::Mode File::modeBinary = static_cast<File::Mode>(O_BINARY);
+const File::Mode File::modeCreateFile = static_cast<File::Mode>(O_CREAT);
+const File::Mode File::modeReadOnly = static_cast<File::Mode>(O_RDONLY);
+const File::Mode File::modeReadWrite = static_cast<File::Mode>(O_RDWR);
+const File::Mode File::modeText = static_cast<File::Mode>(O_TEXT);
+const File::Mode File::modeWriteOnly = static_cast<File::Mode>(O_WRONLY);
+const File::Mode File::modeTruncate = static_cast<File::Mode>(O_TRUNC);
+const File::Mode File::modeExclusive = static_cast<File::Mode>(O_EXCL);
+const File::Mode File::modeUnknown = static_cast<File::Mode>(-1);
+const File::Share File::shareUnknown = static_cast<File::Share>(-1);
 
 const int File::invalid_handle = -1;
 
@@ -183,19 +183,18 @@ File::~File() {
   }
 }
 
-bool File::Open(int file_mode, int share_mode) {
+bool File::Open(Mode mode, Share share) {
   DCHECK_EQ(this->IsOpen(), false) << "File " << full_path_name_ << " is already open.";
 
+  CHECK(mode != File::modeUnknown);
   // Set default share mode
-  if (share_mode == shareUnknown) {
-    share_mode = shareDenyWrite;
-    if (file_mode & modeReadWrite || file_mode & modeWriteOnly) {
-      share_mode = shareDenyReadWrite;
-    }
+  if (share == shareUnknown) {
+    const auto writing = (mode & (modeReadWrite | modeWriteOnly)) != Mode{};
+    share = writing ? shareDenyReadWrite : shareDenyWrite;
   }
-
-  CHECK_NE(share_mode, File::shareUnknown);
-  CHECK_NE(file_mode, File::modeUnknown);
+  const auto file_mode = std::to_underlying(mode);
+  // Unused on Unix, where _sopen is open().
+  [[maybe_unused]] const auto share_mode = std::to_underlying(share);
 
   VLOG(5) << "File::Open (before _sopen) " << full_path_name_ << ", access=" << file_mode;
 
@@ -238,7 +237,7 @@ bool File::Open(int file_mode, int share_mode) {
 
   if (IsFileHandleValid(handle_)) {
     flock(handle_,
-          (share_mode == shareDenyReadWrite || share_mode == shareDenyWrite) ? LOCK_EX : LOCK_SH);
+          (share == shareDenyReadWrite || share == shareDenyWrite) ? LOCK_EX : LOCK_SH);
   }
 
   if (handle_ == invalid_handle) {
