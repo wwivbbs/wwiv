@@ -96,7 +96,7 @@ UserQScan::UserQScan(
   : RawUserQScan(qscan_length, max_subs, max_dirs), file_(filename) {
 
   const auto pos = user_number * qscan_length;
-  open_ = file_.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+  open_ = file_.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile).has_value();
   if (open_ && (pos + qscan_length <= file_.length())) {
     // qsc() is already initialized by the RawUserQScan constructor.
     file_.Seek(pos, File::Whence::begin);

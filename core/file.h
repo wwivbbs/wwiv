@@ -24,9 +24,11 @@
 #include "core/wwivport.h"
 #include <cstdint>
 #include <ctime>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #ifndef MAX_PATH
@@ -114,7 +116,13 @@ public:
   ~File();
 
   // Public Member functions
-  bool Open(Mode mode = modeDefault, Share share = shareUnknown);
+  /**
+   * Opens the file. On failure, returns the error from the operating system, which
+   * error().message() describes. An expected<void> tests true on success, so
+   * `if (!file.Open(...))` works.
+   */
+  [[nodiscard]] std::expected<void, std::error_code> Open(Mode mode = modeDefault,
+                                                         Share share = shareUnknown);
   void Close() noexcept;
   [[nodiscard]] bool IsOpen() const noexcept;
 
@@ -148,8 +156,6 @@ public:
 
   /** Returns the file path as a std::filesystem path */
   [[nodiscard]] const std::filesystem::path& path() const noexcept { return full_path_name_; }
-
-  [[nodiscard]] std::string last_error() const noexcept { return error_text_; }
 
   // operators
 
@@ -261,7 +267,6 @@ private:
 private:
   int handle_{-1};
   std::filesystem::path full_path_name_;
-  std::string error_text_;
 };
 
 constexpr File::Mode operator|(File::Mode a, File::Mode b) noexcept {

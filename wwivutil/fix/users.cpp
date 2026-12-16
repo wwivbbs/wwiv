@@ -55,9 +55,7 @@ static std::string dateFromTimeTForLog(time_t t) {
 }
 
 static bool checkFileSize(File& file, unsigned long len) {
-  if (!file.IsOpen()) {
-    file.Open(File::modeReadOnly | File::modeBinary);
-  }
+  // length() reads the size from the path, so the file doesn't need to be open.
   const auto actual = static_cast<unsigned long>(file.length());
   file.Close();
   if (actual < len) {
@@ -74,7 +72,10 @@ static bool checkFileSize(File& file, unsigned long len) {
 static void saveStatus(const std::filesystem::path& datadir) {
   File statusDat(FilePath(datadir, STATUS_DAT));
 
-  statusDat.Open(File::modeReadWrite | File::modeBinary);
+  if (const auto r = statusDat.Open(File::modeReadWrite | File::modeBinary); !r) {
+    LOG(ERROR) << "Unable to open " << statusDat << ": " << r.error().message();
+    return;
+  }
   statusDat.Write(&st, sizeof(statusrec_t));
   statusDat.Close();
 }
@@ -247,7 +248,11 @@ int FixUsersCommand::Execute() {
     LOG(INFO) << name_fn << " does not exist, regenerating with " << smallrecords.size()
               << " names";
     File nameFile(name_fn);
-    nameFile.Open(File::modeCreateFile | File::modeBinary | File::modeWriteOnly);
+    if (const auto r = nameFile.Open(File::modeCreateFile | File::modeBinary | File::modeWriteOnly);
+        !r) {
+      LOG(ERROR) << "Unable to create " << nameFile << ": " << r.error().message();
+      return 1;
+    }
     nameFile.Write(&smallrecords[0], sizeof(smalrec) * smallrecords.size());
     nameFile.Close();
   } else {

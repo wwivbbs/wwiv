@@ -23,6 +23,7 @@
 #include "sdk/vardec.h"
 #include "gtest/gtest.h"
 
+#include <filesystem>
 #include <string>
 
 using namespace wwiv::sdk::msgapi;
@@ -103,4 +104,18 @@ TEST_F(MessageFileTest, LineAdd_InvalidChainIsIgnored) {
   bad.stored_as = m.stored_as + 100;
   lineadd(&bad, "World", kFileName);
   EXPECT_EQ(std::string("Hello\r\n") + kShortEnd, read(m));
+}
+
+// An area that fails to open for a reason other than being missing (here a directory
+// with its name) must not be recreated, and reading or adding to it must not touch it.
+TEST_F(MessageFileTest, OpenFailure_NotMissing_LeavesAreaAlone) {
+  const auto path = a()->config()->msgsdir() / "testsub.dat";
+  ASSERT_TRUE(std::filesystem::create_directories(path));
+  messagerec m{};
+  m.storage_type = 2;
+  // In GAT section 1, so reading or adding would seek on the file if it went ahead.
+  m.stored_as = GAT_NUMBER_ELEMENTS + 1;
+  EXPECT_FALSE(readfile(&m, kFileName).has_value());
+  lineadd(&m, "World", kFileName);
+  EXPECT_TRUE(std::filesystem::is_directory(path));
 }

@@ -350,9 +350,11 @@ int NetPacket::length() const {
 NetMailFile::NetMailFile(const std::filesystem::path& path, bool process_de, bool allow_write)
     : file_(path), process_de_(process_de) {
   const auto mode = File::modeBinary | (allow_write ? File::modeReadWrite : File::modeReadOnly);
-  open_ = file_.Open(mode);
-  if (!open_) {
-    LOG(ERROR) << "Unable to open file: " << path.string() << "; error: " << file_.last_error();
+  const auto opened = file_.Open(mode);
+  open_ = opened.has_value();
+  if (!opened) {
+    LOG(ERROR) << "Unable to open file: " << path.string()
+               << "; error: " << opened.error().message();
   }
 }
 

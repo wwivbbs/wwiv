@@ -27,6 +27,7 @@
 #include <iostream>
 #include <type_traits>
 #include <string>
+#include <system_error>
 
 using namespace wwiv::core;
 using namespace wwiv::strings;
@@ -391,7 +392,7 @@ TEST(FileTest, FsCopyFile) {
   ASSERT_TRUE(file.Mkdir("newdir"));
   auto from = FilePath(tmp, "f1");
   File f(from);
-  f.Open(File::modeWriteOnly | File::modeCreateFile);
+  ASSERT_TRUE(f.Open(File::modeWriteOnly | File::modeCreateFile));
   f.Write("ok");
   f.Close();
   ASSERT_TRUE(File::Exists(f.path())) << f.full_pathname();
@@ -410,7 +411,7 @@ TEST(FileTest, CopyFile) {
   ASSERT_TRUE(file.Mkdir("newdir"));
   auto f1 = FilePath(tmp, "f1");
   File f(f1);
-  f.Open(File::modeWriteOnly | File::modeCreateFile);
+  ASSERT_TRUE(f.Open(File::modeWriteOnly | File::modeCreateFile));
   f.Write("ok");
   f.Close();
   ASSERT_TRUE(File::Exists(f.path())) << f.full_pathname();
@@ -428,7 +429,7 @@ TEST(FileTest, MoveFile) {
   ASSERT_TRUE(file.Mkdir("newdir"));
   auto f1 = FilePath(tmp, "f1");
   File f(f1);
-  f.Open(File::modeWriteOnly | File::modeCreateFile);
+  ASSERT_TRUE(f.Open(File::modeWriteOnly | File::modeCreateFile));
   f.Write("ok");
   f.Close();
   ASSERT_TRUE(File::Exists(f.path())) << f.full_pathname();
@@ -559,6 +560,36 @@ TEST(FileTest, Open_CombinedModes) {
   char buf[4]{};
   EXPECT_EQ(3, f.Read(buf, 3));
   EXPECT_STREQ("abc", buf);
+}
+
+TEST(FileTest, Open_Missing_ReturnsError) {
+  wwiv::core::test::FileHelper helper;
+  File f(helper.CreateTempFilePath("missing.dat"));
+  const auto r = f.Open(File::modeBinary | File::modeReadOnly);
+  ASSERT_FALSE(r);
+  EXPECT_EQ(r.error(), std::errc::no_such_file_or_directory);
+  EXPECT_FALSE(r.error().message().empty());
+  EXPECT_FALSE(f.IsOpen());
+}
+
+// The first open fails with EEXIST and is retried; the error returned must still be
+// EEXIST, not whatever errno the retry path left behind.
+TEST(FileTest, Open_Exclusive_Existing_ReturnsFileExists) {
+  wwiv::core::test::FileHelper helper;
+  File f(helper.CreateTempFile("exists.txt", "x"));
+  const auto r = f.Open(File::modeBinary | File::modeReadWrite | File::modeCreateFile |
+                        File::modeExclusive);
+  ASSERT_FALSE(r);
+  EXPECT_EQ(r.error(), std::errc::file_exists);
+  EXPECT_FALSE(f.IsOpen());
+}
+
+TEST(FileTest, Open_Success_HasValue) {
+  wwiv::core::test::FileHelper helper;
+  File f(helper.CreateTempFile("present.txt", "x"));
+  const auto r = f.Open(File::modeBinary | File::modeReadOnly);
+  EXPECT_TRUE(r.has_value());
+  EXPECT_TRUE(f.IsOpen());
 }
 
 #ifndef _WIN32

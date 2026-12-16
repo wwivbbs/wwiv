@@ -85,7 +85,9 @@ public:
     {
       // Create filename
       File f(dir / filename);
-      f.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
+      if (!f.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
+        return false;
+      }
       f.Close();
     }
     return true;

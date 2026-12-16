@@ -205,8 +205,6 @@ void normalupload(int dn) {
                 a()->current_file_area()->DeleteExtendedDescription(f.filename());
               }
               ok = 0;
-            } else {
-              file.Open(File::modeBinary | File::modeReadOnly);
             }
           }
         }
