@@ -22,6 +22,7 @@
 #include "common/input_line_editor.h"
 #include "common/iobase.h"
 #include "common/context.h"
+#include "common/mouse.h"
 #include "common/remote_io.h"
 #include <chrono>
 #include <cstdint>
@@ -254,6 +255,41 @@ public:
   bool checka(bool* abort);
   bool checka(bool* abort, bool* next);
 
+  // Mouse reporting (see common/mouse.h).  Set by ScopedMouseReporting and
+  // ScopedMousePause; while it is on, bgetch_event returns COMMAND_MOUSE for
+  // each mouse report and last_mouse_event() holds the details.
+  // True while mouse reports should be delivered: some screen turned
+  // reporting on and no pause is in effect.
+  [[nodiscard]] bool mouse_reporting() const noexcept {
+    return mouse_reporting_depth_ > 0 && mouse_pause_depth_ == 0;
+  }
+  // True if some screen has mouse reporting turned on, even if paused.
+  [[nodiscard]] bool mouse_reporting_enabled() const noexcept { return mouse_reporting_depth_ > 0; }
+  // True once mouse reporting has been turned on at any point this session.
+  [[nodiscard]] bool mouse_reporting_used() const noexcept { return mouse_reporting_used_; }
+  void begin_mouse_reporting() noexcept {
+    ++mouse_reporting_depth_;
+    mouse_reporting_used_ = true;
+  }
+  void end_mouse_reporting() noexcept {
+    if (mouse_reporting_depth_ > 0) {
+      --mouse_reporting_depth_;
+    }
+  }
+  void begin_mouse_pause() noexcept { ++mouse_pause_depth_; }
+  void end_mouse_pause() noexcept {
+    if (mouse_pause_depth_ > 0) {
+      --mouse_pause_depth_;
+    }
+  }
+  // For tests: reset the mouse state.
+  void set_mouse_reporting(bool on) noexcept {
+    mouse_reporting_depth_ = on ? 1 : 0;
+    mouse_pause_depth_ = 0;
+    mouse_reporting_used_ = on;
+  }
+  [[nodiscard]] const mouse_event_t& last_mouse_event() const noexcept { return last_mouse_event_; }
+
   // Used for macros.  TODO: Make this private
   int charbufferpointer_{0};
   char charbuffer[255]{};
@@ -280,6 +316,15 @@ private:
   // Set when a remote 0x08 (BS) is received. Used to treat a later 0x7F as
   // Delete on ANSI-BBS terminals such as SyncTERM (see translate_cbackspace).
   bool remote_sent_bs_{false};
+  // Number of live ScopedMouseReporting guards that own reporting.
+  int mouse_reporting_depth_{0};
+  // Number of live ScopedMousePause guards.
+  int mouse_pause_depth_{0};
+  // Set the first time mouse reporting is turned on this session.
+  bool mouse_reporting_used_{false};
+  // The most recent mouse report, valid after bgetch_event returns
+  // COMMAND_MOUSE.
+  mouse_event_t last_mouse_event_{};
 
   std::chrono::duration<double> non_sysop_key_timeout_ = std::chrono::minutes(3);
   std::chrono::duration<double> default_key_timeout_ = std::chrono::minutes(3);
