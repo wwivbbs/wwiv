@@ -1447,8 +1447,7 @@ void new_mail() {
   data.silent_mode = true;
   messagerec msg;
   msg.storage_type = 2;
-  if (inmsg(data)) {
-    savefile(data.text, &msg, data.aux);
+  if (inmsg(data) && savefile(data.text, &msg, data.aux)) {
 
     EmailData email(data);
     email.msg = &msg;

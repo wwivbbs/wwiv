@@ -151,15 +151,16 @@ void remove_link(const messagerec* msg, const std::string& fileName) {
   }
 }
 
-void savefile(const std::string& text, messagerec* msg, const std::string& fileName) {
+bool savefile(const std::string& text, messagerec* msg, const std::string& fileName) {
   switch (msg->storage_type) {
   case 0:
   case 1:
-    break;
+    return true;
   case 2:
   {
     gati_t gati[128];
     memset(&gati, 0, sizeof(gati));
+    auto saved = false;
     auto file(OpenMessageFile(fileName));
     if (file->IsOpen()) {
       for (int section = 0; section < 1024; section++) {
@@ -186,19 +187,23 @@ void savefile(const std::string& text, messagerec* msg, const std::string& fileN
             gat[gati[i]] = gati[i + 1];
           }
           save_gat(*file);
+          saved = true;
           break;
         }
       }
       file->Close();
     }
+    if (!saved) {
+      LOG(ERROR) << "Unable to save message to " << fileName;
+      msg->stored_as = 0xffffffff;
+      return false;
+    }
     msg->stored_as = static_cast<long>(gati[0]) + static_cast<long>(gat_section) * GAT_NUMBER_ELEMENTS;
+    return true;
   }
-  break;
   default:
-  {
     bout.printf("WWIV:ERROR:msgbase.cpp: Save - storage_type=%u!\r\n", msg->storage_type);
-  }
-  break;
+    return false;
   }
 }
 

@@ -176,7 +176,7 @@ std::unique_ptr<File> OpenEmailFile(bool bAllowWrite) {
   return file;
 }
 
-void sendout_email(EmailData& data) {
+bool sendout_email(EmailData& data) {
   mailrec m{};
   mailrec messageRecord{};
   net_header_rec nh{};
@@ -205,7 +205,8 @@ void sendout_email(EmailData& data) {
   if (data.system_number == 0) {
     auto file_email(OpenEmailFile(true));
     if (!file_email->IsOpen()) {
-      return;
+      bout.outstr("\r\n|#6Unable to send the mail.\r\n");
+      return false;
     }
     auto nEmailFileLen = file_email->length() / sizeof(mailrec);
     File::size_type i = 0;
@@ -230,11 +231,13 @@ void sendout_email(EmailData& data) {
     file_email->Close();
     if (bytes_written == -1) {
       bout.outstr("|#6DIDN'T SAVE RIGHT!\r\n");
+      return false;
     }
   } else {
-    auto o = readfile(&m.msg, "email"); 
+    auto o = readfile(&m.msg, "email");
     if (!o) {
-      return;
+      bout.outstr("\r\n|#6Unable to read the message, so it was not sent.\r\n");
+      return false;
     }
     if (data.forwarded_code == 2) {
       // Not sure where this is ever set to 2...
@@ -281,7 +284,7 @@ void sendout_email(EmailData& data) {
           !r) {
         LOG(ERROR) << "Unable to open " << packet << ": " << r.error().message();
         bout.outstr("\r\n|#6Unable to send the message to the network.\r\n");
-        return;
+        return false;
       } else {
         packet.Seek(0L, File::Whence::end);
         packet.Write(&nh, sizeof(net_header_rec));
@@ -350,6 +353,7 @@ void sendout_email(EmailData& data) {
     bout.outstr(logMessage);
     bout.nl();
   }
+  return true;
 }
 
 bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool bForceit) {
@@ -541,7 +545,10 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
   if (!inmsg(data)) {
     return;
   }
-  savefile(data.text, &msg, data.aux);
+  if (!savefile(data.text, &msg, data.aux)) {
+    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+    return;
+  }
   i = data.anonymous_flag;
   if (anony & anony_sender) {
     i |= anony_receiver;

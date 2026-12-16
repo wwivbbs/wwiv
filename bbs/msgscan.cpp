@@ -690,7 +690,12 @@ void HandleMessageMove(int& msg_num) {
       iscan(temp_sub_num);
       open_sub(true);
       p2.msg.storage_type = static_cast<unsigned char>(a()->current_sub().storage_type);
-      savefile(b, &(p2.msg), (a()->current_sub().filename));
+      if (!savefile(b, &(p2.msg), (a()->current_sub().filename))) {
+        bout.outstr("\r\n|#6Unable to save the message to that sub.\r\n\n");
+        close_sub();
+        tmp_disable_conf(false);
+        return;
+      }
       a()->status_manager()->Run([&](Status& s) { p2.qscan = s.next_qscanptr(); });
       if (a()->GetNumMessagesInCurrentMessageArea() >= a()->current_sub().maxmsgs) {
         auto temp_msg_num = 1;
