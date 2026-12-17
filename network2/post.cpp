@@ -130,12 +130,15 @@ static bool attempt_auto_add(Context& context, const ParsedNetPacketText& ppt) {
 // SUBTYPE<nul>TITLE<nul>SENDER_NAME<cr / lf>DATE_STRING<cr / lf>MESSAGE_TEXT.
 inbound_post_t handle_inbound_post(Context& context, NetPacket& p) {
 
-  ScopeExit at_exit;
+  const auto verbose = VLOG_IS_ON(1);
+  auto at_exit = finally([verbose] {
+    if (verbose) {
+      LOG(INFO) << "==============================================================";
+    }
+  });
 
   auto ppt = ParsedNetPacketText::FromNetPacket(p);
-  if (VLOG_IS_ON(1)) {
-    at_exit.swap(
-        [] { LOG(INFO) << "=============================================================="; });
+  if (verbose) {
     VLOG(1) << "==============================================================";
     VLOG(1) << "  Processing New Post on subtype: " << ppt.subtype();
     VLOG(1) << "  Title:   " << ppt.title();

@@ -532,7 +532,11 @@ void secure_ch(int ch) {
   } else {
     {
       File file(fn);
-      file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile | File::modeText);
+      if (!file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile |
+                     File::modeText)) {
+        bout.outstr("|#1[|#9Unable to secure channel|#1]\r\n");
+        return;
+      }
       file.Write(a()->user()->name());
     }
     bout.outstr("|#1[|#9Channel Secured|#1]\r\n");

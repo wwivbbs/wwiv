@@ -958,6 +958,9 @@ void beginday(bool displayStatus) {
     z.email = status.email_today();
     z.fback = status.feedback_today();
     z.up = status.uploads_today();
+    // Roll over now, even if the ZLOG write below fails: leaving the status on yesterday
+    // would make the WFC loop rerun daily maintenance straight away, and other nodes'
+    // activity would be counted on the wrong day. A failed ZLOG only loses that one row.
     status.NewDay();
 
     if (displayStatus) {
@@ -965,8 +968,18 @@ void beginday(bool displayStatus) {
     }
     File fileZLog(FilePath(a()->config()->datadir(), ZLOG_DAT));
     zlogrec z1{};
-    if (!fileZLog.Open(File::modeReadWrite | File::modeBinary)) {
-      fileZLog.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile, File::shareDenyNone);
+    if (const auto opened = fileZLog.Open(File::modeReadWrite | File::modeBinary); !opened) {
+      // Only create the log when it is missing, so a busy or unreadable one isn't reset.
+      if (opened.error() != std::errc::no_such_file_or_directory) {
+        LOG(ERROR) << "Unable to open " << fileZLog << ": " << opened.error().message();
+        return;
+      }
+      if (const auto r = fileZLog.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile,
+                                       File::shareDenyNone);
+          !r) {
+        LOG(ERROR) << "Unable to create " << fileZLog << ": " << r.error().message();
+        return;
+      }
       z1.date[0] = '\0';
       z1.active = 0;
       z1.calls = 0;
