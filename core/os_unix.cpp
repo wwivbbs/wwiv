@@ -40,7 +40,7 @@ void sleep_for(duration<double> d) {
   usleep(static_cast<__useconds_t>(ns.count()));
 }
 
-void sound(uint32_t frequency, duration<double> d) {
+void sound(uint32_t, duration<double>) {
   // NOP
 }
 

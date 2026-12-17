@@ -247,7 +247,10 @@ static void init_files(UIWindow* window, const std::string& bbsdir, bool unzip_f
   write_qscn(config, 1, qsc.get());
   {
     File namesfile(FilePath("data", NAMES_LST));
-    namesfile.Open(File::modeBinary | File::modeReadWrite | File::modeCreateFile);
+    if (const auto r = namesfile.Open(File::modeBinary | File::modeReadWrite | File::modeCreateFile);
+        !r) {
+      LOG(ERROR) << "Unable to create " << namesfile << ": " << r.error().message();
+    }
   }
   {
     subboard_t r{};

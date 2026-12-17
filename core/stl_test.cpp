@@ -123,3 +123,17 @@ TEST(StlTest, At_Map_Smoke_Const) {
 //
 //  EXPECT_DEATH_IF_SUPPORTED(at(v, 20), ".*");
 //}
+
+TEST(StlTest, CiLess) {
+  const ci_less less;
+  EXPECT_TRUE(less("abc", "ABD"));
+  EXPECT_FALSE(less("ABC", "abc"));
+  EXPECT_FALSE(less("abc", "ABC"));
+
+  std::map<std::string, int, ci_less> m{{"One", 1}, {"two", 2}};
+  // Transparent: found without making a std::string.
+  EXPECT_TRUE(m.contains("ONE"));
+  EXPECT_TRUE(m.contains(std::string_view("TWO and more").substr(0, 3)));
+  EXPECT_FALSE(m.contains("three"));
+  EXPECT_EQ(2, m.find("Two")->second);
+}

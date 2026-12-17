@@ -153,7 +153,7 @@ void modify_bulletins(sdk::qwk_config& qwk_cfg) {
       bout.outstr("Now enter its bulletin name, in the format BLT-????.???");
       bin.input(t, BNAME_SIZE);
 
-      if (strncasecmp(t, "BLT-", 4) != 0) {
+      if (!istarts_with(t, "BLT-")) {
         bout.outstr("Improper format");
         break;
       }

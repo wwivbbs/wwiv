@@ -115,11 +115,19 @@ bool edit_archivers(wwiv::sdk::Config& config) {
   arcrec arc[MAX_ARCS];
 
   File file(FilePath(config.datadir(), ARCHIVER_DAT));
-  if (!file.Open(File::modeReadWrite | File::modeBinary)) {
+  if (const auto opened = file.Open(File::modeReadWrite | File::modeBinary); !opened) {
+    // Only write the defaults when the file is missing, not when it can't be opened.
+    if (opened.error() != std::errc::no_such_file_or_directory) {
+      LOG(ERROR) << "Unable to open " << file << ": " << opened.error().message();
+      return false;
+    }
     if (!create_arcs(curses_out->window(), config.datadir())) {
       return false;
     }
-    file.Open(File::modeReadWrite | File::modeBinary);
+    if (const auto r = file.Open(File::modeReadWrite | File::modeBinary); !r) {
+      LOG(ERROR) << "Unable to open " << file << ": " << r.error().message();
+      return false;
+    }
   }
   file.Read(&arc, MAX_ARCS * sizeof(arcrec));
 

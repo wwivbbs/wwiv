@@ -67,13 +67,27 @@ bool iequals(const char* str1, const char* str2) {
   return StringCompareIgnoreCase(str1, str2) == 0;
 }
 
-bool iequals(const std::string& s1, const std::string& s2) {
-  return s1.size() == s2.size() &&
-         std::equal(s1.begin(), s1.end(), s2.begin(),
-                    [](const char c1, const char c2) {
-                      return std::tolower(static_cast<unsigned char>(c1)) ==
-                             std::tolower(static_cast<unsigned char>(c2));
-                    });
+bool iequals(std::string_view s1, std::string_view s2) noexcept {
+  return s1.size() == s2.size() && icompare(s1, s2) == 0;
+}
+
+int icompare(std::string_view a, std::string_view b) noexcept {
+  const auto n = std::min(a.size(), b.size());
+  for (std::string_view::size_type i = 0; i < n; ++i) {
+    const auto ca = std::tolower(static_cast<unsigned char>(a[i]));
+    const auto cb = std::tolower(static_cast<unsigned char>(b[i]));
+    if (ca != cb) {
+      return ca - cb;
+    }
+  }
+  if (a.size() == b.size()) {
+    return 0;
+  }
+  return a.size() < b.size() ? -1 : 1;
+}
+
+bool istarts_with(std::string_view s, std::string_view prefix) noexcept {
+  return s.size() >= prefix.size() && icompare(s.substr(0, prefix.size()), prefix) == 0;
 }
 
 
@@ -83,7 +97,7 @@ int StringCompareIgnoreCase(const char* str1, const char* str2) {
   WWIV_ANALYSIS_ASSUME(str1 != nullptr);
   WWIV_ANALYSIS_ASSUME(str2 != nullptr);
 
-  return strcasecmp(str1, str2);
+  return icompare(str1, str2);
 }
 
 int StringCompare(const char* str1, const char* str2) {
@@ -97,6 +111,10 @@ int StringCompare(const char* str1, const char* str2) {
 
 void StringReplace(std::string* orig, const std::string& old_string,
                    const std::string& new_string) {
+  if (old_string.empty()) {
+    // Every position matches an empty string, so this would never end.
+    return;
+  }
   auto pos = orig->find(old_string, 0);
   while (pos != std::string::npos) {
     orig->replace(pos, old_string.length(), new_string);
@@ -104,24 +122,24 @@ void StringReplace(std::string* orig, const std::string& old_string,
   }
 }
 
-std::vector<std::string> SplitString(const std::string& original_string, const std::string& delims) {
+std::vector<std::string> SplitString(std::string_view original_string, std::string_view delims) {
   return SplitString(original_string, delims, true);
 }
 
-std::vector<std::string> SplitString(const std::string& original_string, const std::string& delims, bool skip_empty) {
+std::vector<std::string> SplitString(std::string_view original_string, std::string_view delims, bool skip_empty) {
   std::vector<std::string> v;
   SplitString(original_string, delims, skip_empty, &v);
   return v;
 }
 
-void SplitString(const std::string& original_string, const std::string& delims, std::vector<std::string>* out) {
+void SplitString(std::string_view original_string, std::string_view delims, std::vector<std::string>* out) {
   SplitString(original_string, delims, true, out);
 }
 
-void SplitString(const std::string& original_string, const std::string& delims, bool skip_empty,
+void SplitString(std::string_view original_string, std::string_view delims, bool skip_empty,
                  std::vector<std::string>* out) {
   // Walks original_string by position, so each token is copied once.
-  const std::string_view s{original_string};
+  const auto s = original_string;
   std::string_view::size_type start = 0;
   for (auto found = s.find_first_of(delims); found != std::string_view::npos;
        start = found + 1, found = s.find_first_of(delims, start)) {
@@ -137,19 +155,19 @@ void SplitString(const std::string& original_string, const std::string& delims, 
   }
 }
 
-std::pair<std::string, std::string> SplitOnce(const std::string& original_string, const std::string& delims) {
-  if (const auto idx = original_string.find_first_of(delims); idx != std::string::npos) {
-    return {original_string.substr(0, idx), original_string.substr(idx + 1)};
+std::pair<std::string, std::string> SplitOnce(std::string_view original_string, std::string_view delims) {
+  if (const auto idx = original_string.find_first_of(delims); idx != std::string_view::npos) {
+    return {std::string(original_string.substr(0, idx)), std::string(original_string.substr(idx + 1))};
   }
-  return {original_string, {}};
+  return {std::string(original_string), {}};
 }
 
-std::pair<std::string, std::string> SplitOnceLast(const std::string& original_string,
-    const std::string& delims) {
-  if (const auto idx = original_string.find_last_of(delims); idx != std::string::npos) {
-    return {original_string.substr(0, idx), original_string.substr(idx + 1)};
+std::pair<std::string, std::string> SplitOnceLast(std::string_view original_string,
+    std::string_view delims) {
+  if (const auto idx = original_string.find_last_of(delims); idx != std::string_view::npos) {
+    return {std::string(original_string.substr(0, idx)), std::string(original_string.substr(idx + 1))};
   }
-  return {original_string, {}};
+  return {std::string(original_string), {}};
 }
 
 
@@ -229,17 +247,13 @@ void StringTrimCRLF(std::string* s) {
 * @param orig the string from which to remove spaces
 * @return orig with spaces removed.
 */
-std::string StringTrim(const std::string& orig) {
-  if (orig.empty()) {
+std::string StringTrim(std::string_view orig) {
+  const auto start = orig.find_first_not_of(DELIMS_WHITE);
+  if (start == std::string_view::npos) {
     return {};
   }
-  auto s(orig);
-  auto pos = s.find_first_not_of(DELIMS_WHITE);
-  s.erase(0, pos);
-
-  pos = s.find_last_not_of(DELIMS_WHITE);
-  s.erase(pos + 1);
-  return s;
+  const auto end = orig.find_last_not_of(DELIMS_WHITE);
+  return std::string(orig.substr(start, end - start + 1));
 }
 
 void StringTrimBegin(std::string* s) {
@@ -278,8 +292,8 @@ void StringUpperCase(std::string* s) {
   std::transform(std::begin(*s), std::end(*s), std::begin(*s), toupper_char);
 }
 
-std::string ToStringUpperCase(const std::string& orig) {
-  auto s(orig);
+std::string ToStringUpperCase(std::string_view orig) {
+  std::string s(orig);
   StringUpperCase(&s);
   return s;
 }
@@ -292,14 +306,14 @@ void StringLowerCase(std::string* s) {
   std::transform(std::begin(*s), std::end(*s), std::begin(*s), tolower_char);
 }
 
-std::string ToStringLowerCase(const std::string& orig) {
+std::string ToStringLowerCase(std::string_view orig) {
   std::string s(orig);
   StringLowerCase(&s);
   return s;
 }
 
 
-std::string JoinStrings(const std::vector<std::string>& lines, const std::string& end_of_line) {
+std::string JoinStrings(const std::vector<std::string>& lines, std::string_view end_of_line) {
   std::string out;
   auto total = lines.size() * end_of_line.size();
   for (const auto& line : lines) {
@@ -508,7 +522,7 @@ std::string properize(const std::string& text) {
   return os.str();
 }
 
-bool ifind_first(const std::string& haystack, const std::string& needle) {
+bool ifind_first(std::string_view haystack, std::string_view needle) noexcept {
   const auto it =
       std::search(std::begin(haystack), std::end(haystack), std::begin(needle), std::end(needle),
                   [](char a, char b) {

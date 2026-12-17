@@ -78,18 +78,18 @@ namespace wwiv::core {
 /////////////////////////////////////////////////////////////////////////////
 // Constants
 
-const int File::modeDefault = O_RDWR | O_BINARY;
-const int File::modeAppend = O_APPEND;
-const int File::modeBinary = O_BINARY;
-const int File::modeCreateFile = O_CREAT;
-const int File::modeReadOnly = O_RDONLY;
-const int File::modeReadWrite = O_RDWR;
-const int File::modeText = O_TEXT;
-const int File::modeWriteOnly = O_WRONLY;
-const int File::modeTruncate = O_TRUNC;
-const int File::modeExclusive = O_EXCL;
-const int File::modeUnknown = -1;
-const int File::shareUnknown = -1;
+const File::Mode File::modeDefault = static_cast<File::Mode>(O_RDWR | O_BINARY);
+const File::Mode File::modeAppend = static_cast<File::Mode>(O_APPEND);
+const File::Mode File::modeBinary = static_cast<File::Mode>(O_BINARY);
+const File::Mode File::modeCreateFile = static_cast<File::Mode>(O_CREAT);
+const File::Mode File::modeReadOnly = static_cast<File::Mode>(O_RDONLY);
+const File::Mode File::modeReadWrite = static_cast<File::Mode>(O_RDWR);
+const File::Mode File::modeText = static_cast<File::Mode>(O_TEXT);
+const File::Mode File::modeWriteOnly = static_cast<File::Mode>(O_WRONLY);
+const File::Mode File::modeTruncate = static_cast<File::Mode>(O_TRUNC);
+const File::Mode File::modeExclusive = static_cast<File::Mode>(O_EXCL);
+const File::Mode File::modeUnknown = static_cast<File::Mode>(-1);
+const File::Share File::shareUnknown = static_cast<File::Share>(-1);
 
 const int File::invalid_handle = -1;
 
@@ -163,14 +163,12 @@ File::File(File&& other) noexcept
   : handle_(other.handle_) {
   other.handle_ = -1;
   full_path_name_.swap(other.full_path_name_);
-  error_text_.swap(other.error_text_);
 }
 
 File& File::operator=(File&& other) noexcept {
   if (this != &other) {
     handle_ = other.handle_;
     full_path_name_.swap(other.full_path_name_);
-    error_text_.swap(other.error_text_);
     other.handle_ = -1;
   }
   return *this;
@@ -183,49 +181,51 @@ File::~File() {
   }
 }
 
-bool File::Open(int file_mode, int share_mode) {
+std::expected<void, std::error_code> File::Open(Mode mode, Share share) {
   DCHECK_EQ(this->IsOpen(), false) << "File " << full_path_name_ << " is already open.";
 
+  CHECK(mode != File::modeUnknown);
   // Set default share mode
-  if (share_mode == shareUnknown) {
-    share_mode = shareDenyWrite;
-    if (file_mode & modeReadWrite || file_mode & modeWriteOnly) {
-      share_mode = shareDenyReadWrite;
-    }
+  if (share == shareUnknown) {
+    const auto writing = (mode & (modeReadWrite | modeWriteOnly)) != Mode{};
+    share = writing ? shareDenyReadWrite : shareDenyWrite;
   }
-
-  CHECK_NE(share_mode, File::shareUnknown);
-  CHECK_NE(file_mode, File::modeUnknown);
+  const auto file_mode = std::to_underlying(mode);
+  // Unused on Unix, where _sopen is open().
+  [[maybe_unused]] const auto share_mode = std::to_underlying(share);
+  const auto fn = full_path_name_.string();
 
   VLOG(5) << "File::Open (before _sopen) " << full_path_name_ << ", access=" << file_mode;
 
+  // errno is saved right after each open, because the logging and sleeps below can change it.
+  auto err = 0;
 #if defined(__OS2__)
   if (file_mode & O_CREAT) {
     // See https://lists.mysql.com/internals/312
     VLOG(4) << "Using OS/2 O_CREAT path";
-    handle_ = open(full_path_name_.string().c_str(), file_mode, S_IREAD | S_IWRITE);
-    if (handle_ == invalid_handle) {
-      this->error_text_ = strerror(errno);
+    handle_ = open(fn.c_str(), file_mode, S_IREAD | S_IWRITE);
+    if (!IsFileHandleValid(handle_)) {
+      return std::unexpected(std::error_code(errno, std::generic_category()));
     }
-    
-    return IsFileHandleValid(handle_);
+    return {};
   }
 #endif  // __OS2__
 
-  handle_ = _sopen(full_path_name_.string().c_str(), file_mode, share_mode, _S_IREAD | _S_IWRITE);
+  handle_ = _sopen(fn.c_str(), file_mode, share_mode, _S_IREAD | _S_IWRITE);
   if (handle_ < 0) {
-    VLOG(4) << "1st _sopen: handle: " << handle_ << "; error: " << strerror(errno);
+    err = errno;
+    VLOG(4) << "1st _sopen: handle: " << handle_ << "; error: " << strerror(err);
     auto count = 1;
-    if (access(full_path_name_.string().c_str(), 0) != -1) {
+    if (access(fn.c_str(), 0) != -1) {
       sleep_for(wait_time);
-      handle_ =
-          _sopen(full_path_name_.string().c_str(), file_mode, share_mode, _S_IREAD | _S_IWRITE);
-      while (handle_ < 0 && errno == EACCES && count < TRIES) {
+      handle_ = _sopen(fn.c_str(), file_mode, share_mode, _S_IREAD | _S_IWRITE);
+      err = errno;
+      while (handle_ < 0 && err == EACCES && count < TRIES) {
         sleep_for(count % 2 ? wait_time : milliseconds(0));
         VLOG(4) << "Waiting to access " << full_path_name_ << "  " << TRIES - count;
         count++;
-        handle_ =
-            _sopen(full_path_name_.string().c_str(), file_mode, share_mode, _S_IREAD | _S_IWRITE);
+        handle_ = _sopen(fn.c_str(), file_mode, share_mode, _S_IREAD | _S_IWRITE);
+        err = errno;
       }
 
       if (handle_ < 0) {
@@ -236,16 +236,12 @@ bool File::Open(int file_mode, int share_mode) {
 
   VLOG(3) << "File::Open '" << full_path_name_ << "', access=" << file_mode << ", handle=" << handle_;
 
-  if (IsFileHandleValid(handle_)) {
-    flock(handle_,
-          (share_mode == shareDenyReadWrite || share_mode == shareDenyWrite) ? LOCK_EX : LOCK_SH);
+  if (!IsFileHandleValid(handle_)) {
+    handle_ = invalid_handle;
+    return std::unexpected(std::error_code(err, std::generic_category()));
   }
-
-  if (handle_ == invalid_handle) {
-    this->error_text_ = strerror(errno);
-  }
-
-  return IsFileHandleValid(handle_);
+  flock(handle_, (share == shareDenyReadWrite || share == shareDenyWrite) ? LOCK_EX : LOCK_SH);
+  return {};
 }
 
 bool File::IsOpen() const noexcept { return IsFileHandleValid(handle_); }

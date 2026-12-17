@@ -669,7 +669,15 @@ void HandleMessageMove(int& msg_num) {
       resynch(&msg_num, nullptr);
       auto p2 = *get_post(msg_num);
       auto p1 = p2;
-      auto b = readfile(&(p2.msg), (a()->current_sub().filename)).value_or("");
+      const auto text = readfile(&(p2.msg), (a()->current_sub().filename));
+      if (!text) {
+        // Don't offer to delete a post that couldn't be read.
+        bout.outstr("|#6Unable to read the message, so it was not moved.\r\n\n");
+        close_sub();
+        tmp_disable_conf(false);
+        return;
+      }
+      const auto& b = *text;
       bout.nl();
       bout.outstr("|#5Delete original post? ");
       if (bin.yesno()) {
