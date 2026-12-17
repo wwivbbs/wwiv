@@ -11,7 +11,7 @@
  |#1CTRL-A     |#9 Beginning of Line        |#1CTRL-E       |#9 End of Line
  |#1CTRL-B/F   |#9 Previous/next word        |#1CTRL-Z       |#9 End of message
  |#1CTRL-D/Y   |#9 Delete Line (Ctrl-D or Ctrl-Y)
- |#1CTRL-K     |#9 Delete to End of Line
+ |#1CTRL-K     |#9 Delete to End of Line    |#1CTRL-L       |#9 Redraw Screen
  |#1BACKSPACE  |#9 Delete left              |#1DELETE       |#9 Delete right
  |#1CTRL-I     |#9 Toggle INS/OVR Mode      |#1CTRL-W       |#9 Delete previous word
  |#1CTRL-P+0-9 |#9 Change Color to Digit
