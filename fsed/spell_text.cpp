@@ -17,6 +17,7 @@
 #include "fsed/spell_text.h"
 
 #include "core/stl.h"
+#include "fsed/common.h"
 #include "fsed/model.h"
 #include <string>
 #include <vector>
@@ -253,7 +254,12 @@ std::vector<spell_word_t> tokenize(int num_lines, F line_at,
       const auto chars = strip_line(line, i);
       // A line that is empty once codes are removed (like a lone "|#3")
       // still separates words, so a word can never span two lines.
-      if (!paragraph.empty() && !is_space(paragraph.back().ch) &&
+      // A hyphen wrap only joins the next line when that line has text that
+      // does not start with '-'; an empty or color-only line still separates.
+      const auto hyphen_wrap =
+          !paragraph.empty() && !chars.empty() && chars.front().ch != '-' &&
+          ends_with_hyphen_break(size_int(paragraph), [&](int k) { return paragraph[k].ch; });
+      if (!paragraph.empty() && !is_space(paragraph.back().ch) && !hyphen_wrap &&
           (chars.empty() || !is_space(chars.front().ch))) {
         // The space the saved message has here. It is never part of a word,
         // so its position does not matter.

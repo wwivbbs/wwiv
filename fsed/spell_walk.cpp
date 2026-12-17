@@ -19,6 +19,7 @@
 #include "core/cp437.h"
 #include "core/stl.h"
 #include "core/strings.h"
+#include "fsed/common.h"
 #include "fsed/line.h"
 #include "fsed/model.h"
 #include <algorithm>
@@ -94,7 +95,9 @@ std::optional<spell_pos_t> spell_replace_word(FsedModel& ed, const spell_word_t&
     if (!cells.empty() && !lc.empty()) {
       const auto a = cells.back().ch;
       const auto b = lc.front().ch;
-      if (a != ' ' && a != '\t' && b != ' ' && b != '\t') {
+      if (a != ' ' && a != '\t' && b != ' ' && b != '\t' && !hyphen_wrap_joins(cells, lc)) {
+        // A line ending with an in-word hyphen ("well-") continues the
+        // hyphenated word on the next line, so no space goes between them.
         cells.emplace_back(cells.back().wwiv_color, ' ');
       }
     }
@@ -129,8 +132,9 @@ std::optional<spell_pos_t> spell_replace_word(FsedModel& ed, const spell_word_t&
   const auto resume = start + size_int(rep);
 
   // Rewrap the same way FsedModel::reflow_paragraph does: a line holds at
-  // most max_line_len cells, breaking after the last space or tab that fits,
-  // and a word with nowhere to break is split at max_line_len.
+  // most max_line_len cells, breaking after the last space, tab, or in-word
+  // hyphen that fits, and a word with nowhere to break is split at
+  // max_line_len.
   const auto width = std::max<int>(1, ed.max_line_len());
   std::vector<std::pair<int, int>> chunks; // [begin, end)
   auto pos = 0;
@@ -138,15 +142,7 @@ std::optional<spell_pos_t> spell_replace_word(FsedModel& ed, const spell_word_t&
   while (pos < total) {
     auto take = total - pos;
     if (take > width) {
-      auto sp = -1;
-      for (auto k = width - 1; k > 0; k--) {
-        const auto ch = cells.at(pos + k).ch;
-        if (ch == ' ' || ch == '\t') {
-          sp = k;
-          break;
-        }
-      }
-      take = sp > 0 ? sp + 1 : width;
+      take = wrap_take(cells, pos, width);
     }
     chunks.emplace_back(pos, pos + take);
     pos += take;

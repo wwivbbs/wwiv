@@ -319,3 +319,40 @@ TEST(SpellTextTest, Model) {
   EXPECT_EQ(2, words[1].line);
   EXPECT_EQ(0, words[1].x);
 }
+
+TEST(SpellTextTest, SoftWrap_HyphenWrap) {
+  // A line that soft-wraps after an in-word hyphen continues the hyphenated
+  // word, so no space is put between the pieces. The hyphen still separates
+  // the two words for checking.
+  const auto words = spell_tokenize({line_t{true, "a well-"}, line_t{false, "known"}});
+  EXPECT_THAT(words_of(words), ElementsAre("well", "known"));
+}
+
+TEST(SpellTextTest, SoftWrap_HyphenWrap_MatchesSavedText) {
+  FsedModel model(10);
+  model.emplace_back(line_t{true, "a well-"});
+  model.emplace_back(line_t{false, "knwon"});
+  const auto saved = model.to_lines(false);
+  ASSERT_EQ(1u, saved.size());
+  EXPECT_EQ("a well-knwon", saved.front());
+  EXPECT_EQ(words_of_text(saved.front()), words_of(spell_tokenize(model)));
+}
+
+TEST(SpellTextTest, SoftWrap_DashAtLineEndStillSeparates) {
+  // A spaced dash ("-") is not an in-word hyphen, so the space comes back.
+  const auto words = spell_tokenize({line_t{true, "hello -"}, line_t{false, "wrold"}});
+  EXPECT_THAT(words_of(words), ElementsAre("hello", "wrold"));
+}
+
+TEST(SpellTextTest, SoftWrap_HyphenWrap_ColorOnlyLineSeparates) {
+  // A line that is empty once codes are removed still separates words, even
+  // when the line before it ends with an in-word hyphen.
+  const auto words =
+      spell_tokenize({line_t{true, "a well-"}, line_t{true, "|#3"}, line_t{false, "known"}});
+  EXPECT_THAT(words_of(words), ElementsAre("well", "known"));
+}
+
+TEST(SpellTextTest, SoftWrap_HyphenWrap_NextLineStartsWithHyphen) {
+  const auto words = spell_tokenize({line_t{true, "a well-"}, line_t{false, "-known"}});
+  EXPECT_THAT(words_of(words), ElementsAre("well", "known"));
+}

@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "bbs/bbs_helper.h"
 #include "core/stl.h"
+#include "fsed/common.h"
 #include "fsed/model.h"
 #include "fsed/view_rows.h"
 #include "fsed/newline.h"
@@ -1827,4 +1828,193 @@ TEST_F(FsedModelWithViewTest, DeleteEol_EmptyContinuationAfterCtrlK_DoesNotMerge
   EXPECT_EQ("First paragraph wraps here ", line_text(ed.line(0))) << dump_lines(ed);
   EXPECT_EQ("XSecond paragraph", line_text(ed.line(1))) << dump_lines(ed);
   EXPECT_FALSE(ed.line(0).wrapped()) << dump_lines(ed);
+}
+
+// Hyphen wrap: a hyphenated word that does not fit breaks after the in-word
+// hyphen instead of moving the whole word down or splitting it mid-word.
+TEST_F(FsedModelWithViewTest, HyphenWrap_BreaksAfterInWordHyphen) {
+  ed.set_max_line_len(10);
+  add("a well-known");
+
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("a well-", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("known", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_TRUE(ed.line(0).wrapped());
+  EXPECT_FALSE(ed.line(1).wrapped());
+  EXPECT_EQ((std::vector<std::string>{"a well-\x1", "known"}), ed.to_lines(true));
+}
+
+// Several hyphens: break after the last in-word hyphen that fits.
+TEST_F(FsedModelWithViewTest, HyphenWrap_EndToEnd) {
+  ed.set_max_line_len(10);
+  add("an end-to-end");
+
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("an end-to-", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("end", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_TRUE(ed.line(0).wrapped());
+}
+
+// Deleting earlier text pulls "known" back up, and the hyphen wrap must not
+// turn into "well- known".
+TEST_F(FsedModelWithViewTest, HyphenWrap_ReflowBackKeepsHyphenatedWord) {
+  ed.set_max_line_len(10);
+  add("a well-known");
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  ASSERT_EQ("a well-", line_text(ed.line(0))) << dump_lines(ed);
+
+  // Delete the "a " at the start of the paragraph so "well-known" fits.
+  ed.curli = 0;
+  ed.cx = 0;
+  EXPECT_TRUE(ed.del());
+  EXPECT_TRUE(ed.del());
+
+  EXPECT_EQ("well-known", joined_text(ed)) << dump_lines(ed);
+  ASSERT_EQ(1, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("well-known", line_text(ed.line(0))) << dump_lines(ed);
+}
+
+// Backspace at the start of the continuation rejoins without a space too.
+TEST_F(FsedModelWithViewTest, HyphenWrap_BackspaceAtContinuationKeepsWord) {
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "a well-");
+  lines.emplace_back(false, "known");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 0;
+
+  EXPECT_TRUE(ed.bs());
+
+  EXPECT_EQ("a well-known", joined_text(ed)) << dump_lines(ed);
+}
+
+// A leading hyphen ("-flag", "-5") is not a break point: the word moves down
+// whole, wrapping at the space before it.
+TEST_F(FsedModelWithViewTest, HyphenWrap_LeadingHyphenStaysTogether) {
+  ed.set_max_line_len(10);
+  add("options -flag");
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("options ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("-flag", line_text(ed.line(1))) << dump_lines(ed);
+
+  ed = wwiv::fsed::FsedModel(255);
+  ed.set_view(view);
+  ed.set_max_line_len(8);
+  add("values -5x");
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("values ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("-5x", line_text(ed.line(1))) << dump_lines(ed);
+}
+
+// A double hyphen is not split after its first '-' (which would start the
+// next line with '-') or after its second.
+TEST_F(FsedModelWithViewTest, HyphenWrap_DoubleHyphenNotSplit) {
+  ed.set_max_line_len(10);
+  add("word word--word");
+
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("word ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("word--word", line_text(ed.line(1))) << dump_lines(ed);
+}
+
+// Other punctuation is not a break point: "and/or" moves down whole.
+TEST_F(FsedModelWithViewTest, HyphenWrap_SlashNotABreakPoint) {
+  ed.set_max_line_len(10);
+  add("this and/or");
+
+  ASSERT_EQ(2, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("this ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("and/or", line_text(ed.line(1))) << dump_lines(ed);
+}
+
+// to_lines(false) joins a hyphen wrap without a space, but still puts a
+// space back at a character wrap that is not after a hyphen.
+TEST_F(FsedModelWithViewTest, HyphenWrap_ToLinesJoinsWithoutSpace) {
+  wwiv::fsed::FsedModel model(10);
+  model.emplace_back({true, "a well-"});
+  model.emplace_back({false, "known"});
+  EXPECT_EQ((std::vector<std::string>{"a well-known"}), model.to_lines(false));
+
+  wwiv::fsed::FsedModel split(10);
+  split.emplace_back({true, "hello"});
+  split.emplace_back({false, "world"});
+  EXPECT_EQ((std::vector<std::string>{"hello world"}), split.to_lines(false));
+}
+
+// Finding 2: wrap_take always advances by at least one character, even if the
+// width is zero or negative.
+TEST(FsedWrapTakeTest, NonPositiveWidthStillAdvances) {
+  wwiv::fsed::line_t line(false, "well-known words");
+  const auto& cells = line.cells();
+  for (const auto width : {0, -1, -10}) {
+    for (auto pos = 0; pos < wwiv::stl::size_int(cells); pos++) {
+      const auto take = wwiv::fsed::wrap_take(cells, pos, width);
+      EXPECT_GE(take, 1) << "width " << width << " pos " << pos;
+      EXPECT_LE(take, wwiv::stl::size_int(cells) - pos);
+    }
+  }
+  EXPECT_EQ(0, wwiv::fsed::wrap_take(cells, wwiv::stl::size_int(cells), 0));
+}
+
+// Finding 3: colored text across a hyphen wrap joins without a space in
+// to_lines(false), even though the colored text ends with a ^C0 reset.
+TEST_F(FsedModelWithViewTest, HyphenWrap_ToLinesColoredJoinsWithoutSpace) {
+  wwiv::fsed::FsedModel model(10);
+  model.emplace_back({true, "\x3"
+                            "1a well-"});
+  model.emplace_back({false, "\x3"
+                             "1known"});
+  const auto joined = model.to_lines(false);
+  ASSERT_EQ(1u, joined.size());
+  EXPECT_EQ(std::string::npos, joined.front().find("- ")) << joined.front();
+  EXPECT_NE(std::string::npos, joined.front().find("well-")) << joined.front();
+  EXPECT_NE(std::string::npos, joined.front().find("known")) << joined.front();
+  std::string plain;
+  for (size_t i = 0; i < joined.front().size(); i++) {
+    if (joined.front()[i] == '\x3') {
+      i++;
+      continue;
+    }
+    plain.push_back(joined.front()[i]);
+  }
+  EXPECT_EQ("a well-known", plain);
+}
+
+// Finding 4: "well-" followed by a continuation starting with '-' is not one
+// hyphenated word, so the space stays, as in the message reader.
+TEST_F(FsedModelWithViewTest, HyphenWrap_NextLineStartsWithHyphenKeepsSpace) {
+  wwiv::fsed::FsedModel model(20);
+  model.emplace_back({true, "a well-"});
+  model.emplace_back({false, "-known"});
+  EXPECT_EQ((std::vector<std::string>{"a well- -known"}), model.to_lines(false));
+
+  ed.set_max_line_len(20);
+  std::vector<wwiv::fsed::line_t> lines;
+  lines.emplace_back(true, "a well-");
+  lines.emplace_back(false, "-known");
+  ed.set_lines(std::move(lines));
+  ed.curli = 1;
+  ed.cx = 0;
+  EXPECT_TRUE(ed.bs());
+  EXPECT_EQ("a well- -known", joined_text(ed)) << dump_lines(ed);
+}
+
+// Finding 5: a hyphen followed by a space ("item- value") is not a break
+// point; the line breaks after the space, so "value" has no leading space.
+TEST_F(FsedModelWithViewTest, HyphenWrap_HyphenBeforeSpaceBreaksAtSpace) {
+  // Width 9 holds exactly "see item-", so the space after the hyphen is the
+  // first character that does not fit.
+  ed.set_max_line_len(9);
+  add("see item- value");
+
+  // "item- value" is wider than 9, so it breaks again after "item- ".
+  ASSERT_EQ(3, wwiv::stl::size_int(ed)) << dump_lines(ed);
+  EXPECT_EQ("see ", line_text(ed.line(0))) << dump_lines(ed);
+  EXPECT_EQ("item- ", line_text(ed.line(1))) << dump_lines(ed);
+  EXPECT_EQ("value", line_text(ed.line(2))) << dump_lines(ed);
+  for (int i = 1; i < wwiv::stl::size_int(ed); i++) {
+    EXPECT_NE(' ', line_text(ed.line(i)).front()) << dump_lines(ed);
+  }
+  EXPECT_EQ("see item- value", joined_text(ed)) << dump_lines(ed);
 }

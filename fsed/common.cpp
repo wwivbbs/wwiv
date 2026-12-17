@@ -60,6 +60,41 @@ std::vector<line_t> read_file(const std::filesystem::path& path, int line_length
   return out;
 }
 
+int wrap_take(const std::vector<cell_t>& cells, int pos, int width) {
+  const auto n = size_int(cells);
+  const auto remain = n - pos;
+  if (remain <= 0) {
+    return 0;
+  }
+  // Never return less than 1, so callers always make progress.
+  width = std::max(1, width);
+  if (remain <= width) {
+    return remain;
+  }
+  const auto ch = [&](int i) { return cells[i].ch; };
+  for (auto k = width - 1; k > 0; --k) {
+    const auto c = cells[pos + k].ch;
+    if (c == ' ' || c == '\t') {
+      // The space stays at the end of this line.
+      return k + 1;
+    }
+    if (is_hyphen_break(pos + k, n, ch)) {
+      // The hyphen stays at the end of this line.
+      return k + 1;
+    }
+  }
+  return width;
+}
+
+bool ends_with_hyphen_break(const std::vector<cell_t>& so_far) {
+  const auto n = size_int(so_far);
+  return ends_with_hyphen_break(n, [&](int i) { return so_far[i].ch; });
+}
+
+bool hyphen_wrap_joins(const std::vector<cell_t>& so_far, const std::vector<cell_t>& next) {
+  return !next.empty() && next.front().ch != '-' && ends_with_hyphen_break(so_far);
+}
+
 
 
 } // namespace wwiv::fsed

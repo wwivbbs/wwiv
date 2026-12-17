@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 /**************************************************************************/
 #include "fsed/model.h"
+#include "fsed/common.h"
 #include "fsed/wordnav.h"
 
 #include "core/os.h"
@@ -241,7 +242,10 @@ bool FsedModel::reflow_paragraph(int* first_line) {
     while (!part.empty() && part.back().ch == '\x01') {
       part.pop_back();
     }
-    if (!cells.empty() && !part.empty() && !is_split_word(cells, part, max_line_len_)) {
+    if (!cells.empty() && !part.empty() && !is_split_word(cells, part, max_line_len_) &&
+        !hyphen_wrap_joins(cells, part)) {
+      // A line that ends with an in-word hyphen ("well-") continues the
+      // hyphenated word on the next line, so no space goes between them.
       const auto a = cells.back().ch;
       const auto b = part.front().ch;
       if (a != ' ' && a != '\t' && b != ' ' && b != '\t') {
@@ -275,15 +279,8 @@ bool FsedModel::reflow_paragraph(int* first_line) {
     if (remain <= width) {
       take = remain;
     } else {
-      int sp = -1;
-      for (int k = width - 1; k > 0; --k) {
-        const auto ch = cells[pos + k].ch;
-        if (ch == ' ' || ch == '\t') {
-          sp = k;
-          break;
-        }
-      }
-      take = (sp > 0) ? (sp + 1) : width;
+      // Break after the last space, tab, or in-word hyphen that fits.
+      take = wrap_take(cells, pos, width);
     }
     line_t nl;
     nl.assign(std::vector<cell_t>(cells.begin() + pos, cells.begin() + pos + take));
@@ -972,13 +969,17 @@ void FsedModel::current_line_dirty(int previous_line) {
 std::vector<std::string> FsedModel::to_lines(bool wrap) {
   std::vector<std::string> out;
   std::string curline;
+  // Cells of the previous line when it was a soft wrap, else empty.
+  std::vector<cell_t> prev_soft;
   for (const auto& l : lines_) {
-    if (!curline.empty() && curline.back() != ' ') {
+    // Use the cells, not the colored text, which may end with a ^C0 reset.
+    if (!curline.empty() && curline.back() != ' ' && !hyphen_wrap_joins(prev_soft, l.cells())) {
       curline.push_back(' ');
     }
     auto x = l.to_colored_text(0);
     StringTrimCRLF(&x);
     curline.append(x);
+    prev_soft = l.wrapped() ? l.cells() : std::vector<cell_t>{};
     if (l.wrapped()) {
       if (wrap) {
         // wwiv line wrapping character.
