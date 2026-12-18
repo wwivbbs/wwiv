@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 /**************************************************************************/
 #include "sdk/msgapi/parsed_message.h"
+#include "sdk/msgapi/hyphen_wrap.h"
 
 #include "core/stl.h"
 #include "core/strings.h"
@@ -64,6 +65,8 @@ std::vector<std::string> split_wwiv_style_message_text(const std::string& s, boo
 
   std::vector<std::string> out;
   std::string current_line;
+  // True if the previous soft-wrapped line carried the hyphen-wrap marker.
+  bool prev_hyphen = false;
   for (auto& l : orig) {
     if (l.empty()) {
       out.emplace_back("");
@@ -71,23 +74,32 @@ std::vector<std::string> split_wwiv_style_message_text(const std::string& s, boo
     }
     if (l.back() == 0x01) { // ^A
       l.pop_back(); // remove trailing ^A
-      if (!current_line.empty() && current_line.back() != ' ' && l.front() != ' ') {
+      const auto hyphen = strip_hyphen_wrap_marker(l);
+      if (!current_line.empty() && current_line.back() != ' ' && !l.empty() && l.front() != ' ' &&
+          !prev_hyphen) {
         // Make sure we have at least a space between lines. Fix #1498
+        // Only a line saved with the hyphen-wrap marker continues a
+        // hyphenated word on the next line with no space between the pieces.
         current_line.push_back(' ');
       }
       current_line.append(l);
+      prev_hyphen = hyphen;
       continue;
     }
     if (current_line.empty()) {
       out.emplace_back(l);
     } else {
-      if (!current_line.empty() && current_line.back() != ' ' && l.front() != ' ') {
+      if (!current_line.empty() && current_line.back() != ' ' && !l.empty() && l.front() != ' ' &&
+          !prev_hyphen) {
         // Make sure we have at least a space between lines. Fix #1498
+        // Only a line saved with the hyphen-wrap marker continues a
+        // hyphenated word on the next line with no space between the pieces.
         current_line.push_back(' ');
       }
       out.emplace_back(current_line.append(l));
       current_line.clear();
     }
+    prev_hyphen = false;
   }
   return out;
 }
