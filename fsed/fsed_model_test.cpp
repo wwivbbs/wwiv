@@ -19,9 +19,11 @@
 #include "bbs/bbs_helper.h"
 #include "core/stl.h"
 #include "fsed/common.h"
+#include "fsed/commands.h"
 #include "fsed/model.h"
 #include "fsed/view_rows.h"
 #include "fsed/newline.h"
+#include "local_io/keycodes.h"
 
 #include "gtest/gtest.h"
 #include <algorithm>
@@ -101,6 +103,19 @@ TEST_F(FsedModelWithViewTest, AddTwolines) {
   EXPECT_EQ(1, ed.curli);
   EXPECT_EQ(2, wwiv::stl::ssize(ed));
   EXPECT_EQ(1, ed.cy);
+}
+
+TEST(FsedCommandsTest, DeleteLineKeys) {
+  const auto keys = wwiv::fsed::CreateDefaultEditModeKeyMap();
+  EXPECT_EQ(wwiv::fsed::fsed_command_id::delete_line, keys.at(wwiv::local::io::CD));
+  EXPECT_EQ(wwiv::fsed::fsed_command_id::delete_line, keys.at(wwiv::local::io::CY));
+}
+
+TEST_F(FsedModelWithViewTest, DeleteCurrentLine) {
+  add("First\nMiddle\nLast");
+  ed.cursor_up();
+  ASSERT_TRUE(ed.delete_line());
+  EXPECT_EQ((std::vector<std::string>{"First", "Last"}), ed.to_lines(false));
 }
 
 TEST_F(FsedModelWithViewTest, SixLines) {
