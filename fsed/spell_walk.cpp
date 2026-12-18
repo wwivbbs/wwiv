@@ -95,7 +95,8 @@ std::optional<spell_pos_t> spell_replace_word(FsedModel& ed, const spell_word_t&
     if (!cells.empty() && !lc.empty()) {
       const auto a = cells.back().ch;
       const auto b = lc.front().ch;
-      if (a != ' ' && a != '\t' && b != ' ' && b != '\t' && !hyphen_wrap_joins(cells, lc)) {
+      if (a != ' ' && a != '\t' && b != ' ' && b != '\t' &&
+          !hyphen_wrap_joins(ed.line(l - 1), lc)) {
         // A line ending with an in-word hyphen ("well-") continues the
         // hyphenated word on the next line, so no space goes between them.
         cells.emplace_back(cells.back().wwiv_color, ' ');
@@ -179,6 +180,7 @@ std::optional<spell_pos_t> spell_replace_word(FsedModel& ed, const spell_word_t&
     nl.assign(std::vector<cell_t>(cells.begin() + b, cells.begin() + e));
     const auto is_last = i + 1 == size_int(chunks);
     nl.wrapped(!is_last || last_soft);
+    nl.hyphen_wrapped(!is_last && ends_at_hyphen_break(cells, b, e - b));
     if (is_last) {
       // Keep the color picked for typing (Ctrl-P) at the end of the paragraph.
       nl.set_wwiv_color(last_color);

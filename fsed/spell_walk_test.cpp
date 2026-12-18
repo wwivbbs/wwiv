@@ -578,6 +578,7 @@ TEST(SpellWalkTest, Replace_HyphenWrapJoinsWithoutSpace) {
   // "well-" / "known" is one hyphenated word; replacing "known" must not
   // put a space after the hyphen.
   auto ed = model_of({{true, "a well-"}, {false, "knwon"}}, 20);
+  ed.line(0).hyphen_wrapped(true);
   ASSERT_TRUE(spell_replace_word(ed, find_word(ed, "knwon"), "known").has_value());
   EXPECT_THAT(text_of(ed), ElementsAre("a well-known"));
   EXPECT_THAT(ed.to_lines(false), ElementsAre("a well-known"));
@@ -585,6 +586,7 @@ TEST(SpellWalkTest, Replace_HyphenWrapJoinsWithoutSpace) {
 
 TEST(SpellWalkTest, Replace_HyphenWrapAcrossLines_ReplacesFirstHalf) {
   auto ed = model_of({{true, "a well-"}, {true, "knwon thing "}, {false, "here"}}, 20);
+  ed.line(0).hyphen_wrapped(true);
   ASSERT_TRUE(spell_replace_word(ed, find_word(ed, "well"), "good").has_value());
   EXPECT_THAT(text_of(ed), ElementsAre("a good-knwon thing ", "here"));
 }

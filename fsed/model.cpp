@@ -243,9 +243,11 @@ bool FsedModel::reflow_paragraph(int* first_line) {
       part.pop_back();
     }
     if (!cells.empty() && !part.empty() && !is_split_word(cells, part, max_line_len_) &&
-        !hyphen_wrap_joins(cells, part)) {
-      // A line that ends with an in-word hyphen ("well-") continues the
-      // hyphenated word on the next line, so no space goes between them.
+        !hyphen_wrap_joins(line(i - 1), part)) {
+      // A line FSED wrapped after an in-word hyphen ("well-" / "known")
+      // continues the hyphenated word on the next line, so no space goes
+      // between them. The mark is recorded when the line is wrapped, so it
+      // still holds after the characters at the break are edited.
       const auto a = cells.back().ch;
       const auto b = part.front().ch;
       if (a != ' ' && a != '\t' && b != ' ' && b != '\t') {
@@ -286,6 +288,7 @@ bool FsedModel::reflow_paragraph(int* first_line) {
     nl.assign(std::vector<cell_t>(cells.begin() + pos, cells.begin() + pos + take));
     pos += take;
     nl.wrapped(pos < n);
+    nl.hyphen_wrapped(nl.wrapped() && ends_at_hyphen_break(cells, pos - take, take));
     wrapped.push_back(std::move(nl));
   }
   if (wrapped.empty()) {
@@ -623,10 +626,12 @@ bool FsedModel::delete_to_pos(int line, int x) {
   auto& start = this->line(sl);
   const auto prefix = start.substr(0, sx);
   const bool keep_wrap = this->line(el).wrapped();
+  const bool keep_hyphen = this->line(el).hyphen_wrapped();
   const auto suffix = this->line(el).substr(ex);
   start.assign(prefix);
   start.append(suffix);
   start.wrapped(keep_wrap);
+  start.hyphen_wrapped(keep_hyphen);
   for (int i = el; i > sl; --i) {
     wwiv::stl::erase_at(lines_, i);
   }
@@ -969,19 +974,23 @@ void FsedModel::current_line_dirty(int previous_line) {
 std::vector<std::string> FsedModel::to_lines(bool wrap) {
   std::vector<std::string> out;
   std::string curline;
-  // Cells of the previous line when it was a soft wrap, else empty.
-  std::vector<cell_t> prev_soft;
+  // True if the previous line was a soft wrap after an in-word hyphen.
+  bool prev_hyphen = false;
   for (const auto& l : lines_) {
     // Use the cells, not the colored text, which may end with a ^C0 reset.
-    if (!curline.empty() && curline.back() != ' ' && !hyphen_wrap_joins(prev_soft, l.cells())) {
+    if (!curline.empty() && curline.back() != ' ' && !prev_hyphen) {
       curline.push_back(' ');
     }
     auto x = l.to_colored_text(0);
     StringTrimCRLF(&x);
     curline.append(x);
-    prev_soft = l.wrapped() ? l.cells() : std::vector<cell_t>{};
+    prev_hyphen = l.hyphen_wrapped();
     if (l.wrapped()) {
       if (wrap) {
+        if (l.hyphen_wrapped()) {
+          // Mark a wrap after an in-word hyphen, so readers join it with no space.
+          curline.append(sdk::msgapi::kHyphenWrapMarker);
+        }
         // wwiv line wrapping character.
         curline.push_back('\x1');
         out.emplace_back(curline);

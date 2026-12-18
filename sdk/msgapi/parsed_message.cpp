@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 /**************************************************************************/
 #include "sdk/msgapi/parsed_message.h"
+#include "sdk/msgapi/hyphen_wrap.h"
 
 #include "core/stl.h"
 #include "core/strings.h"
@@ -32,47 +33,6 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 constexpr char CZ = 26;
-
-// Heart color code: ^C followed by a digit.
-bool is_heart_code_at(const std::string& s, size_t i) {
-  return i + 1 < s.size() && s[i] == '\x03' && s[i + 1] >= '0' && s[i + 1] <= '9';
-}
-
-// True if a soft-wrapped line ending with prev continues a hyphenated word on
-// the next line (next), so the two pieces join with no space: prev ends with
-// an in-word '-' ("well-"), that is, the visible character before it is not a
-// space, tab, or '-', and the next visible character is not '-'. Heart color
-// codes (^C + digit) are skipped, since FSED ends a colored line with ^C0 and
-// may start the continuation with a color code. Same rule as FSED uses when
-// it rejoins hyphen-wrapped lines.
-bool hyphen_wrap_continues(const std::string& prev, const std::string& next) {
-  // Walk back over trailing heart codes to the last visible character.
-  auto end = prev.size();
-  while (end >= 2 && prev[end - 2] == '\x03' && prev[end - 1] >= '0' && prev[end - 1] <= '9') {
-    end -= 2;
-  }
-  if (end < 2 || prev[end - 1] != '-') {
-    return false;
-  }
-  auto before = end - 1;
-  while (before >= 2 && prev[before - 2] == '\x03' && prev[before - 1] >= '0' &&
-         prev[before - 1] <= '9') {
-    before -= 2;
-  }
-  if (before == 0) {
-    // Leading hyphen ("-flag").
-    return false;
-  }
-  const auto c = prev[before - 1];
-  if (c == ' ' || c == '\t' || c == '-') {
-    return false;
-  }
-  size_t start = 0;
-  while (is_heart_code_at(next, start)) {
-    start += 2;
-  }
-  return start >= next.size() || next[start] != '-';
-}
 
 std::vector<std::string> split_wwiv_style_message_text(const std::string& s, bool lf_ends_line) {
   auto temp(s);
@@ -105,6 +65,8 @@ std::vector<std::string> split_wwiv_style_message_text(const std::string& s, boo
 
   std::vector<std::string> out;
   std::string current_line;
+  // True if the previous soft-wrapped line carried the hyphen-wrap marker.
+  bool prev_hyphen = false;
   for (auto& l : orig) {
     if (l.empty()) {
       out.emplace_back("");
@@ -112,29 +74,32 @@ std::vector<std::string> split_wwiv_style_message_text(const std::string& s, boo
     }
     if (l.back() == 0x01) { // ^A
       l.pop_back(); // remove trailing ^A
+      const auto hyphen = strip_hyphen_wrap_marker(l);
       if (!current_line.empty() && current_line.back() != ' ' && !l.empty() && l.front() != ' ' &&
-          !hyphen_wrap_continues(current_line, l)) {
+          !prev_hyphen) {
         // Make sure we have at least a space between lines. Fix #1498
-        // A line that soft-wraps after an in-word hyphen ("well-") continues
-        // the hyphenated word, so no space goes between the pieces.
+        // Only a line saved with the hyphen-wrap marker continues a
+        // hyphenated word on the next line with no space between the pieces.
         current_line.push_back(' ');
       }
       current_line.append(l);
+      prev_hyphen = hyphen;
       continue;
     }
     if (current_line.empty()) {
       out.emplace_back(l);
     } else {
       if (!current_line.empty() && current_line.back() != ' ' && !l.empty() && l.front() != ' ' &&
-          !hyphen_wrap_continues(current_line, l)) {
+          !prev_hyphen) {
         // Make sure we have at least a space between lines. Fix #1498
-        // A line that soft-wraps after an in-word hyphen ("well-") continues
-        // the hyphenated word, so no space goes between the pieces.
+        // Only a line saved with the hyphen-wrap marker continues a
+        // hyphenated word on the next line with no space between the pieces.
         current_line.push_back(' ');
       }
       out.emplace_back(current_line.append(l));
       current_line.clear();
     }
+    prev_hyphen = false;
   }
   return out;
 }

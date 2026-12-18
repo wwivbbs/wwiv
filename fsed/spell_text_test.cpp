@@ -331,6 +331,7 @@ TEST(SpellTextTest, SoftWrap_HyphenWrap) {
 TEST(SpellTextTest, SoftWrap_HyphenWrap_MatchesSavedText) {
   FsedModel model(10);
   model.emplace_back(line_t{true, "a well-"});
+  model.line(0).hyphen_wrapped(true);
   model.emplace_back(line_t{false, "knwon"});
   const auto saved = model.to_lines(false);
   ASSERT_EQ(1u, saved.size());

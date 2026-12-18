@@ -256,9 +256,8 @@ std::vector<spell_word_t> tokenize(int num_lines, F line_at,
       // still separates words, so a word can never span two lines.
       // A hyphen wrap only joins the next line when that line has text that
       // does not start with '-'; an empty or color-only line still separates.
-      const auto hyphen_wrap =
-          !paragraph.empty() && !chars.empty() && chars.front().ch != '-' &&
-          ends_with_hyphen_break(size_int(paragraph), [&](int k) { return paragraph[k].ch; });
+      const auto hyphen_wrap = !paragraph.empty() && !chars.empty() && i > 0 &&
+                               line_at(i - 1).hyphen_wrapped();
       if (!paragraph.empty() && !is_space(paragraph.back().ch) && !hyphen_wrap &&
           (chars.empty() || !is_space(chars.front().ch))) {
         // The space the saved message has here. It is never part of a word,

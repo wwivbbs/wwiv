@@ -41,7 +41,9 @@ std::vector<line_t> read_file(const std::filesystem::path& path, int line_length
     do {
       const auto size_wc = size_without_colors(l);
       if (size_wc <= line_length) {
-        out.emplace_back(false, l);
+        // Keep a trailing ^A (soft wrap) and a hyphen-wrap mark before it,
+        // the same way a message loaded into the editor does.
+        out.emplace_back(line_from_saved_text(l));
         break;
       }
       // We have a long line
@@ -58,6 +60,19 @@ std::vector<line_t> read_file(const std::filesystem::path& path, int line_length
     } while (true);
   }
   return out;
+}
+
+line_t line_from_saved_text(std::string text) {
+  const auto wrapped = !text.empty() && text.back() == '\x01';
+  auto hyphen = false;
+  if (wrapped) {
+    text.pop_back();
+    hyphen = sdk::msgapi::strip_hyphen_wrap_marker(text);
+    text.push_back('\x01');
+  }
+  line_t line(wrapped, text);
+  line.hyphen_wrapped(hyphen);
+  return line;
 }
 
 int wrap_take(const std::vector<cell_t>& cells, int pos, int width) {
@@ -86,15 +101,17 @@ int wrap_take(const std::vector<cell_t>& cells, int pos, int width) {
   return width;
 }
 
-bool ends_with_hyphen_break(const std::vector<cell_t>& so_far) {
-  const auto n = size_int(so_far);
-  return ends_with_hyphen_break(n, [&](int i) { return so_far[i].ch; });
+bool ends_at_hyphen_break(const std::vector<cell_t>& cells, int pos, int take) {
+  if (take <= 0 || pos + take >= size_int(cells)) {
+    // Nothing continues after this line.
+    return false;
+  }
+  const auto n = size_int(cells);
+  return is_hyphen_break(pos + take - 1, n, [&](int i) { return cells[i].ch; });
 }
 
-bool hyphen_wrap_joins(const std::vector<cell_t>& so_far, const std::vector<cell_t>& next) {
-  return !next.empty() && next.front().ch != '-' && ends_with_hyphen_break(so_far);
+bool hyphen_wrap_joins(const line_t& so_far, const std::vector<cell_t>& next) {
+  return so_far.hyphen_wrapped() && !next.empty();
 }
-
-
 
 } // namespace wwiv::fsed
