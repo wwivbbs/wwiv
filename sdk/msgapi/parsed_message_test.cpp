@@ -243,6 +243,225 @@ TEST(WWIVParsedMessageTest, ToLines_Wrap_ContinuesMidLineColor) {
       << JoinStrings(lines, "\n");
 }
 
+namespace {
+std::vector<std::string> ReattributeLines(const std::string& text, int line_length) {
+  const WWIVParsedMessageText p(text + "\r\n");
+  parsed_message_lines_style_t style{};
+  style.line_length = line_length;
+  style.reattribute_quotes = true;
+  style.add_wrapping_marker = false;
+  return p.to_lines(style);
+}
+} // namespace
+
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_WrappedParenIsNotQuote) {
+  // A wrapped continuation that starts with a word ending in ')' must not be
+  // treated as a quote prefix and repeated on the following lines.
+  const std::string text =
+      "The algorithm for broiling is estimating how long due to thickness. I made "
+      "chops last evening; they were significantly thick so I did them 6 min each "
+      "side. If they were slightly thinner I would have done 6\" and 5\". The key "
+      "is the coating of basil because the chops stay moist this way. I nailed it "
+      "and got much compliment (meaning I like it when you cook). Anyhow, with a "
+      "nice salad, half a sweet potato and steamed string beans.... an easy to put "
+      "together meal with minimal work actually. Oh yeah, I'm a Baltimoreon so "
+      "sauerkraut goes with this meal (good probiotics). As we are getting older, "
+      "we try to calculate protein intake daily. I've done this all along and "
+      "explained it to my wife to prevent muscle loss. She's now a convert.";
+  const auto lines = ReattributeLines(text, 72);
+  EXPECT_THAT(
+      lines, ElementsAre("The algorithm for broiling is estimating how long due to thickness. I",
+                         "made chops last evening; they were significantly thick so I did them 6",
+                         "min each side. If they were slightly thinner I would have done 6\" and",
+                         "5\". The key is the coating of basil because the chops stay moist this",
+                         "way. I nailed it and got much compliment (meaning I like it when you",
+                         "cook). Anyhow, with a nice salad, half a sweet potato and steamed string",
+                         "beans.... an easy to put together meal with minimal work actually. Oh",
+                         "yeah, I'm a Baltimoreon so sauerkraut goes with this meal (good",
+                         "probiotics). As we are getting older, we try to calculate protein intake",
+                         "daily. I've done this all along and explained it to my wife to prevent",
+                         "muscle loss. She's now a convert."))
+      << JoinStrings(lines, "\n");
+}
+
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_ParenAndBracketProseIsNotQuote) {
+  // Words ending in ')' or ']', parentheticals, bracketed tags, and numbered
+  // list items at the start of a line are not quote prefixes.
+  auto lines = ReattributeLines(
+      "cook). Anyhow, with a nice salad, half a sweet potato and steamed string "
+      "beans.... an easy to put together meal with minimal work actually. Oh yeah.",
+      72);
+  EXPECT_THAT(
+      lines,
+      ElementsAre("cook). Anyhow, with a nice salad, half a sweet potato and steamed string",
+                  "beans.... an easy to put together meal with minimal work actually. Oh", "yeah."))
+      << JoinStrings(lines, "\n");
+
+  lines = ReattributeLines(
+      "(foo) parenthetical that is long and goes on and on and on and on and on and on and on", 40);
+  EXPECT_THAT(lines, ElementsAre("(foo) parenthetical that is long and",
+                                 "goes on and on and on and on and on and", "on and on"))
+      << JoinStrings(lines, "\n");
+
+  lines = ReattributeLines(
+      "[stuff] bracketed that is long and goes on and on and on and on and on and on and on", 40);
+  EXPECT_THAT(lines, ElementsAre("[stuff] bracketed that is long and goes",
+                                 "on and on and on and on and on and on", "and on"))
+      << JoinStrings(lines, "\n");
+
+  lines = ReattributeLines(
+      "1) First item in a numbered list that is long and goes on and on and on and on and on "
+      "and on and on",
+      40);
+  EXPECT_THAT(lines, ElementsAre("1) First item in a numbered list that is",
+                                 "long and goes on and on and on and on", "and on and on and on"))
+      << JoinStrings(lines, "\n");
+}
+
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_KeepsRealQuotePrefixes) {
+  auto lines = ReattributeLines(
+      "> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines, ElementsAre("> This is a long quoted line of text",
+                                 "> that goes on and on and on and should",
+                                 "> be reattributed on each wrapped", "> continuation line here."))
+      << JoinStrings(lines, "\n");
+
+  lines = ReattributeLines(
+      "FR> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines, ElementsAre("FR> This is a long quoted line of text",
+                                 "FR> that goes on and on and on and",
+                                 "FR> should be reattributed on each",
+                                 "FR> wrapped continuation line here."))
+      << JoinStrings(lines, "\n");
+
+  // Leading spaces before a quoted line are removed, as before.
+  lines = ReattributeLines(
+      " J> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines,
+              ElementsAre("J> This is a long quoted line of text",
+                          "J> that goes on and on and on and should",
+                          "J> be reattributed on each wrapped", "J> continuation line here."))
+      << JoinStrings(lines, "\n");
+
+  // Nested quotes keep the existing behavior of re-attributing the first '>'.
+  lines = ReattributeLines(
+      ">> nested quote that is long and goes on and on and on and on and on and on and on "
+      "and on and on and on",
+      40);
+  EXPECT_THAT(lines,
+              ElementsAre(">> nested quote that is long and goes on",
+                          "> and on and on and on and on and on and", "> on and on and on and on"))
+      << JoinStrings(lines, "\n");
+
+  // ')' and ']' quote styles are still recognized when followed by a space.
+  lines = ReattributeLines(
+      "FR) paren quoted line that is long and goes on and on and on and on and on and on "
+      "and on and on",
+      40);
+  EXPECT_THAT(lines,
+              ElementsAre("FR) paren quoted line that is long and",
+                          "FR) goes on and on and on and on and on", "FR) and on and on and on"))
+      << JoinStrings(lines, "\n");
+
+  lines = ReattributeLines(
+      "FR] bracket quoted line that is long and goes on and on and on and on and on and on "
+      "and on and on",
+      40);
+  EXPECT_THAT(lines,
+              ElementsAre("FR] bracket quoted line that is long and",
+                          "FR] goes on and on and on and on and on", "FR] and on and on and on"))
+      << JoinStrings(lines, "\n");
+
+  // A quoted line whose text starts with a word ending in ')' keeps its own prefix.
+  lines = ReattributeLines(
+      "J>cook) quoted text that is long and goes on and on and on and on and on and on", 30);
+  EXPECT_THAT(lines, ElementsAre("J>cook) quoted text that is", "J> long and goes on and on and",
+                                 "J> on and on and on and on"))
+      << JoinStrings(lines, "\n");
+
+  // WWIV color-coded quote prefix.
+  lines = ReattributeLines(
+      "\x03"
+      "1R\x03"
+      "7> \x03"
+      "5Oh, in wwiv.ini back in 5.2 or 5.3, I Changed the defaults for the temp\x03"
+      "0",
+      40);
+  EXPECT_THAT(lines, ElementsAre("\x03"
+                                 "1R\x03"
+                                 "7> \x03"
+                                 "5Oh, in wwiv.ini back in 5.2 or",
+                                 "\x03"
+                                 "1R\x03"
+                                 "7> \x03"
+                                 "55.3, I Changed the defaults for",
+                                 "\x03"
+                                 "1R\x03"
+                                 "7> \x03"
+                                 "5the temp\x03"
+                                 "0"))
+      << JoinStrings(lines, "\n");
+}
+
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_MidLineMarkersAreNotQuote) {
+  // A '>' or ')' after a word near the start of a line is not a quote prefix;
+  // words before the marker are not skipped.
+  auto lines = ReattributeLines(
+      "x > 5 and y < 10 and z > 20 and a > 30 and b > 40 and c > 50 and d > 60 are all "
+      "comparisons that should stay plain text when wrapped.",
+      40);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  for (size_t i = 1; i < lines.size(); i++) {
+    EXPECT_NE(lines[i].front(), '>') << JoinStrings(lines, "\n");
+  }
+
+  lines = ReattributeLines(
+      "We saw DM) and told him about the issue which was very long and goes on and on and "
+      "on and on and on and on and on.",
+      40);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  for (size_t i = 1; i < lines.size(); i++) {
+    EXPECT_THAT(lines[i], Not(StartsWith("DM)"))) << JoinStrings(lines, "\n");
+  }
+
+  // Bare ')' or ']' with no initials is not a quote prefix.
+  lines = ReattributeLines(
+      ") and furthermore the remainder of this thought continues across several lines of "
+      "text that wrap.",
+      40);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  for (size_t i = 1; i < lines.size(); i++) {
+    EXPECT_NE(lines[i].front(), ')') << JoinStrings(lines, "\n");
+  }
+
+  lines = ReattributeLines(
+      "] and furthermore the remainder of this thought continues across several lines of "
+      "text that wrap.",
+      40);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  for (size_t i = 1; i < lines.size(); i++) {
+    EXPECT_NE(lines[i].front(), ']') << JoinStrings(lines, "\n");
+  }
+}
+
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_LeadingSpacesBeforeBareMarker) {
+  // "  > quoted" is a quote; leading spaces are removed, as before.
+  const auto lines = ReattributeLines(
+      "  > This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines, ElementsAre("> This is a long quoted line of text",
+                                 "> that goes on and on and on and should",
+                                 "> be reattributed on each wrapped", "> continuation line here."))
+      << JoinStrings(lines, "\n");
+}
+
 TEST(WWIVParsedMessageTest, ToLines_Hang) {
   const std::string cz(1, static_cast<char>(CZ));
   //TextFile f(R"(U:\wwiv\gfiles\message-from-jim-killed-quoting.txt)", "rt");
