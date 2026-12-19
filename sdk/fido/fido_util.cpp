@@ -29,6 +29,7 @@
 #include "sdk/fido/fido_directories.h"
 #include "sdk/fido/fido_packets.h"
 #include "sdk/fido/flo_file.h"
+#include "sdk/msgapi/hyphen_wrap.h"
 #include <sstream>
 #include <string>
 #include <utility>
@@ -349,11 +350,17 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
       //                is exactly 2 chars long?
       continue;
     }
+    auto hyphen_wrapped = false;
     if (line.back() == 0x01 /* CA */) {
       // A line ending in ^A means it soft-wrapped.
       line.pop_back();
+      // FSED marks a soft wrap after an in-word hyphen ("well-" / "known")
+      // with ^C^F just before the ^A. Drop the mark and join the next line
+      // directly instead of writing a CR inside the word.
+      hyphen_wrapped = msgapi::strip_hyphen_wrap_marker(line);
     }
-    if (line.front() == 0x02 /* CB */) {
+    // Popping the ^A (and a hyphen-wrap mark) can leave the line empty.
+    if (!line.empty() && line.front() == 0x02 /* CB */) {
       // Starting with CB is centered. Let's just strip it.
       line = line.substr(1);
     }
@@ -393,7 +400,9 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
       }
       out << c;
     }
-    out << "\r";
+    if (!hyphen_wrapped) {
+      out << "\r";
+    }
   }
   return out.str();
 }

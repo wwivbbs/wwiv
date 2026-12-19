@@ -394,3 +394,107 @@ TEST(FTNParsedMessageTest, ToLines_LineFeedsIgnored) {
   style.add_wrapping_marker = false;
   EXPECT_THAT(p.to_lines(style), ElementsAre("onetwo", "three"));
 }
+
+// FSED can soft-wrap after an in-word hyphen ("a well-" / "known"). The
+// reader joins the pieces back into "well-known" without a space.
+TEST(WWIVParsedMessageTest, SoftWrap_HyphenWrapJoinsWithoutSpace) {
+  EXPECT_THAT(split_wwiv_style_message_text("a well-\x03\x06\x01\r\nknown fact\r\n\x1a", true),
+              ElementsAre("a well-known fact"));
+  // Through the reader's to_lines() as well.
+  const WWIVParsedMessageText p("a well-\x03\x06\x01\r\nknown fact\r\n\x1a");
+  parsed_message_lines_style_t style{};
+  style.line_length = 79;
+  style.add_wrapping_marker = false;
+  EXPECT_THAT(p.to_lines(style), ElementsAre("a well-known fact"));
+}
+
+// Several soft-wrapped pieces in a row, and a hyphen wrap in the middle.
+TEST(WWIVParsedMessageTest, SoftWrap_HyphenWrapChain) {
+  EXPECT_THAT(
+      split_wwiv_style_message_text("an end-to-\x03\x06\x01\r\nend\x01\r\ntest of\x01\r\nlines\r\n", true),
+      ElementsAre("an end-to-end test of lines"));
+}
+
+// A spaced dash ("hello -") is not an in-word hyphen, so the space comes back.
+TEST(WWIVParsedMessageTest, SoftWrap_SpacedDashKeepsSpace) {
+  EXPECT_THAT(split_wwiv_style_message_text("hello -\x01\r\nworld\r\n", true),
+              ElementsAre("hello - world"));
+}
+
+// #1498: a character wrap with no space on either side still gets its space.
+TEST(WWIVParsedMessageTest, SoftWrap_CharacterWrapKeepsSpace) {
+  EXPECT_THAT(split_wwiv_style_message_text("hello\x01\r\nworld\r\n", true),
+              ElementsAre("hello world"));
+}
+
+// Double hyphens are not treated as a hyphen wrap.
+TEST(WWIVParsedMessageTest, SoftWrap_DoubleHyphenKeepsSpace) {
+  EXPECT_THAT(split_wwiv_style_message_text("word--\x01\r\nword\r\n", true),
+              ElementsAre("word-- word"));
+  EXPECT_THAT(split_wwiv_style_message_text("a well-\x01\r\n-known\r\n", true),
+              ElementsAre("a well- -known"));
+}
+
+// Heart color codes around the break do not hide the hyphen: FSED ends a
+// colored line with ^C0, and the continuation may start with a color code.
+TEST(WWIVParsedMessageTest, SoftWrap_HyphenWrapWithHeartCodes) {
+  EXPECT_THAT(split_wwiv_style_message_text("\x03"
+                                            "1a well-\x03"
+                                            "0\x03\x06\x01\r\n\x03"
+                                            "1known\x03"
+                                            "0\r\n",
+                                            true),
+              ElementsAre("\x03"
+                          "1a well-\x03"
+                          "0\x03"
+                          "1known\x03"
+                          "0"));
+}
+
+// A line that is only the soft-wrap marker leaves an empty piece; joining it
+// must not read the first character of an empty string.
+TEST(WWIVParsedMessageTest, SoftWrap_BareMarkerLines) {
+  EXPECT_THAT(split_wwiv_style_message_text("line1\x01\r\n\x01\r\nline2\r\n", true),
+              ElementsAre("line1 line2"));
+  // A bare marker in the middle of a soft-wrapped run.
+  EXPECT_THAT(split_wwiv_style_message_text("well-\x01\r\n\x01\r\nknown\r\n", true),
+              ElementsAre("well- known"));
+  EXPECT_THAT(split_wwiv_style_message_text("\x01\r\n\x01\r\nline2\r\n", true),
+              ElementsAre("line2"));
+}
+
+// Review point 2: older posts saved without the trailing space (#1498 form)
+// and wrapped after a word ending in a hyphen still get their space back.
+TEST(WWIVParsedMessageTest, SoftWrap_OldHyphenEndedLineKeepsSpace) {
+  EXPECT_THAT(split_wwiv_style_message_text("both pre-\x01\r\nand post-war\r\n", true),
+              ElementsAre("both pre- and post-war"));
+  EXPECT_THAT(split_wwiv_style_message_text("a well-\x01\r\nknown\r\n", true),
+              ElementsAre("a well- known"));
+}
+
+// Review points 1 and 2: only a line saved with the hyphen-wrap mark (^C^F
+// before the ^A) joins without a space, and the mark is removed.
+TEST(WWIVParsedMessageTest, SoftWrap_HyphenMarkJoinsWithoutSpace) {
+  EXPECT_THAT(split_wwiv_style_message_text("a well-\x03\x06\x01\r\nknown\r\n", true),
+              ElementsAre("a well-known"));
+  // Even after the hyphen itself was edited away before saving.
+  EXPECT_THAT(split_wwiv_style_message_text("a well\x03\x06\x01\r\nknown\r\n", true),
+              ElementsAre("a wellknown"));
+  // LF endings (lf_ends_line false) too.
+  EXPECT_THAT(split_wwiv_style_message_text("a well-\x03\x06\x01\rknown\r", false),
+              ElementsAre("a well-known"));
+}
+
+// A mark on the last line of a soft-wrapped run is removed as well.
+TEST(WWIVParsedMessageTest, SoftWrap_HyphenMarkOnRunEndRemoved) {
+  const auto lines = split_wwiv_style_message_text("hello\x01\r\nwell-\x03\x06\x01\r\nknown\r\n", true);
+  ASSERT_EQ(1u, lines.size());
+  EXPECT_EQ("hello well-known", lines.front());
+  EXPECT_EQ(std::string::npos, lines.front().find('\x06'));
+}
+
+// Colored hyphen wrap: the mark follows the ^C0 reset.
+TEST(WWIVParsedMessageTest, SoftWrap_HyphenMarkWithHeartCodes) {
+  EXPECT_THAT(split_wwiv_style_message_text("\x03" "1a well-\x03" "0\x03\x06\x01\r\n\x03" "1known\x03" "0\r\n", true),
+              ElementsAre("\x03" "1a well-\x03" "0\x03" "1known\x03" "0"));
+}
