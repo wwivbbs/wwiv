@@ -437,10 +437,11 @@ static void FixUserLinesAndColors() {
   const auto colors_fixed =
       a()->user()->fix_zeroed_colors(a()->newuser_colors, a()->newuser_bwcolors);
 
-  // Query screen size if mismatch. Also persist repaired colors now so a
-  // dropped connection does not lose the fix.
-  const auto size_changed = detect_screensize();
-  if (size_changed || colors_fixed) {
+  // Use the measured screen size for this call only, without asking and
+  // without saving it. Also persist repaired colors now so a dropped
+  // connection does not lose the fix.
+  use_detected_screensize_for_session();
+  if (colors_fixed) {
     a()->WriteCurrentUser();
   }
 }

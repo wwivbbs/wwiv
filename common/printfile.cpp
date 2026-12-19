@@ -20,6 +20,7 @@
 
 #include "common/input.h"
 #include "common/menus/menu_data_util.h"
+#include "common/terminal_caps.h"
 #include "core/file.h"
 #include "core/os.h"
 #include "core/scope_exit.h"
@@ -27,6 +28,7 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "local_io/keycodes.h"
+#include "local_io/local_io.h"
 #include "sdk/config.h"
 #include <algorithm>
 #include <chrono>
@@ -90,6 +92,9 @@ std::vector<std::string> split_dots(const std::string& s) {
 
 // Display file extensions, best first, that the caller can display.
 std::vector<std::string> display_file_types(const display_file_request_t& r) {
+  if (r.sixel && r.ansi && r.color) {
+    return {"six", "ans", "b&w", "msg"};
+  }
   if (r.ansi && r.color) {
     return {"ans", "b&w", "msg"};
   }
@@ -153,7 +158,7 @@ std::optional<display_file_name_t> ParseDisplayFileName(const std::string& base,
   display_file_name_t n{};
   n.ext = parts.back();
   parts.pop_back();
-  if (n.ext != "ans" && n.ext != "b&w" && n.ext != "msg") {
+  if (n.ext != "six" && n.ext != "ans" && n.ext != "b&w" && n.ext != "msg") {
     return std::nullopt;
   }
   switch (parts.size()) {
@@ -236,10 +241,11 @@ std::filesystem::path ResolveDisplayFile(const std::vector<std::filesystem::path
 
 std::filesystem::path CreateFullPathToPrint(const std::vector<std::filesystem::path>& dirs,
                                             const User& user, const Config& config,
-                                            const std::string& basename) {
+                                            const std::string& basename, bool sixel) {
   display_file_request_t r{};
   r.ansi = user.ansi();
   r.color = user.color();
+  r.sixel = sixel;
   r.cols = user.screen_width();
   r.lines = user.screen_lines();
   r.bare_number_is_width = config.config_revision_number() < kConfigRevisionDisplayFileVariants;
@@ -322,6 +328,10 @@ bool Output::printfile_path(const std::filesystem::path& file_path, bool abortab
     // Not a file, no need to print a file that is not a file.
     return false;
   }
+  if (iequals(file_path.extension().string(), ".six")) {
+    // Sixel images are sent raw, never as text.
+    return print_sixel(file_path);
+  }
 
   const auto save_mci = bout.mci_enabled();
   auto at_exit_mci = finally([=]() { bout.set_mci_enabled(save_mci); });
@@ -367,9 +377,101 @@ bool Output::printfile(const std::string& data, bool abortable, bool force_pause
   const std::vector<std::filesystem::path> dirs{sess().dirs().current_menu_gfiles_directory(), 
     sess().dirs().gfiles_directory()};
 
+  const auto full_path_name = CreateFullPathToPrint(dirs, context().u(), context().config(),
+                                                    opts.data(), sess().sixel_enabled());
+  const auto shown = printfile_path(full_path_name, abortable, force_pause);
+  if (shown && iequals(full_path_name.extension().string(), ".six") && !opts.pause_at_end &&
+      user().pause() && !sess().disable_pause() && !sess().hangup() && bin.nsp() != -1) {
+    // Let the caller look at the image before the next text scrolls it away.
+    // Skip it if this printfile has "pause=end", if pausing is off (the user's
+    // setting, pause=off, or TempDisablePause), or if the caller hung up or
+    // aborted. ShowImage and menus don't come through here, so they don't pause.
+    pausescr();
+    sess().sixel_pause_pending(true);
+  }
+  return shown;
+}
+
+bool Output::print_sixel(const std::filesystem::path& file_path) {
+  auto at_exit = finally([this]() { sess().set_file_bps(0); });
+  if (!sess().sixel_enabled()) {
+    return false;
+  }
+  if (std::error_code ec; !is_regular_file(file_path, ec)) {
+    return false;
+  }
+  TextFile tf(file_path, "rb");
+  const auto contents = tf.ReadFileIntoString();
+  const auto sixel = FindSixelData(contents);
+  if (sixel.empty()) {
+    LOG(WARNING) << "print_sixel: No Sixel image (ESC P ... ESC \\) in: " << file_path.string();
+    return false;
+  }
+
+  // Anything buffered has to go out before the image.
+  flush();
+  if (sess().ok_modem_stuff() && remoteIO() != nullptr) {
+    // Send in pieces so file_bps throttling works as it does for text.
+    constexpr std::string_view::size_type kChunkSize = 256;
+    const auto cps = sess().bps() / 10;
+    // steady_clock, so a clock change can't make the throttling wait wrong.
+    const auto start_time = steady_clock::now();
+    std::string_view::size_type num_written = 0;
+    auto stopped = false;
+    while (num_written < sixel.size() && !stopped) {
+      if (sess().hangup() || !remoteIO()->connected()) {
+        stopped = true;
+        break;
+      }
+      if (cps > 0) {
+        while (duration_cast<milliseconds>(steady_clock::now() - start_time).count() <
+                   static_cast<int64_t>(num_written) * 1000 / cps &&
+               !sess().hangup() && remoteIO()->connected()) {
+          os::sleep_for(milliseconds(10));
+        }
+      }
+      const auto chunk = sixel.substr(num_written, kChunkSize);
+      auto* io = remoteIO();
+      // Telnet doubles IAC bytes, so a full write can return more than asked;
+      // only 0 means nothing went out.
+      if (io->write(chunk.data(), static_cast<unsigned int>(chunk.size())) == 0) {
+        stopped = true;
+        break;
+      }
+      num_written += chunk.size();
+    }
+  }
+
+  // The local console can't draw Sixel, so show where the image went.
+  if (localIO() != nullptr) {
+    const auto size = SixelRasterSize(sixel);
+    localIO()->Puts(size ? fmt::format("[image: {} {}x{}]", file_path.filename().string(),
+                                       size->width, size->height)
+                         : fmt::format("[image: {}]", file_path.filename().string()));
+  }
+  nl();
+  // The image may have scrolled the screen; don't pause early on the next one.
+  clear_lines_listed();
+  return true;
+}
+
+bool Output::show_image(const std::string& data) {
+  if (!sess().sixel_enabled()) {
+    return false;
+  }
+  const printfile_opts opts(sess(), *this, data, true, true);
+  std::filesystem::path name{opts.data()};
+  if (!name.has_extension()) {
+    name.replace_extension(".six");
+  } else if (!iequals(name.extension().string(), ".six")) {
+    LOG(WARNING) << "show_image: Only .six images can be shown: " << opts.data();
+    return false;
+  }
+  const std::vector<std::filesystem::path> dirs{sess().dirs().current_menu_gfiles_directory(),
+                                                sess().dirs().gfiles_directory()};
   const auto full_path_name =
-      CreateFullPathToPrint(dirs, context().u(), context().config(), opts.data());
-  return printfile_path(full_path_name, abortable, force_pause);
+      CreateFullPathToPrint(dirs, context().u(), context().config(), name.string(), true);
+  return printfile_path(full_path_name);
 }
 
 bool Output::print_help_file(const std::string& filename) {

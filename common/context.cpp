@@ -95,6 +95,8 @@ void SessionContext::reset() {
   outcom(false);
   incom(false);
   okmacro(true);
+  terminal_caps(TerminalCaps{});
+  sixel_pause_pending(false);
 }
 
 void SessionContext::reset_local_io(LocalIO* io) { 

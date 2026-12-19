@@ -25,6 +25,7 @@ set(COMMON_SOURCES
  "quote.cpp"
  "remote_io.cpp"
  "remote_socket_io.cpp"
+ "terminal_caps.cpp"
  "value/bbsvalueprovider.cpp"
  "value/uservalueprovider.cpp"
  "workspace.cpp"
@@ -64,6 +65,7 @@ if (WWIV_BUILD_TESTS)
     "menu_data_util_test.cpp"
     "pipe_expr_test.cpp"
     "remote_socket_io_test.cpp"
+    "terminal_caps_test.cpp"
   )
 
   set(common_fixture_sources

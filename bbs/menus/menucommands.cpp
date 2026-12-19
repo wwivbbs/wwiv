@@ -179,6 +179,15 @@ Runs a WWIVbasic Script
                                     MENU_CAT_SYS, [](MenuContext& context) {
                                       bout.printfile(context.data, false);
                                     }));
+  m.emplace("ShowImage", MenuItem(R"(<filename>
+
+  Shows a Sixel image (.six) to callers whose terminals support it. Does
+  nothing for other callers. The file is found like PrintFile finds files,
+  and the .six extension is optional.
+)",
+                                  MENU_CAT_SYS, [](MenuContext& context) {
+                                    bout.show_image(context.data);
+                                  }));
   m.emplace("SetSubNumber", MenuItem(R"(<key>
 
   Equivalent to typing in a number at the main menu, it sets the current sub
