@@ -34,6 +34,9 @@
 
 #ifdef _WIN32
 #include "core/wwiv_windows.h"
+#ifdef ERROR
+#undef ERROR
+#endif  // ERROR
 #else
 #include <fcntl.h>
 #include <unistd.h>
