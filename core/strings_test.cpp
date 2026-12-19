@@ -18,10 +18,16 @@
 /**************************************************************************/
 #include "gtest/gtest.h"
 
+#include <cerrno>
 #include <chrono>
+#include <cstdint>
+#include <cstring>
 #include <iomanip>
+#include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "core/strings.h"
 
@@ -176,6 +182,65 @@ TEST(StringsTest, SplitOnce_Start) {
   EXPECT_EQ("user", s);
 }
 
+TEST(StringsTest, SplitOnceLast) {
+  auto [p, s] = SplitOnceLast("a.b.c", ".");
+  EXPECT_EQ("a.b", p);
+  EXPECT_EQ("c", s);
+  auto [np, ns] = SplitOnceLast("abc", ".");
+  EXPECT_EQ("abc", np);
+  EXPECT_EQ("", ns);
+}
+
+// The SplitString that SplitString's string_view rewrite replaced, kept to
+// check that the two agree.
+static std::vector<std::string> OldSplitString(const std::string& original_string,
+                                               const std::string& delims, bool skip_empty) {
+  std::vector<std::string> out;
+  auto s(original_string);
+  for (auto found = s.find_first_of(delims); found != std::string::npos;
+       s = s.substr(found + 1), found = s.find_first_of(delims)) {
+    if (found > 0) {
+      out.push_back(s.substr(0, found));
+    } else if (!skip_empty && found == 0) {
+      out.push_back({});
+    }
+  }
+  if (!s.empty()) {
+    out.push_back(s);
+  }
+  return out;
+}
+
+TEST(StringsTest, SplitString_MatchesOldImplementation) {
+  // Every string of up to 6 characters from {'a', ' ', ','}, split on " ,".
+  constexpr std::string_view alphabet = "a ,";
+  std::vector<std::string> inputs{""};
+  for (size_t begin = 0, len = 0; len < 6; ++len) {
+    const auto end = inputs.size();
+    for (auto i = begin; i < end; ++i) {
+      for (const auto c : alphabet) {
+        inputs.push_back(inputs[i] + c);
+      }
+    }
+    begin = end;
+  }
+  ASSERT_EQ(1093u, inputs.size());
+  for (const auto& s : inputs) {
+    for (const auto skip_empty : {true, false}) {
+      EXPECT_EQ(OldSplitString(s, " ,", skip_empty), SplitString(s, " ,", skip_empty))
+          << "input: '" << s << "' skip_empty: " << skip_empty;
+    }
+  }
+}
+
+TEST(StringsTest, JoinStrings) {
+  EXPECT_EQ("", JoinStrings({}, "\n"));
+  EXPECT_EQ("a\n", JoinStrings({"a"}, "\n"));
+  // end_of_line goes after every line, including the last.
+  EXPECT_EQ("a\r\nb\r\n", JoinStrings({"a", "b"}, "\r\n"));
+  EXPECT_EQ("ab", JoinStrings({"a", "b"}, ""));
+}
+
 TEST(StringsTest, String_int16_t) {
   EXPECT_EQ(1234, to_number<int16_t>("1234"));
   EXPECT_EQ(0, to_number<int16_t>("0"));
@@ -242,26 +307,6 @@ TEST(StringsTest, String_uint8_t) {
   EXPECT_EQ(0, to_number<uint8_t>("ASDF"));
 }
 
-
-TEST(StringsTest, StartsWith) {
-  EXPECT_TRUE(starts_with("--foo", "--"));
-  EXPECT_TRUE(starts_with("asdf", "a"));
-  EXPECT_TRUE(starts_with("asdf", "as"));
-  EXPECT_TRUE(starts_with("asdf", "asd"));
-  EXPECT_TRUE(starts_with("asdf", "asdf"));
-  EXPECT_FALSE(starts_with("asdf", "asf"));
-  EXPECT_FALSE(starts_with("asdf", "asdfe"));
-}
-
-TEST(StringsTest, EndssWith) {
-  EXPECT_TRUE(ends_with("--foo", "foo"));
-  EXPECT_TRUE(ends_with("asdf", "f"));
-  EXPECT_TRUE(ends_with("asdf", "df"));
-  EXPECT_TRUE(ends_with("asdf", "sdf"));
-  EXPECT_TRUE(ends_with("asdf", "asdf"));
-  EXPECT_FALSE(ends_with("asdf", "adf"));
-  EXPECT_FALSE(ends_with("asdf", "easdf"));
-}
 
 TEST(StringsTest, StringJustify_Left) {
   std::string a("a");
@@ -452,4 +497,276 @@ TEST(StringsTest, SSize) {
   const std::string yo = "Yo!";
   EXPECT_EQ(3, wwiv::strings::ssize(yo));
   EXPECT_EQ(0, wwiv::strings::ssize(std::string("")));
+}
+
+TEST(StringsTest, ToNumber_IgnoresStaleErrno) {
+  // A leftover ERANGE from an unrelated call used to make a valid number 0.
+  errno = ERANGE;
+  EXPECT_EQ(42, to_number<int>("42"));
+  errno = ERANGE;
+  EXPECT_EQ(42u, to_number<unsigned int>("42"));
+}
+
+TEST(StringsTest, ToNumber_Int64) {
+  // long is 32 bits on Windows, so these used to be truncated there.
+  EXPECT_EQ(9'000'000'000LL, to_number<int64_t>("9000000000"));
+  EXPECT_EQ(-9'000'000'000LL, to_number<int64_t>("-9000000000"));
+  EXPECT_EQ(9'000'000'000ULL, to_number<uint64_t>("9000000000"));
+}
+
+TEST(StringsTest, ToNumber_Unsigned_Negative) {
+  // strtoul negates "-1" to ULONG_MAX, which used to saturate to the maximum.
+  EXPECT_EQ(0, to_number<uint16_t>("-1"));
+  EXPECT_EQ(0u, to_number<uint32_t>(" -5"));
+  EXPECT_EQ(0u, to_number<unsigned int>("-0"));
+}
+
+TEST(StringsTest, ToNumber_Saturates) {
+  // Values too big for long used to come back as 0 instead of saturating.
+  EXPECT_EQ(std::numeric_limits<int>::max(), to_number<int>("99999999999999999999999"));
+  EXPECT_EQ(std::numeric_limits<int>::min(), to_number<int>("-99999999999999999999999"));
+  EXPECT_EQ(std::numeric_limits<uint64_t>::max(), to_number<uint64_t>("99999999999999999999999"));
+  EXPECT_EQ(std::numeric_limits<int8_t>::max(), to_number<int8_t>("1000"));
+  EXPECT_EQ(std::numeric_limits<int8_t>::min(), to_number<int8_t>("-1000"));
+}
+
+TEST(StringsTest, ToNumber_ParsesLeadingNumber) {
+  // date_to_daten relies on this to read the month from "MM/DD/YY".
+  EXPECT_EQ(12, to_number<int>("12/25/99"));
+  EXPECT_EQ(42, to_number<int>("  42abc"));
+  EXPECT_EQ(42, to_number<int>("+42"));
+  EXPECT_EQ(0, to_number<int>("abc42"));
+  EXPECT_EQ(255, to_number<int>("ff", 16));
+  EXPECT_EQ(255u, to_number<unsigned int>("0xff", 16));
+}
+
+#ifndef _WIN32
+TEST(StringsTest, StrRev) {
+  // strrev used to copy from an uninitialized buffer into its argument.
+  char s[] = "abc";
+  EXPECT_STREQ("cba", strrev(s));
+  char one[] = "a";
+  EXPECT_STREQ("a", strrev(one));
+  char empty[] = "";
+  EXPECT_STREQ("", strrev(empty));
+}
+#endif
+
+TEST(StringsTest, StripColors_CharPtr_Long) {
+  // The char* overload used to copy into a static char[255].
+  const std::string s(1000, 'x');
+  const auto in = "|15" + s;
+  EXPECT_EQ(s, std::string(stripcolors(in.c_str())));
+}
+
+// The <cctype> functions need an unsigned char value. CP437 bytes above 0x7F
+// are negative as char, which is undefined behaviour and asserts in MSVC's
+// debug CRT.
+TEST(StringsTest, IEquals_HighBit) {
+  EXPECT_TRUE(iequals(std::string("\xE9t\xE9"), std::string("\xE9T\xE9")));
+  EXPECT_FALSE(iequals(std::string("\xE9"), std::string("\xEA")));
+}
+
+TEST(StringsTest, IFindFirst_HighBit) {
+  EXPECT_TRUE(ifind_first("caf\xE9 au lait", "AU"));
+  EXPECT_TRUE(ifind_first("caf\xE9", "\xE9"));
+  EXPECT_FALSE(ifind_first("caf\xE9", "\xEA"));
+}
+
+TEST(StringsTest, StripColors_HighBit) {
+  EXPECT_EQ(std::string("|1\xE9"), stripcolors(std::string("|1\xE9")));
+  EXPECT_EQ(std::string("\x03\xE9"), stripcolors(std::string("\x03\xE9")));
+  EXPECT_EQ(std::string("\xE9"), stripcolors(std::string("\x1b[1m\xE9")));
+}
+
+TEST(StringsTest, ChangeCase_HighBit) {
+  EXPECT_EQ('A', to_upper_case<char>('a'));
+  EXPECT_EQ('a', to_lower_case<char>('A'));
+  EXPECT_EQ('\xE9', to_upper_case<char>('\xE9'));
+  EXPECT_EQ('\xE9', to_lower_case<char>('\xE9'));
+  EXPECT_EQ(0xE9, to_upper_case<unsigned char>(0xE9));
+  EXPECT_EQ('A', to_upper_case_char('a'));
+}
+
+TEST(StringsTest, ChangeCase_Int) {
+  EXPECT_EQ('A', to_upper_case<int>('a'));
+  // A char converted to int keeps its sign.
+  EXPECT_EQ(static_cast<int>('\xE9'), to_upper_case<int>('\xE9'));
+  EXPECT_EQ(0xE9, to_upper_case<int>(0xE9));
+  // Values that aren't characters, like key codes, are returned unchanged.
+  EXPECT_EQ(0x1234, to_upper_case<int>(0x1234));
+  EXPECT_EQ(-1000, to_lower_case<int>(-1000));
+}
+
+TEST(StringsTest, Properize_HighBit) {
+  EXPECT_EQ("Caf\xE9 Au Lait", properize(std::string("CAF\xE9 AU LAIT")));
+}
+
+TEST(StringsTest, StrCat_Types) {
+  EXPECT_EQ("a1c2.5xy-31A", StrCat("a", 1, 'c', 2.5, std::string("x"), std::string_view("y"), -3,
+                                   1u, static_cast<int8_t>(65)));
+  EXPECT_EQ("", StrCat());
+  EXPECT_EQ("", StrCat(""));
+}
+
+TEST(StringsTest, StrCat_Manipulators) {
+  // One stream for all of the arguments, so manipulators carry over to the
+  // arguments after them, as with operator<<.
+  EXPECT_EQ("ff 10", StrCat(std::hex, 255, " ", 16));
+  EXPECT_EQ("   7|", StrCat(std::setw(4), 7, "|"));
+}
+
+TEST(StringsTest, ToCharArray) {
+  char a[5];
+  EXPECT_TRUE(to_char_array(a, "abc"));
+  EXPECT_EQ(0, memcmp(a, "abc\0\0", 5));
+  EXPECT_TRUE(to_char_array(a, std::string("abcd")));
+  EXPECT_EQ(0, memcmp(a, "abcd\0", 5));
+  EXPECT_TRUE(to_char_array(a, ""));
+  EXPECT_EQ(0, memcmp(a, "\0\0\0\0\0", 5));
+}
+
+TEST(StringsTest, ToCharArray_Truncates) {
+  char a[5];
+  // Exactly SIZE characters doesn't fit: the last one makes way for the '\0'.
+  EXPECT_FALSE(to_char_array(a, "abcde"));
+  EXPECT_EQ(0, memcmp(a, "abcd\0", 5));
+  EXPECT_FALSE(to_char_array(a, std::string(100, 'x')));
+  EXPECT_EQ(0, memcmp(a, "xxxx\0", 5));
+}
+
+TEST(StringsTest, ToCharArray_ClearsStaleBytes) {
+  char a[5];
+  memset(a, 'x', sizeof(a));
+  EXPECT_TRUE(to_char_array(a, "ab"));
+  EXPECT_EQ(0, memcmp(a, "ab\0\0\0", 5));
+}
+
+TEST(StringsTest, ToCharArrayTrim) {
+  char a[5];
+  EXPECT_TRUE(to_char_array_trim(a, "abc"));
+  EXPECT_EQ(0, memcmp(a, "abc\0\0", 5));
+  EXPECT_FALSE(to_char_array_trim(a, "abcdef"));
+  EXPECT_EQ(0, memcmp(a, "abcd\0", 5));
+}
+
+TEST(StringsTest, ToCharArrayNoNull) {
+  char a[5];
+  memset(a, 'x', sizeof(a));
+  EXPECT_TRUE(to_char_array_no_null(a, "ab"));
+  EXPECT_EQ(0, memcmp(a, "ab\0\0\0", 5));
+  EXPECT_TRUE(to_char_array_no_null(a, "abcde"));
+  EXPECT_EQ(0, memcmp(a, "abcde", 5));
+  EXPECT_FALSE(to_char_array_no_null(a, "abcdef"));
+  EXPECT_EQ(0, memcmp(a, "abcde", 5));
+}
+
+TEST(StringsTest, ToCharArray_StopsAtEmbeddedNul) {
+  // Like strncpy: nothing after the first '\0' is copied.
+  const std::string s("ab\0XYZ", 6);
+  char a[8];
+  memset(a, 'x', sizeof(a));
+  EXPECT_TRUE(to_char_array(a, s));
+  EXPECT_EQ(0, memcmp(a, "ab\0\0\0\0\0\0", 8));
+  char b[5];
+  memset(b, 'x', sizeof(b));
+  EXPECT_TRUE(to_char_array_no_null(b, s));
+  EXPECT_EQ(0, memcmp(b, "ab\0\0\0", 5));
+}
+
+TEST(StringsTest, FromCharArray) {
+  const char full[5] = {'a', 'b', 'c', 'd', 'e'};
+  EXPECT_EQ("abcde", from_char_array(full));
+  const char part[5] = {'a', 'b', '\0', 'x', 'x'};
+  EXPECT_EQ("ab", from_char_array(part));
+  const char empty[5] = {};
+  EXPECT_EQ("", from_char_array(empty));
+}
+
+TEST(StringsTest, ToCharArray_FromCharArray_RoundTrip) {
+  char a[8];
+  to_char_array(a, "hello");
+  EXPECT_EQ("hello", from_char_array(a));
+  to_char_array_no_null(a, "12345678");
+  EXPECT_EQ("12345678", from_char_array(a));
+}
+
+TEST(StringsTest, ParseNumber) {
+  EXPECT_EQ(42, parse_number<int>("42"));
+  EXPECT_EQ(-42, parse_number<int>("-42"));
+  EXPECT_EQ(0, parse_number<int>("0"));
+  EXPECT_EQ(255, parse_number<uint8_t>("255"));
+  EXPECT_EQ(255, parse_number<int>("ff", 16));
+  EXPECT_EQ(9'000'000'000LL, parse_number<int64_t>("9000000000"));
+}
+
+TEST(StringsTest, ParseNumber_Rejects) {
+  EXPECT_EQ(std::nullopt, parse_number<int>(""));
+  EXPECT_EQ(std::nullopt, parse_number<int>("abc"));
+  EXPECT_EQ(std::nullopt, parse_number<int>(" 42"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("42 "));
+  EXPECT_EQ(std::nullopt, parse_number<int>("+42"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("12/25/99"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("1.5"));
+  EXPECT_EQ(std::nullopt, parse_number<unsigned int>("-1"));
+  EXPECT_EQ(std::nullopt, parse_number<uint8_t>("256"));
+  EXPECT_EQ(std::nullopt, parse_number<int8_t>("-129"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("99999999999999999999"));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 0));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 1));
+  EXPECT_EQ(std::nullopt, parse_number<int>("10", 37));
+}
+
+TEST(StringsTest, ICompare) {
+  EXPECT_EQ(0, icompare("abc", "ABC"));
+  EXPECT_EQ(0, icompare("", ""));
+  EXPECT_LT(icompare("abc", "ABD"), 0);
+  EXPECT_GT(icompare("ABD", "abc"), 0);
+  // A prefix sorts first.
+  EXPECT_LT(icompare("ab", "ABC"), 0);
+  EXPECT_GT(icompare("abc", "AB"), 0);
+  // Letters compare as lower case, as strcasecmp does: '_' (0x5f) is after
+  // 'Z' (0x5a) but before 'z' (0x7a).
+  EXPECT_LT(icompare("_", "Z"), 0);
+  // High-bit characters don't go negative.
+  EXPECT_GT(icompare("\xe9", "a"), 0);
+}
+
+TEST(StringsTest, ICompare_StringViews) {
+  const std::string s = "Hello World";
+  EXPECT_EQ(0, icompare(std::string_view(s).substr(0, 5), "HELLO"));
+}
+
+TEST(StringsTest, IStartsWith) {
+  EXPECT_TRUE(istarts_with("Re: hello", "re:"));
+  EXPECT_TRUE(istarts_with("RE:", "re:"));
+  EXPECT_TRUE(istarts_with("anything", ""));
+  EXPECT_FALSE(istarts_with("re", "re:"));
+  EXPECT_FALSE(istarts_with("hello", "re:"));
+  char blt[101] = "blt-1234.txt";
+  EXPECT_TRUE(istarts_with(blt, "BLT-"));
+}
+
+TEST(StringsTest, IEquals_StringView) {
+  const std::string s = "Hello";
+  EXPECT_TRUE(iequals(s, "HELLO"));
+  EXPECT_TRUE(iequals(std::string_view("HELLO world").substr(0, 5), s));
+  EXPECT_FALSE(iequals(s, "HELLO!"));
+}
+
+TEST(StringsTest, StringReplace_EmptyOld) {
+  // An empty old_string would match at every position, so it's ignored.
+  std::string s = "abc";
+  StringReplace(&s, "", "x");
+  EXPECT_EQ("abc", s);
+}
+
+TEST(StringsTest, StringTrim_View) {
+  // Not plain literals: GCC lets those convert to char*, which picks the
+  // in-place StringTrim(char*).
+  EXPECT_EQ("a b", StringTrim(std::string_view("  a b \t\r\n")));
+  EXPECT_EQ("", StringTrim(std::string_view(" \t ")));
+  EXPECT_EQ("", StringTrim(std::string_view{}));
+  const char* p = " x ";
+  EXPECT_EQ("x", StringTrim(p));
 }

@@ -161,7 +161,7 @@ static std::unique_ptr<Factor> createFactor(const Token& token) {
 
   if (token.type == TokenType::string || token.type == TokenType::character) {
     return std::make_unique<String>(l);
-  } else if (isdigit(l.front())) {
+  } else if (isdigit(static_cast<unsigned char>(l.front()))) {
     return std::make_unique<Number>(to_number<int>(l));
   } else {
     return std::make_unique<Variable>(l);
@@ -174,8 +174,10 @@ static std::unique_ptr<LogicalOperatorNode> createLogicalOperator(const Token& t
     return std::make_unique<LogicalOperatorNode>(Operator::logical_or);
   case TokenType::logical_and:
     return std::make_unique<LogicalOperatorNode>(Operator::logical_and);
+  default:
+    break;
   }
-  throw parse_error(fmt::format("Unexpected token found trying to create logical operator: ",
+  throw parse_error(fmt::format("Unexpected token found trying to create logical operator: {}",
                                 to_string(token)));
 }
 
@@ -203,9 +205,11 @@ static std::unique_ptr<BinaryOperatorNode> createBinaryOperator(const Token& tok
     return std::make_unique<BinaryOperatorNode>(Operator::ne);
   case TokenType::sub:
     return std::make_unique<BinaryOperatorNode>(Operator::sub);
+  default:
+    break;
   }
   throw parse_error(
-      fmt::format("Unexpected token found trying to create logical operator: ", to_string(token)));
+      fmt::format("Unexpected token found trying to create binary operator: {}", to_string(token)));
 }
 
 // ReSharper disable once CppMemberFunctionMayBeConst

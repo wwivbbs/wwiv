@@ -175,6 +175,8 @@ int alphasort (const void *a, const void *b)
 }
 
 bool WFindFile::open(const std::filesystem::path& filespec, WFindFileTypeMask nTypeMask) {
+  // Release the entries from an earlier open() before scandir allocates new ones.
+  close();
   __open(filespec, nTypeMask);
   filename_.clear();
 
@@ -195,6 +197,8 @@ bool WFindFile::open(const std::filesystem::path& filespec, WFindFileTypeMask nT
   nMatches = scandir(s_path.c_str(), &entries, fname_ok, alphasort);
   if (nMatches < 0) {
     perror("scandir");
+    entries = nullptr;
+    nMatches = 0;
     return false;
   }
   nCurrentEntry = 0;
@@ -229,6 +233,14 @@ bool WFindFile::next() {
 }
 
 bool WFindFile::close() {
+  // scandir allocates the array and each entry with malloc.
+  for (int i = 0; i < nMatches; i++) {
+    free(entries[i]);
+  }
+  free(entries);
+  entries = nullptr;
+  nMatches = 0;
+  nCurrentEntry = 0;
   __close();
   return true;
 }

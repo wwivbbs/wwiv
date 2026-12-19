@@ -34,10 +34,10 @@ typedef uint32_t daten_t;
 #endif
 
 #if defined(_MSC_VER)
-#if (_MSC_VER < 1932)
+#if (_MSC_VER < 1944)
 // See https://docs.microsoft.com/en-us/cpp/preprocessor/predefined-macros
-#error "Visual Studio 2022 version 17.2.0 or later is required"
-#endif // _MSC_VER < 1932
+#error "Visual Studio 2022 version 17.14 or later is required"
+#endif // _MSC_VER < 1944
 
 // cpp-httplib defines ssize_t as __int64 on all Windows builds unless
 // _SSIZE_T_DEFINED is set, so use the same type (on 32-bit too) and the same
@@ -54,9 +54,22 @@ typedef int pid_t;
 #endif // _MSC_VER
 
 #if defined(__GNUC__) && !defined(__clang__)
-#if (__GNUC__ < 8)
-#error "GNC C++ 8.3 or later is required"
-#endif // __GNUC__ < 8
+#if (__GNUC__ < 14)
+#error "GCC 14 or later is required"
+#endif // __GNUC__ < 14
 #endif // __GNUC__
+
+// Require C++23. MSVC leaves __cplusplus at 199711L unless /Zc:__cplusplus is
+// given, so use _MSVC_LANG there. MSVC's C++23 modes (/std:c++latest and
+// /std:c++23preview) report 202004L rather than 202302L, so test for "newer
+// than C++20" instead of for 202302L.
+#if defined(_MSVC_LANG)
+#define WWIV_CPLUSPLUS _MSVC_LANG
+#else
+#define WWIV_CPLUSPLUS __cplusplus
+#endif
+#if (WWIV_CPLUSPLUS <= 202002L)
+#error "C++23 or later is required (CMAKE_CXX_STANDARD 23)"
+#endif
 
 #endif

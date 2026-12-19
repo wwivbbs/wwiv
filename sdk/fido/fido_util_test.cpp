@@ -441,3 +441,49 @@ SEEN-BY: 1/1 2
   EXPECT_EQ(2, a->node());
 }
 
+
+// Review point 5: a soft wrap marked as a hyphen wrap does not become a CR
+// inside the word, and the mark itself is not exported.
+TEST_F(FidoUtilTest, WWIVToFido_HyphenWrapJoinsWithoutBreak) {
+  const std::string wwiv = "a well-\x03\x06\x01\r\nknown word\r\n";
+  EXPECT_EQ("a well-known word\r", WWIVToFidoText(wwiv, opts));
+}
+
+// An unmarked soft wrap keeps the CR, even when it ends with a hyphen.
+TEST_F(FidoUtilTest, WWIVToFido_UnmarkedSoftWrapKeepsBreak) {
+  EXPECT_EQ("both pre-\rand post-war\r", WWIVToFidoText("both pre-\x01\r\nand post-war\r\n", opts));
+  EXPECT_EQ("hello\rworld\r", WWIVToFidoText("hello\x01\r\nworld\r\n", opts));
+}
+
+// Several wraps: hyphen wrap joined, space wraps still broken.
+TEST_F(FidoUtilTest, WWIVToFido_HyphenWrapChain) {
+  const std::string wwiv = "an end-to-\x03\x06\x01\r\nend\x01\r\ntest of\r\n";
+  EXPECT_EQ("an end-to-end\rtest of\r", WWIVToFidoText(wwiv, opts));
+}
+
+// A colored hyphen wrap: the ^C0 reset before the mark is kept as a color.
+TEST_F(FidoUtilTest, WWIVToFido_HyphenWrapColored) {
+  const std::string wwiv = "\x03" "1well-\x03" "0\x03\x06\x01\r\nknown\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("well-known\r", fido);
+  EXPECT_NE(std::string::npos, fido.find("well-")) << fido;
+  EXPECT_NE(std::string::npos, fido.find("known")) << fido;
+  EXPECT_EQ(std::string::npos, fido.find('\x06')) << fido;
+}
+
+// agy finding 1: a line that is only the soft-wrap marker, or only the
+// hyphen-wrap mark and the soft-wrap marker, becomes empty after they are
+// removed. Export must not read the first character of that empty line.
+TEST_F(FidoUtilTest, WWIVToFido_BareSoftWrapMarkerLine) {
+  EXPECT_EQ("a\r\rb\r", WWIVToFidoText("a\r\n\x01\r\nb\r\n", opts));
+}
+
+TEST_F(FidoUtilTest, WWIVToFido_BareHyphenMarkLine) {
+  EXPECT_EQ("a\rb\r", WWIVToFidoText("a\r\n\x03\x06\x01\r\nb\r\n", opts));
+  EXPECT_EQ("well-known\r", WWIVToFidoText("well-\x03\x06\x01\r\n\x03\x06\x01\r\nknown\r\n", opts));
+}
+
+// A bare centered-line marker is still stripped, and an empty result is fine.
+TEST_F(FidoUtilTest, WWIVToFido_BareCenteredMarkerLine) {
+  EXPECT_EQ("\r\r", WWIVToFidoText("\x02\r\n\x02\x01\r\n", opts));
+}

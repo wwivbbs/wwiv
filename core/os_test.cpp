@@ -77,3 +77,17 @@ TEST(OsTest, SetEnvironmentVariable) {
   ASSERT_TRUE(set_environment_variable(name, "ASDF"));
   ASSERT_EQ("ASDF", environment_variable(name));
 }
+
+#ifdef __linux__
+TEST(OsTest, OsVersionString_Linux) {
+  // "Linux" and, if /proc has it, just the kernel's version number, such as
+  // "Linux 6.18.44" for a release of "6.18.44-fc-v1607".
+  const auto s = os_version_string();
+  ASSERT_TRUE(s.starts_with("Linux")) << s;
+  if (s != "Linux") {
+    const auto version = s.substr(6);
+    ASSERT_FALSE(version.empty()) << s;
+    EXPECT_EQ(std::string::npos, version.find_first_not_of("0123456789.")) << s;
+  }
+}
+#endif  // __linux__

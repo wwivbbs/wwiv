@@ -58,7 +58,7 @@ std::string GetQuoteInitials(const std::string& orig_name) {
     return {};
   }
   auto name = orig_name;
-  if (starts_with(name, "``")) {
+  if (name.starts_with("``")) {
     name = name.substr(2);
   }
 

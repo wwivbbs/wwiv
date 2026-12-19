@@ -123,7 +123,7 @@ static bool ParseIniFile(const std::filesystem::path& filename, std::map<std::st
       }
       const auto partial_key = StringTrim(line.substr(0, equals));
       auto value = StringTrim(line.substr(equals + 1));
-      if (starts_with(value, R"(""")")) {
+      if (value.starts_with(R"(""")")) {
         // We have a multi-line string here (or a single-line triple-quoted string).
         value = value.substr(3);
         if (const auto end = value.find(R"(""")"); end != std::string::npos) {
@@ -233,7 +233,7 @@ std::string IniFile::full_pathname() const noexcept {
   std::vector<int> out;
   out.reserve(list.size());
   for (const auto& i : list) {
-    out.push_back(wwiv::strings::to_number<long>(i));
+    out.push_back(wwiv::strings::to_number<int>(i));
   }
   return out;
 } 

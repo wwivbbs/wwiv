@@ -389,9 +389,9 @@ void gate_msg(net_header_rec* nh, char* messageText, int nNetNumber,
     const auto newname =
         gate_msg_from_name(*nh, nm, from_this_system, from_net ? *from_net : to_net, to_net.sysnum);
 
-    nh->length += size_uint32(newname);
+    nh->length += size_as<uint32_t>(newname);
     if (nh->main_type == main_type_email_name || nh->main_type == main_type_new_post) {
-      nh->length += size_uint32(subtype_or_author) + 1;
+      nh->length += size_as<uint32_t>(subtype_or_author) + 1;
     }
     const auto packet_filename = FilePath(to_net.dir, StrCat("p1", a()->network_extension()));
     File file(packet_filename);

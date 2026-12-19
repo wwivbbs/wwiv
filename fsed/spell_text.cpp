@@ -17,6 +17,7 @@
 #include "fsed/spell_text.h"
 
 #include "core/stl.h"
+#include "fsed/common.h"
 #include "fsed/model.h"
 #include <string>
 #include <vector>
@@ -93,10 +94,6 @@ bool is_wrapped(const line_t& line) {
   return line.wrapped() || (!line.cells().empty() && line.cells().back().ch == '\x01');
 }
 
-bool starts_with(const std::string& s, const std::string& prefix) {
-  return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
-}
-
 std::string to_lower_ascii(std::string s) {
   for (auto& c : s) {
     if (is_upper(c)) {
@@ -113,7 +110,7 @@ bool is_unchecked_chunk(const std::string& chunk) {
     // URLs (http://), paths, emails and identifiers.
     return true;
   }
-  if (starts_with(to_lower_ascii(chunk), "www.")) {
+  if (to_lower_ascii(chunk).starts_with("www.")) {
     return true;
   }
   // A dot with a letter or digit on both sides: example.com, readme.txt, e.g.
@@ -257,7 +254,11 @@ std::vector<spell_word_t> tokenize(int num_lines, F line_at,
       const auto chars = strip_line(line, i);
       // A line that is empty once codes are removed (like a lone "|#3")
       // still separates words, so a word can never span two lines.
-      if (!paragraph.empty() && !is_space(paragraph.back().ch) &&
+      // A hyphen wrap only joins the next line when that line has text that
+      // does not start with '-'; an empty or color-only line still separates.
+      const auto hyphen_wrap = !paragraph.empty() && !chars.empty() && i > 0 &&
+                               line_at(i - 1).hyphen_wrapped();
+      if (!paragraph.empty() && !is_space(paragraph.back().ch) && !hyphen_wrap &&
           (chars.empty() || !is_space(chars.front().ch))) {
         // The space the saved message has here. It is never part of a word,
         // so its position does not matter.
@@ -293,10 +294,10 @@ bool is_spell_skip_line(const std::string& text) {
   }
   const auto t = text.substr(i);
   // Signature separators ("--" and "-- ") and tag lines ("---" and longer).
-  if (t == "--" || t == "-- " || starts_with(t, "---")) {
+  if (t == "--" || t == "-- " || t.starts_with("---")) {
     return true;
   }
-  if (starts_with(t, "* Origin:") || starts_with(t, "SEEN-BY:")) {
+  if (t.starts_with("* Origin:") || t.starts_with("SEEN-BY:")) {
     return true;
   }
   // Quotes: "> text", ">> text", and WWIV's "FR> text" with up to four

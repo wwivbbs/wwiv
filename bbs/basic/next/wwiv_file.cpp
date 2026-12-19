@@ -106,7 +106,7 @@ bool is_device_name(const std::filesystem::path& filename) {
     }
   }
   // COM1-COM9 and LPT1-LPT9.
-  return stem.size() == 4 && (starts_with(stem, "COM") || starts_with(stem, "LPT")) &&
+  return stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
          stem[3] >= '1' && stem[3] <= '9';
 }
 

@@ -183,10 +183,10 @@ static int dump_packet_file(const std::string& filename) {
 static int dump_file(const std::string& filename) {
   const auto s = ToStringLowerCase(filename);
 
-  if (ends_with(s, ".msg")) {
+  if (s.ends_with(".msg")) {
     return dump_stored_message(filename);
   }
-  if (ends_with(s, ".pkt")) {
+  if (s.ends_with(".pkt")) {
     return dump_packet_file(filename);
   }
 

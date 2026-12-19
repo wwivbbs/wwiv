@@ -114,7 +114,7 @@ bool NetDat::WriteStats() {
   LOG(INFO) << total;
   add_message(netdat_msgtype_t::normal, total);
 
-  if (stl::contains(stats_, 65535)) {
+  if (stats_.contains(65535)) {
     const auto& s = wwiv::stl::at(stats_, 65535);
     const auto line = fmt::format("  Dead :  {} msgs, {}k", s.files, bytes_to_k(s.bytes));
     LOG(INFO) << line;

@@ -67,13 +67,27 @@ bool iequals(const char* str1, const char* str2) {
   return StringCompareIgnoreCase(str1, str2) == 0;
 }
 
-bool iequals(const std::string& s1, const std::string& s2) {
-  return s1.size() == s2.size() &&
-         std::equal(s1.begin(), s1.end(), s2.begin(),
-                    [](const char& c1, const char& c2)
-                    {
-                      return (std::tolower(c1) == std::tolower(c2));
-                    });
+bool iequals(std::string_view s1, std::string_view s2) noexcept {
+  return s1.size() == s2.size() && icompare(s1, s2) == 0;
+}
+
+int icompare(std::string_view a, std::string_view b) noexcept {
+  const auto n = std::min(a.size(), b.size());
+  for (std::string_view::size_type i = 0; i < n; ++i) {
+    const auto ca = std::tolower(static_cast<unsigned char>(a[i]));
+    const auto cb = std::tolower(static_cast<unsigned char>(b[i]));
+    if (ca != cb) {
+      return ca - cb;
+    }
+  }
+  if (a.size() == b.size()) {
+    return 0;
+  }
+  return a.size() < b.size() ? -1 : 1;
+}
+
+bool istarts_with(std::string_view s, std::string_view prefix) noexcept {
+  return s.size() >= prefix.size() && icompare(s.substr(0, prefix.size()), prefix) == 0;
 }
 
 
@@ -83,7 +97,7 @@ int StringCompareIgnoreCase(const char* str1, const char* str2) {
   WWIV_ANALYSIS_ASSUME(str1 != nullptr);
   WWIV_ANALYSIS_ASSUME(str2 != nullptr);
 
-  return strcasecmp(str1, str2);
+  return icompare(str1, str2);
 }
 
 int StringCompare(const char* str1, const char* str2) {
@@ -97,6 +111,10 @@ int StringCompare(const char* str1, const char* str2) {
 
 void StringReplace(std::string* orig, const std::string& old_string,
                    const std::string& new_string) {
+  if (old_string.empty()) {
+    // Every position matches an empty string, so this would never end.
+    return;
+  }
   auto pos = orig->find(old_string, 0);
   while (pos != std::string::npos) {
     orig->replace(pos, old_string.length(), new_string);
@@ -104,62 +122,54 @@ void StringReplace(std::string* orig, const std::string& old_string,
   }
 }
 
-std::vector<std::string> SplitString(const std::string& original_string, const std::string& delims) {
+std::vector<std::string> SplitString(std::string_view original_string, std::string_view delims) {
   return SplitString(original_string, delims, true);
 }
 
-std::vector<std::string> SplitString(const std::string& original_string, const std::string& delims, bool skip_empty) {
+std::vector<std::string> SplitString(std::string_view original_string, std::string_view delims, bool skip_empty) {
   std::vector<std::string> v;
   SplitString(original_string, delims, skip_empty, &v);
   return v;
 }
 
-void SplitString(const std::string& original_string, const std::string& delims, std::vector<std::string>* out) {
+void SplitString(std::string_view original_string, std::string_view delims, std::vector<std::string>* out) {
   SplitString(original_string, delims, true, out);
 }
 
-void SplitString(const std::string& original_string, const std::string& delims, bool skip_empty,
+void SplitString(std::string_view original_string, std::string_view delims, bool skip_empty,
                  std::vector<std::string>* out) {
-  auto s(original_string);
-  for (auto found = s.find_first_of(delims); found != std::string::npos;
-       s = s.substr(found + 1), found = s.find_first_of(delims)) {
-    if (found > 0) {
-      out->push_back(s.substr(0, found));
-    } else if (!skip_empty && found == 0) {
+  // Walks original_string by position, so each token is copied once.
+  const auto s = original_string;
+  std::string_view::size_type start = 0;
+  for (auto found = s.find_first_of(delims); found != std::string_view::npos;
+       start = found + 1, found = s.find_first_of(delims, start)) {
+    if (found > start) {
+      out->emplace_back(s.substr(start, found - start));
+    } else if (!skip_empty) {
       // Add empty lines.
-      out->push_back({});
+      out->emplace_back();
     }
   }
-  if (!s.empty()) {
-    out->push_back(s);
+  if (start < s.size()) {
+    out->emplace_back(s.substr(start));
   }
 }
 
-std::tuple<std::string, std::string> SplitOnce(const std::string& original_string, const std::string& delims) {
-  if (const auto idx = original_string.find_first_of(delims); idx != std::string::npos) {
-    return std::make_tuple(original_string.substr(0, idx), original_string.substr(idx + 1));
+std::pair<std::string, std::string> SplitOnce(std::string_view original_string, std::string_view delims) {
+  if (const auto idx = original_string.find_first_of(delims); idx != std::string_view::npos) {
+    return {std::string(original_string.substr(0, idx)), std::string(original_string.substr(idx + 1))};
   }
-  return std::make_tuple(original_string, "");
+  return {std::string(original_string), {}};
 }
 
-std::tuple<std::string, std::string> SplitOnceLast(const std::string& original_string,
-    const std::string& delims) {
-  if (const auto idx = original_string.find_last_of(delims); idx != std::string::npos) {
-    return std::make_tuple(original_string.substr(0, idx), original_string.substr(idx + 1));
+std::pair<std::string, std::string> SplitOnceLast(std::string_view original_string,
+    std::string_view delims) {
+  if (const auto idx = original_string.find_last_of(delims); idx != std::string_view::npos) {
+    return {std::string(original_string.substr(0, idx)), std::string(original_string.substr(idx + 1))};
   }
-  return std::make_tuple(original_string, "");
+  return {std::string(original_string), {}};
 }
 
-
-bool starts_with(const std::string& input, const std::string& match) {
-  return input.size() >= match.size()
-         && std::equal(std::begin(match), std::end(match), std::begin(input));
-}
-
-bool ends_with(const std::string& input, const std::string& match) {
-  return input.size() >= match.size()
-         && std::equal(match.rbegin(), match.rend(), input.rbegin());
-}
 
 /**
  * Returns a string justified and padded with "bg".
@@ -237,17 +247,13 @@ void StringTrimCRLF(std::string* s) {
 * @param orig the string from which to remove spaces
 * @return orig with spaces removed.
 */
-std::string StringTrim(const std::string& orig) {
-  if (orig.empty()) {
+std::string StringTrim(std::string_view orig) {
+  const auto start = orig.find_first_not_of(DELIMS_WHITE);
+  if (start == std::string_view::npos) {
     return {};
   }
-  auto s(orig);
-  auto pos = s.find_first_not_of(DELIMS_WHITE);
-  s.erase(0, pos);
-
-  pos = s.find_last_not_of(DELIMS_WHITE);
-  s.erase(pos + 1);
-  return s;
+  const auto end = orig.find_last_not_of(DELIMS_WHITE);
+  return std::string(orig.substr(start, end - start + 1));
 }
 
 void StringTrimBegin(std::string* s) {
@@ -286,8 +292,8 @@ void StringUpperCase(std::string* s) {
   std::transform(std::begin(*s), std::end(*s), std::begin(*s), toupper_char);
 }
 
-std::string ToStringUpperCase(const std::string& orig) {
-  auto s(orig);
+std::string ToStringUpperCase(std::string_view orig) {
+  std::string s(orig);
   StringUpperCase(&s);
   return s;
 }
@@ -300,15 +306,20 @@ void StringLowerCase(std::string* s) {
   std::transform(std::begin(*s), std::end(*s), std::begin(*s), tolower_char);
 }
 
-std::string ToStringLowerCase(const std::string& orig) {
+std::string ToStringLowerCase(std::string_view orig) {
   std::string s(orig);
   StringLowerCase(&s);
   return s;
 }
 
 
-std::string JoinStrings(const std::vector<std::string>& lines, const std::string& end_of_line) {
+std::string JoinStrings(const std::vector<std::string>& lines, std::string_view end_of_line) {
   std::string out;
+  auto total = lines.size() * end_of_line.size();
+  for (const auto& line : lines) {
+    total += line.size();
+  }
+  out.reserve(total);
   for (const auto& line : lines) {
     out += line;
     out += end_of_line;
@@ -404,26 +415,17 @@ static bool IsColorCode(char c) {
   if (!c) {
     return false;
   }
-  return c == '#' || isdigit(c);
-}
-
-bool wwiv::strings::contains(const std::string& haystack, const std::string_view& needle) noexcept {
-  try {
-    return haystack.find(needle) != std::string::npos;
-  } catch (...) {
-    DLOG(FATAL) << "Caught exeption in wwiv::strings::contains: '"
-                <<  haystack << "' : '" << needle << "'";
-    return false;
-  }
+  return c == '#' || isdigit(static_cast<unsigned char>(c));
 }
 
 char* stripcolors(const char* str) {
   CHECK(str);
   WWIV_ANALYSIS_ASSUME(str != nullptr);
-  static char s[255];
-  const auto result = stripcolors(std::string(str));
-  strcpy(s, result.c_str());
-  return s;
+  // One buffer per thread, sized to fit: callers get a pointer that stays
+  // valid until their thread's next call, as with the old static buffer.
+  thread_local std::string s;
+  s = stripcolors(std::string(str));
+  return s.data();
 }
 
 template <typename I>
@@ -454,7 +456,7 @@ std::string stripcolors(const std::string& orig) {
         continue;
       }
       // skip everything until we have the end of the ansi sequence.
-      while (i != end(orig) && !std::isalpha(*i)) {
+      while (i != end(orig) && !std::isalpha(static_cast<unsigned char>(*i))) {
         ++i;
       }
       if (i != end(orig)) {
@@ -473,7 +475,7 @@ std::string stripcolors(const std::string& orig) {
       ++i;
     } else if ((i + 1) != end(orig)
                && *i == 3
-               && isdigit(*(i + 1))) {
+               && isdigit(static_cast<unsigned char>(*(i + 1)))) {
       ++i;
     } else {
       out.push_back(*i);
@@ -539,10 +541,13 @@ std::string properize(const std::string& text) {
   return os.str();
 }
 
-bool ifind_first(const std::string& haystack, const std::string& needle) {
+bool ifind_first(std::string_view haystack, std::string_view needle) noexcept {
   const auto it =
       std::search(std::begin(haystack), std::end(haystack), std::begin(needle), std::end(needle),
-                  [](char a, char b) { return std::toupper(a) == std::toupper(b); });
+                  [](char a, char b) {
+                    return std::toupper(static_cast<unsigned char>(a)) ==
+                           std::toupper(static_cast<unsigned char>(b));
+                  });
   return it != std::end(haystack);
 }
 
@@ -572,14 +577,7 @@ char *strupr(char *s) {
 // Reverses a string
 char *strrev(char *s) {
   CHECK(s != nullptr);
-  char szTempBuffer[255];
-  auto str = static_cast<int>(strlen(s));
-  CHECK_LE(str, 255);
-
-  for (int i = str; i > - 1; i--) {
-    s[i] = szTempBuffer[str - i];
-  }
-  strcpy(s, szTempBuffer);
+  std::reverse(s, s + strlen(s));
   return s;
 }
 

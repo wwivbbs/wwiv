@@ -230,7 +230,7 @@ const net_call_out_rec* Callout::net_call_out_for(int node) const {
 
 const net_call_out_rec* Callout::net_call_out_for(const std::string& node) const {
   VLOG(2) << "Callout::net_call_out_for(" << node << ")";
-  if (starts_with(node, "20000:20000/")) {
+  if (node.starts_with("20000:20000/")) {
     auto s = node.substr(12);
     s = s.substr(0, s.find('/'));
     return net_call_out_for(to_number<int>(s));

@@ -95,7 +95,7 @@ std::optional<pipe_expr_token_t> PipeEval::parse_variable(std::string::const_ite
   StringTrim(&s);
   StringLowerCase(&s);
   pipe_expr_token_t e{};
-  if (stl::contains(fn_map_, s)) {
+  if (fn_map_.contains(s)) {
     e.type = pipe_expr_token_type_t::fn;
   } else {
     e.type = pipe_expr_token_type_t::variable;

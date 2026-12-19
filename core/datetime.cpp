@@ -158,7 +158,7 @@ std::optional<duration<double>> parse_time_span(const std::string& s) {
   }
 
   // we don't allow negative timespans, so we'll fail on those.
-  if (!isdigit(s.front())) {
+  if (!isdigit(static_cast<unsigned char>(s.front()))) {
     return std::nullopt;
   }
   const auto num = wwiv::strings::to_number<int>(s.substr(0, s.size() - 1));

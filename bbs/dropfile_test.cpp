@@ -74,7 +74,7 @@ TEST_F(DropFileTest, PCBoardSys_LongValuesAreTruncatedToTheirFields) {
   EXPECT_EQ(name.substr(0, 25), field(pcb.name));
   EXPECT_EQ("engl", field(pcb.slanguage));
   // The fields after the name are intact.
-  EXPECT_EQ(pcb.time_limit, pcb.sminsleft);
+  EXPECT_EQ(+pcb.time_limit, +pcb.sminsleft);
   EXPECT_EQ("01:00", field(pcb.seventtime));
 }
 

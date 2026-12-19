@@ -22,6 +22,7 @@
 #include "core/stl.h"
 #include "core/wwivport.h"
 #include <filesystem>
+#include <type_traits>
 #include <vector>
 
 namespace wwiv::core {
@@ -39,14 +40,20 @@ namespace wwiv::core {
  *   // No need to close f since when f goes out of scope it'll close automatically.
  */
 template <typename RECORD, ssize_t SIZE = sizeof(RECORD)> class DataFile final {
+  // Records are read and written as raw bytes, which is only safe for types
+  // such as the #pragma pack(1) structs in sdk/vardec.h.
+  static_assert(std::is_trivially_copyable_v<RECORD>,
+                "DataFile records are read and written as raw bytes");
+
 public:
   using size_type = ssize_t;
 
   explicit DataFile(const std::filesystem::path& full_file_name,
-                    int nFileMode = File::modeDefault,
-                    int nShareMode = File::shareUnknown)
+                    File::Mode mode = File::modeDefault,
+                    File::Share share = File::shareUnknown)
     : file_(full_file_name) {
-    file_.Open(nFileMode, nShareMode);
+    // ok() reports whether this worked.
+    (void)file_.Open(mode, share);
   }
 
   ~DataFile() = default;
@@ -69,7 +76,7 @@ public:
     if (stl::ssize(records) < num_to_read) {
       records.resize(static_cast<std::size_t>(num_to_read));
     }
-    return Read(&records[0], num_to_read);
+    return Read(records.data(), num_to_read);
   }
 
   bool Read(RECORD* record, size_type num_records = 1) {
@@ -77,7 +84,7 @@ public:
       // Reading nothing is always successful.
       return true;
     }
-    return file_.Read(record, num_records * SIZE) == static_cast<int>(num_records * SIZE);
+    return file_.Read(record, num_records * SIZE) == num_records * SIZE;
   }
 
   bool Read(size_type record_number, RECORD* record) {
@@ -95,7 +102,7 @@ public:
     if (max_records != 0 && max_records < num) {
       num = max_records;
     }
-    return Write(&records[0], num);
+    return Write(records.data(), num);
   }
 
   bool WriteVectorAndTruncate(const std::vector<RECORD>& records, size_type max_records = 0) {
@@ -124,7 +131,7 @@ public:
   }
 
   [[nodiscard]] size_type number_of_records() const noexcept {
-    return static_cast<int>(file_.length() / SIZE);
+    return file_.length() / SIZE;
   }
 
   explicit operator bool() const noexcept { return file_.IsOpen(); }

@@ -44,8 +44,7 @@ public:
 
   [[nodiscard]] bool CreateNames() const {
     File file(FilePath(helper.datadir(), NAMES_LST));
-    file.Open(File::modeBinary|File::modeWriteOnly|File::modeCreateFile, File::shareDenyNone);
-    if (!file.IsOpen()) {
+    if (!file.Open(File::modeBinary|File::modeWriteOnly|File::modeCreateFile, File::shareDenyNone)) {
       return false;
     }
 

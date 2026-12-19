@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 /**************************************************************************/
 #include "sdk/msgapi/parsed_message.h"
+#include "sdk/msgapi/hyphen_wrap.h"
 
 #include "core/stl.h"
 #include "core/strings.h"
@@ -64,6 +65,8 @@ std::vector<std::string> split_wwiv_style_message_text(const std::string& s, boo
 
   std::vector<std::string> out;
   std::string current_line;
+  // True if the previous soft-wrapped line carried the hyphen-wrap marker.
+  bool prev_hyphen = false;
   for (auto& l : orig) {
     if (l.empty()) {
       out.emplace_back("");
@@ -71,23 +74,32 @@ std::vector<std::string> split_wwiv_style_message_text(const std::string& s, boo
     }
     if (l.back() == 0x01) { // ^A
       l.pop_back(); // remove trailing ^A
-      if (!current_line.empty() && current_line.back() != ' ' && l.front() != ' ') {
+      const auto hyphen = strip_hyphen_wrap_marker(l);
+      if (!current_line.empty() && current_line.back() != ' ' && !l.empty() && l.front() != ' ' &&
+          !prev_hyphen) {
         // Make sure we have at least a space between lines. Fix #1498
+        // Only a line saved with the hyphen-wrap marker continues a
+        // hyphenated word on the next line with no space between the pieces.
         current_line.push_back(' ');
       }
       current_line.append(l);
+      prev_hyphen = hyphen;
       continue;
     }
     if (current_line.empty()) {
       out.emplace_back(l);
     } else {
-      if (!current_line.empty() && current_line.back() != ' ' && l.front() != ' ') {
+      if (!current_line.empty() && current_line.back() != ' ' && !l.empty() && l.front() != ' ' &&
+          !prev_hyphen) {
         // Make sure we have at least a space between lines. Fix #1498
+        // Only a line saved with the hyphen-wrap marker continues a
+        // hyphenated word on the next line with no space between the pieces.
         current_line.push_back(' ');
       }
       out.emplace_back(current_line.append(l));
       current_line.clear();
     }
+    prev_hyphen = false;
   }
   return out;
 }
@@ -118,7 +130,7 @@ bool ParsedMessageText::add_control_line_after(const std::string& near_line,
                                                const std::string& line) {
   for (auto it = std::begin(lines_); it != std::end(lines_); ) {
     auto l = *it;
-    if (!l.empty() && starts_with(l, control_char_)) {
+    if (!l.empty() && l.starts_with(control_char_)) {
       l = l.substr(control_char_.size());
       if (l.find(near_line) != std::string::npos) {
         // current item has it.
@@ -147,7 +159,7 @@ bool ParsedMessageText::add_control_line(const std::string& line) {
       ++it;
       continue;
     }
-    if (starts_with(l, control_char_)) {
+    if (l.starts_with(control_char_)) {
       found_control_line = true;
     } else if (found_control_line) {
       // We've seen control lines before, and now we don't.
@@ -164,7 +176,7 @@ bool ParsedMessageText::add_control_line(const std::string& line) {
 bool ParsedMessageText::remove_control_line(const std::string& start_of_line) {
   for (auto it = std::begin(lines_); it != std::end(lines_);) {
     auto l = *it;
-    if (!l.empty() && starts_with(l, control_char_)) {
+    if (!l.empty() && l.starts_with(control_char_)) {
       l = l.substr(control_char_.size());
       if (l.find(start_of_line) != std::string::npos) {
         it = lines_.erase(it);
@@ -256,7 +268,7 @@ ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
       out.emplace_back("");
       continue;
     }
-    const auto is_control_line = starts_with(l, control_char_);
+    const auto is_control_line = l.starts_with(control_char_);
     if (!is_control_line) {
       std::string last_line;
       do {

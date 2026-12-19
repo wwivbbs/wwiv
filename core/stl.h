@@ -23,38 +23,30 @@
 #include "core/os.h"
 #include "core/strings.h"
 #include <algorithm>
+#include <concepts>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace wwiv::stl {
 
+// True if container holds key. For maps and sets, use their contains member
+// (C++20) instead.
 template <typename C>
 bool contains(C const& container, typename C::const_reference key) {
   return std::find(std::begin(container), std::end(container), key) != std::end(container);
 }
 
-template <typename K, typename V, typename C, typename A>
-bool contains(std::map<K, V, C, A> const& m, K const& key) {
-  return m.find(key) != std::end(m);
-}
-
-// Partial specialization for maps with string keys (allows using const char* for lookup values)
-template <typename V, typename C, typename A>
-bool contains(std::map<std::string, V, C, A> const& m, const std::string& key) {
-  return m.find(key) != std::end(m);
-}
-
-// Partial specialization for maps with const string keys.
-template <typename V, typename C, typename A>
-bool contains(std::map<const std::string, V, C, A> const& m, const std::string& key) {
-  return m.find(key) != std::end(m);
-}
-
+// Orders strings ignoring case. Transparent, so a map keyed with it can be
+// searched with a const char* or std::string_view without making a
+// std::string.
 struct ci_less {
-  bool operator()(const std::string& left, const std::string& right) const {
-    return strcasecmp(left.c_str(), right.c_str()) < 0;
+  using is_transparent = void;
+  bool operator()(std::string_view left, std::string_view right) const noexcept {
+    return strings::icompare(left, right) < 0;
   }
 };
 
@@ -69,32 +61,24 @@ typename C::mapped_type get_or_default(C const& c,
   return iter->second;
 }
 
-template <typename C>
-int32_t size_int32(const C& c) {
-  const auto size = c.size();
-  CHECK_LE(size, static_cast<typename C::size_type>(std::numeric_limits<int32_t>::max()));
-  return static_cast<int32_t>(size);
+/**
+ * Converts v to T, stopping the program with a CHECK failure if v's value
+ * doesn't fit in T (std::in_range compares signed and unsigned values
+ * correctly).
+ */
+template <std::integral T, std::integral U>
+[[nodiscard]] T checked_narrow(U v) {
+  CHECK(std::in_range<T>(v)) << "checked_narrow: " << +v << " doesn't fit";
+  return static_cast<T>(v);
 }
 
-template <typename C>
-uint32_t size_uint32(const C& c) {
-  const auto size = c.size();
-  CHECK_LE(size, static_cast<typename C::size_type>(std::numeric_limits<uint32_t>::max()));
-  return static_cast<uint32_t>(size);
-}
-
-template <typename C>
-int16_t size_int16(C const& c) {
-  const auto size = c.size();
-  CHECK_LE(size, static_cast<typename C::size_type>(std::numeric_limits<int16_t>::max()));
-  return static_cast<int16_t>(size);
-}
-
-template <typename C>
-int8_t size_int8(C const& c) {
-  const auto size = c.size();
-  CHECK_LE(size, static_cast<typename C::size_type>(std::numeric_limits<int8_t>::max()));
-  return static_cast<int8_t>(size);
+/**
+ * Returns c's size as T, stopping the program with a CHECK failure if it
+ * doesn't fit. For example size_as<uint32_t>(text) for a packet length.
+ */
+template <std::integral T, typename C>
+[[nodiscard]] T size_as(const C& c) {
+  return checked_narrow<T>(std::size(c));
 }
 
 // C++20 std::ssize. WWIV used to define its own copy; this keeps existing

@@ -52,12 +52,12 @@ static bool Matches(std::string whole, std::string pattern) {
     return whole.find(s) != std::string::npos;
   }
   if (pattern.front() == '*') {
-    return ends_with(whole, pattern.substr(1));
+    return whole.ends_with(pattern.substr(1));
   }
   if (pattern.back() == '*') {
     auto s = pattern;
     s.pop_back();
-    return starts_with(whole, s);
+    return whole.starts_with(s);
   }
   // Don't have a * at either end, so we don't support that pattern.
   return false;

@@ -323,3 +323,70 @@ TEST(InputPasswordTest, LongerThanLegacy) {
   helper.io()->push_local_keys(pw + "\r");
   EXPECT_EQ(pw, bin.input_password("PW: ", 64, true));
 }
+
+// Password input (input_password) echoes one mask character per typed
+// character. Replay what a UTF-8 terminal such as xterm.js does: it drops
+// raw CP437 bytes above 0x7F without moving the cursor.
+class PasswordInputTest : public InputTest {
+protected:
+  std::string password(const std::string& keys, int max_length = 20) {
+    helper.sess().incom(true);
+    bout.outstr("\r");
+    helper.io()->rcaptured();
+    bout.outstr("PW: ");
+    helper.io()->push_remote_keys(keys);
+    auto result = bin.input_password("", max_length);
+    bout.flush();
+    screen_ = helper.io()->rcaptured();
+    return result;
+  }
+
+  // Replays screen_ as a UTF-8 terminal would, stopping before the newline
+  // written after RETURN. Returns the first row and leaves the cursor in x_, y_.
+  std::string utf8_row0() {
+    FrameBuffer fb{80};
+    Ansi ansi(&fb, {}, 0x07);
+    for (const auto c : screen_) {
+      if (c == '\r' || c == '\n') {
+        break;
+      }
+      if (static_cast<unsigned char>(c) >= 0x80) {
+        continue;
+      }
+      ansi.write(c);
+    }
+    fb.close();
+    x_ = fb.x();
+    y_ = fb.y();
+    return fb.row_as_text(0);
+  }
+
+  int x_{0};
+  int y_{0};
+};
+
+TEST_F(PasswordInputTest, MaskIsAsciiAndAdvancesTheCursor) {
+  EXPECT_EQ("ABC", password("abc\r"));
+  EXPECT_EQ(std::string::npos, screen_.find('\xFE')) << "CP437 mask byte sent";
+  EXPECT_EQ("PW: ***", utf8_row0().substr(0, 7)) << utf8_row0();
+  EXPECT_EQ(7, x_);
+  EXPECT_EQ(0, y_);
+}
+
+TEST_F(PasswordInputTest, Backspace_DoesNotErasePastTheStartOfTheField) {
+  // Three characters typed, then five Backspaces: two more than were typed.
+  EXPECT_EQ("", password("abc\b\b\b\b\b\r"));
+  const auto row = utf8_row0();
+  EXPECT_EQ("PW: ", row.substr(0, 4)) << row;
+  EXPECT_EQ(std::string::npos, row.find('*')) << row;
+  EXPECT_EQ(4, x_) << row;
+  EXPECT_EQ(0, y_) << row;
+}
+
+TEST_F(PasswordInputTest, Backspace_ErasesOneMaskCharacter) {
+  EXPECT_EQ("AB", password("abc\b\r"));
+  const auto row = utf8_row0();
+  EXPECT_EQ("PW: **", row.substr(0, 6)) << row;
+  EXPECT_NE('*', row[6]) << row;
+  EXPECT_EQ(6, x_) << row;
+}

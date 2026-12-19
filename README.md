@@ -8,10 +8,15 @@ WWIV BBS
 
 | Platform | Compiler | Tools |
 | -------- | -------- | ----- |
-| Windows  | Visual Studio 2022 (17.2) or newer, with the *Desktop development with C++* workload | Git, plus the CMake and Ninja that ship with Visual Studio |
+| Windows 10 or 11, or Windows Server 2016 or newer | Visual Studio 2022 (17.14) or newer, with the *Desktop development with C++* workload | Git, plus the CMake and Ninja that ship with Visual Studio |
 | Linux    | GCC 14 or newer | Git, CMake 3.21+ (3.22+ on arm64), Ninja, make, ncurses and zlib dev packages |
 
 CMake 3.21 or newer is needed to use the presets described below.
+
+On Windows, the operating system minimum comes from Visual Studio 2022 itself; see
+Microsoft's [Visual Studio 2022 compatibility](https://learn.microsoft.com/en-us/visualstudio/releases/2022/compatibility)
+page. This is only the minimum for *building* WWIV. See
+[Running WWIV BBS](#running-wwiv-bbs) for where the built BBS can run.
 
 ### A note on dependencies
 
@@ -46,9 +51,16 @@ See [contributing.md](contributing.md) for how to keep your fork up to date.
 | ------ | -------- |
 | `windows-x86-debug`, `windows-x86-release` | Windows, 32-bit MSVC |
 | `linux-debug`, `linux-release` | Linux, GCC |
+| `linux-asan` | Linux, GCC: `linux-debug` with AddressSanitizer and UndefinedBehaviorSanitizer |
 
 Run `cmake --list-presets` to see the ones available on your machine. Each
 preset builds into `_build/<preset-name>`.
+
+Debug builds with GCC or Clang, including a plain `cmake` configure with no
+`CMAKE_BUILD_TYPE` (which defaults to Debug), define `_GLIBCXX_ASSERTIONS`. An
+out-of-range `operator[]`, `front()`, `back()` or similar then stops the
+program with a libstdc++ assertion instead of reading past the end. Release
+builds don't have these checks.
 
 ### Windows
 
@@ -72,7 +84,7 @@ If you'd rather not use the ones bundled with Visual Studio, CMake and Ninja are
 powershell -ExecutionPolicy Bypass -File builds\win\check-prereqs.ps1
 ```
 
-It checks for Visual Studio 2022 (17.2) or newer (or the Build Tools) with the
+It checks for Visual Studio 2022 (17.14) or newer (or the Build Tools) with the
 C++ tools, CMake (new enough for the presets), Ninja, Git and the git
 submodules. It prints a PASS or FAIL line for each, with how to fix any
 failures, and exits non-zero if anything is missing.
@@ -245,6 +257,30 @@ are working on also helps, e.g. `cmake --build --preset linux-debug --target bbs
   * If running on arm64, or aarch64 CPU, use cmake 3.22.x or higher
   * Recommend installing under your primary user instead of "wwiv" for simplicity sake. (Again not recommended for production use)
     * If you choose to use a new user be sure to restart the entire linux sub-system after install. 
+
+***
+Running WWIV BBS
+====================
+
+## Windows
+
+WWIV for Windows is a 32-bit (x86) build, and runs on both 32-bit and 64-bit
+Windows. It can run on the Windows versions that Visual Studio 2022 can build
+for (see Microsoft's
+[Visual Studio 2022 compatibility](https://learn.microsoft.com/en-us/visualstudio/releases/2022/compatibility)
+page):
+
+| Edition | Minimum version |
+| ------- | --------------- |
+| Client  | Windows 7 SP1 or later |
+| Server  | Windows Server 2008 R2 SP1 or later |
+
+Some features need a newer version:
+
+* The *Listen UNIX Socket* door execution mode (set in chainedit) needs
+  Windows 10 version 1803 or later, for `AF_UNIX` support. The other socket
+  modes, *DOOR32 (Socket)*, *Listen Socket Port* and *WWIVFOSS (Socket Port)*,
+  don't use `AF_UNIX` and have no extra requirement.
 
 ***
 Installation and SysOp Instructions

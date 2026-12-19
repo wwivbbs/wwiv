@@ -213,7 +213,8 @@ static void uploaded(const std::string& file_name, long cps) {
               if (!check_ul_event(b.dir(), &f.u())) {
                 didnt_upload(b);
               } else {
-                file.Open(File::modeBinary | File::modeReadOnly);
+                // IsOpen() below checks whether this worked.
+                (void)file.Open(File::modeBinary | File::modeReadOnly);
               }
             }
             if (file.IsOpen()) {

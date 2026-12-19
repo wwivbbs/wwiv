@@ -62,7 +62,6 @@ public:
   explicit uuid_generator(std::random_device& rd) :rd_(rd) {}
   [[nodiscard]] uuid_t generate();
 private:
-  std::uniform_int_distribution<uint32_t>  distribution_;
   std::random_device& rd_;
 };
 

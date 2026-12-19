@@ -22,6 +22,7 @@
 #include <array>
 #include <iomanip>
 #include <ios>
+#include <limits>
 #include <random>
 #include <sstream>
 
@@ -82,7 +83,7 @@ std::string uuid_t::to_string() const {
 }
 
 int from_single_hex_byte(const char r) {
-  const auto b = std::tolower(r);
+  const auto b = std::tolower(static_cast<unsigned char>(r));
   if (b >= 'a' && b <= 'f') {
     return b - 'a' + 10;
   }
@@ -92,7 +93,8 @@ int from_single_hex_byte(const char r) {
   return 0;
 }
 uint8_t from_hex_bytes(char l, char r) {
-  return (from_single_hex_byte(l) << 4 & 0xf0) | (from_single_hex_byte(r) & 0x0f);
+  return static_cast<uint8_t>((from_single_hex_byte(l) << 4 & 0xf0) |
+                              (from_single_hex_byte(r) & 0x0f));
 }
 
 std::optional<uuid_t> uuid_t::from_string(const std::string& s) {
@@ -137,14 +139,18 @@ int uuid_t::variant() const {
 }
 
 uuid_t uuid_generator::generate() {
-  std::mt19937 gen(rd_());
+  // Take every word straight from random_device. Seeding a new mt19937 from
+  // one 32-bit value on each call would allow only 2^32 different UUIDs, so
+  // collisions would be expected after about 65,000 of them.
+  static_assert(std::random_device::max() - std::random_device::min() ==
+                std::numeric_limits<uint32_t>::max());
   std::array<uint8_t, 16> data{};
   for (auto i = 0; i < 4; i++) {
-    const auto u = distribution_(gen);
-    data[(i * 4) + 0] = (u >> 24) & 0xff;
-    data[(i * 4) + 1] = (u >> 16) & 0xff;
-    data[(i * 4) + 2] = (u >> 8) & 0xff;
-    data[(i * 4) + 3] = u & 0xff;
+    const auto u = static_cast<uint32_t>(rd_());
+    data[(i * 4) + 0] = static_cast<uint8_t>(u >> 24);
+    data[(i * 4) + 1] = static_cast<uint8_t>(u >> 16);
+    data[(i * 4) + 2] = static_cast<uint8_t>(u >> 8);
+    data[(i * 4) + 3] = static_cast<uint8_t>(u);
   }
 
   // From https://tools.ietf.org/html/rfc4122#page-6

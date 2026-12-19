@@ -108,7 +108,7 @@ static void GetMessageTitle(MessageEditorData& data) {
       std::string s1;
       auto ch = '\0';
       irt = stripcolors(StringTrim(a()->sess().irt()));
-      if (strncasecmp(irt.c_str(), "re:", 3) != 0) {
+      if (!istarts_with(irt, "re:")) {
         if (data.silent_mode) {
           s1 = irt;
           a()->sess().clear_irt();
@@ -461,7 +461,7 @@ static void UpdateMessageBufferQuotesCtrlLines(std::ostringstream& ss) {
       if (slash_n != std::string::npos) {
         quote_text.resize(slash_n);
       }
-      if (starts_with(quote_text, "\004""0U")) {
+      if (quote_text.starts_with("\004""0U")) {
         ss << quote_text << crlf;
       }
     }

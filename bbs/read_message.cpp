@@ -345,7 +345,7 @@ void parse_type2_message_text(const std::string& raw, Type2MessageData& data) {
     if (line.empty()) {
       continue;
     }
-    if (starts_with(line, "\004" "0FidoAddr: ") && line.size() > 12) {
+    if (line.starts_with("\004" "0FidoAddr: ") && line.size() > 12) {
       if (auto cl = line.substr(12); !cl.empty()) {
         data.to_user_name = cl;
         break;
@@ -665,10 +665,10 @@ static std::string get_line_color(std::string& line) {
   if (line.empty()) {
     return colors.text_color;
   }
-  if (starts_with(line, "---")) {
+  if (line.starts_with("---")) {
     return colors.tear_color;
   }
-  if (starts_with(line, " * Origin:")) {
+  if (line.starts_with(" * Origin:")) {
     return colors.origin_color;
   }
   

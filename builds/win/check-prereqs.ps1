@@ -19,7 +19,7 @@
 .DESCRIPTION
   The Windows counterpart of builds/linux/install-prereqs.sh and the checks
   in cmake-config.sh. It checks for:
-    * Visual Studio 2022 (17.2) or newer, or the Build Tools, with the
+    * Visual Studio 2022 (17.14) or newer, or the Build Tools, with the
       C++ x86/x64 build tools (VC.Tools.x86.x64) installed
     * CMake (on PATH or bundled with Visual Studio), new enough for
       CMakePresets.json
@@ -120,7 +120,7 @@ if (-not (Test-Path $vswhere)) {
     $VsWinget)
 } else {
   # -products * includes the Build Tools as well as the IDE editions.
-  $found = & $vswhere -latest -products * -version '[17.2,' -requires $VcTools `
+  $found = & $vswhere -latest -products * -version '[17.14,' -requires $VcTools `
     -property installationPath -nologo
   if ($found) {
     $script:VsPath = ($found | Select-Object -First 1).Trim()
@@ -133,9 +133,9 @@ if (-not (Test-Path $vswhere)) {
       # Still use this install to look for its bundled CMake and Ninja.
       $script:VsPath = & $vswhere -latest -products * -property installationPath -nologo |
         Select-Object -First 1
-      Write-Fail 'Visual Studio' "$any is installed, but not 17.2+ with the C++ x86/x64 tools" @(
+      Write-Fail 'Visual Studio' "$any is installed, but not 17.14+ with the C++ x86/x64 tools" @(
         'Use the Visual Studio Installer to add the "Desktop development with C++" workload,',
-        "or update to 17.2 or newer. (Component: $VcTools)")
+        "or update to 17.14 or newer. (Component: $VcTools)")
     } else {
       Write-Fail 'Visual Studio' 'not found' @(
         'Install Visual Studio 2022 or newer with the "Desktop development with C++" workload:',

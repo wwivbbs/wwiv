@@ -1,6 +1,6 @@
 # AGENTS.md
 
-WWIV is a C++23 BBS with its own networking stack (WWIVnet, FidoNet/FTN, BinkP). Builds on Windows (32-bit x86 MSVC only), Linux (GCC 14+), and partially OS/2.
+WWIV is a C++23 BBS with its own networking stack (WWIVnet, FidoNet/FTN, BinkP). Builds on Windows (32-bit x86 MSVC only, Visual Studio 2022 17.14+), Linux (GCC 14+), and partially OS/2.
 
 ## Build and test
 
@@ -28,7 +28,7 @@ Windows uses `windows-x86-debug` / `windows-x86-release` from an *x86* Native To
 
 Includes are rooted at the repo root (`#include "core/strings.h"`). Libraries, roughly bottom-up:
 
-- **`core/`**: platform-independent utilities (no WWIV domain knowledge): `File`/`TextFile`, strings, logging, `command_line`, ini/JSON, sockets, `Clock`/`FakeClock`, expression parser. Platform files use `*_unix.cpp` / `*_win32.cpp` (or `*_win.cpp`) / `*_os2.cpp`. Shared gtest fixtures live in `core/test/`.
+- **`core/`**: platform-independent utilities (no WWIV domain knowledge): `File`/`TextFile`, strings, logging, `command_line`, ini/JSON, sockets, `Clock`/`FakeClock`, expression parser. Platform files use `*_unix.cpp` / `*_win32.cpp` (or `*_win.cpp`) / `*_os2.cpp`. Shared gtest fixtures live in `core/test/`. When modernizing or hardening `core/`, follow `todo-cpp-modernization.md`.
 - **`localui/`, `local_io/`**: local console UI and I/O (curses/PDCurses, plus native Win32 console in `local_io`).
 - **`sdk/`**: WWIV data model and on-disk formats. `vardec.h` defines `#pragma pack(1)` legacy structs—do not change their binary layout. Users (`user.lst`) and names (`names.lst`) use these binary records; config, subs, dirs, chains, gfiles, menus, networks, and conferences serialize with cereal (`*_cereal.h`). Subdirs: `msgapi/` (`type2_text`, `email_wwiv`), `files/`, `fido/`, `net/`, `acs/`, `menus/`, `conf/`. Tools should access BBS data through `sdk/`.
 - **`common/`**: session layer shared by `bbs` and tools: `Context`/`SessionContext` (`context.h`), `Output`/`Input` (globals `bout`/`bin`), remote I/O (socket/pipe), pipe-code expressions, printfile, menu helpers (`menus/`), message editor data.

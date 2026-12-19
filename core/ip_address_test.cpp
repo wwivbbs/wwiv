@@ -19,6 +19,8 @@
 #include "gtest/gtest.h"
 
 #include "core/ip_address.h"
+#include <array>
+#include <cstdint>
 #include <sstream>
 #include <string>
 
@@ -36,12 +38,25 @@ TEST_F(IpAddressTest, Smoke_Home_V4) {
   EXPECT_EQ("127.0.0.1", a.to_string());
 }
 
+// OS/2's TCP/IP stack has no IPv6, so ip_address handles only IPv4 there.
+#ifdef __OS2__
+TEST_F(IpAddressTest, V6_NotSupported_OS2) {
+  EXPECT_FALSE(ip_address::from_string("::1").has_value());
+}
+
+TEST_F(IpAddressTest, V6_ToString_OS2) {
+  std::array<uint8_t, 16> d{};
+  d[15] = 1;  // ::1
+  EXPECT_EQ("", ip_address(d).to_string());
+}
+#else
 TEST_F(IpAddressTest, Smoke_Home_V6) {
   auto o = ip_address::from_string("::1");
   ASSERT_TRUE(o.has_value());
   const auto a = o.value();
   EXPECT_EQ("::1", a.to_string());
 }
+#endif  // __OS2__
 
 TEST_F(IpAddressTest, Empty) {
   const auto e = ip_address();
@@ -49,7 +64,7 @@ TEST_F(IpAddressTest, Empty) {
 }
 
 TEST_F(IpAddressTest, Empty_NotEmpty) {
-  auto o = ip_address::from_string("::1");
+  auto o = ip_address::from_string("10.0.0.1");
   EXPECT_FALSE(o.value().empty());
 }
 
@@ -65,12 +80,32 @@ TEST_F(IpAddressTest, Equality) {
   const auto ip4 = ip_address::from_string("127.0.0.1").value();
   const auto ip4a = ip_address::from_string("127.0.0.1").value();
   const auto ip4dif = ip_address::from_string("10.0.0.1").value();
+  EXPECT_EQ(ip4, ip4a);
+  EXPECT_NE(ip4, ip4dif);
+
+#ifndef __OS2__
   const auto ip6 = ip_address::from_string("::1").value();
   const auto ip6a = ip_address::from_string("::1").value();
-
-  EXPECT_EQ(ip4, ip4a);
   EXPECT_EQ(ip6, ip6a);
-
   EXPECT_NE(ip4, ip6);
-  EXPECT_NE(ip4, ip4dif);
+#endif
+}
+
+TEST_F(IpAddressTest, FromBytes) {
+  std::array<uint8_t, 16> d{};
+  d[10] = 0xff;
+  d[11] = 0xff;
+  d[12] = 192;
+  d[13] = 168;
+  d[14] = 1;
+  d[15] = 2;
+  const ip_address a(d);
+  EXPECT_FALSE(a.empty());
+  EXPECT_EQ("192.168.1.2", a.to_string());
+  EXPECT_EQ(a, ip_address::from_string("192.168.1.2").value());
+}
+
+TEST_F(IpAddressTest, ValueInitializedIsZero) {
+  // ip_address() value-initializes, which zeroes all 16 bytes.
+  EXPECT_EQ(ip_address(std::array<uint8_t, 16>{}), ip_address());
 }

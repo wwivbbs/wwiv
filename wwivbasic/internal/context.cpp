@@ -48,11 +48,11 @@ std::optional<Var> Module::var(const std::string& name) {
 }
 
 bool Module::has_var(const std::string& name) const {
-  return contains(scopes.back().local_vars, name) || contains(scopes.front().local_vars, name);
+  return scopes.back().local_vars.contains(name) || scopes.front().local_vars.contains(name);
 }
 
 bool Module::has_fn(const std::string& name) const {
-  return contains(functions, name);
+  return functions.contains(name);
 }
 
 Context::Context(Console& console) : console(console) {
@@ -102,7 +102,7 @@ void BasicParserErrorListener::syntaxError(antlr4::Recognizer*, antlr4::Token*, 
 
 void Context::upsert(const std::string& name, const Value& value) {
   if (const auto [pkg, id] = split_package_from_id(name); !pkg.empty()) {
-    if (contains(modules, pkg)) {
+    if (modules.contains(pkg)) {
       modules.at(pkg).upsert(id, value);
       return;
     }
@@ -120,7 +120,7 @@ void Context::upsert(const std::string& name, const Value& value) {
 
 std::optional<Var> Context::var(const std::string& name) {
   if (const auto [pkg, id] = split_package_from_id(name); !pkg.empty()) {
-    if (contains(modules, pkg)) {
+    if (modules.contains(pkg)) {
       return modules.at(pkg).var(id);
     }
     return std::nullopt;
@@ -133,7 +133,7 @@ std::optional<Var> Context::var(const std::string& name) {
 
 std::optional<ResolvedFunction> Context::try_find_function(const std::string& function_name) {
   if (const auto [pkg, id] = split_package_from_id(function_name); !pkg.empty()) {
-    if (!contains(modules, pkg)) {
+    if (!modules.contains(pkg)) {
       return std::nullopt;
     }
     auto& m = modules.at(pkg);
@@ -152,7 +152,7 @@ std::optional<ResolvedFunction> Context::try_find_function(const std::string& fu
   // Check the most recently registered (longest) names first.
   for (const auto* m : {module, root}) {
     for (auto it = m->imported_modules.rbegin(); it != m->imported_modules.rend(); ++it) {
-      if (!contains(modules, *it)) {
+      if (!modules.contains(*it)) {
         continue;
       }
       auto& im = modules.at(*it);
@@ -169,7 +169,7 @@ ResolvedFunction Context::find_function(const std::string& function_name) {
     return *f;
   }
   if (const auto [pkg, id] = split_package_from_id(function_name);
-      !pkg.empty() && !contains(modules, pkg)) {
+      !pkg.empty() && !modules.contains(pkg)) {
     throw BasicError(fmt::format("Unknown module '{}' calling '{}'", pkg, function_name));
   }
   throw BasicError(fmt::format("Unknown function '{}'", function_name));
@@ -183,7 +183,7 @@ std::filesystem::path Context::import_key(const std::filesystem::path& path) {
 
 
 bool Context::add_source(const std::filesystem::path& path, const std::string& raw_text) {
-  if (contains(sources, path)) {
+  if (sources.contains(path)) {
     return true;
   }
   auto text = raw_text;
@@ -209,7 +209,7 @@ bool Context::add_source(const std::filesystem::path& path) {
 }
 
 std::optional<antlr4::tree::ParseTree*> Context::parseTree(const std::filesystem::path& filename) {
-  if (!contains(sources, filename)) {
+  if (!sources.contains(filename)) {
     return std::nullopt;
   }
   auto& su = sources.at(filename);

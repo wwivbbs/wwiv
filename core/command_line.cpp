@@ -43,7 +43,7 @@ CommandLineArgument::CommandLineArgument(std::string name, char key,
                                          std::string help_text,
                                          std::string default_value,
                                          std::string environment_variable)
-  : name_(std::move(name)), key_(static_cast<char>(std::toupper(key))), help_text_(
+  : name_(std::move(name)), key_(static_cast<char>(std::toupper(static_cast<unsigned char>(key)))), help_text_(
         std::move(help_text)),
     default_value_(std::move(default_value)), environment_variable_(std::move(environment_variable)) {
 }
@@ -147,7 +147,7 @@ bool CommandLineCommand::HandleCommandLineArgument(const std::string& key,
 bool CommandLineCommand::SetCommandLineArgument(const std::string& key, const std::string& value,
                                                 bool default_value) {
   args_.erase(key); // "emplace" doesn't replace, so erase it first.
-  if (!contains(args_allowed_, key)) {
+  if (!args_allowed_.contains(key)) {
     VLOG(1) << "No arg: " << key << " to use for dot argument.";
     return false;
   }
@@ -164,11 +164,11 @@ bool CommandLineCommand::SetCommandLineArgument(const std::string& key, const st
 }
 
 bool CommandLineCommand::contains_arg(const std::string& name) const noexcept {
-  return contains(args_, name);
+  return args_.contains(name);
 }
 
 CommandLineValue CommandLineCommand::arg(const std::string& name) const {
-  if (!contains(args_, name)) {
+  if (!args_.contains(name)) {
     VLOG(1) << "Unknown argument name: " << name << std::endl;
     return CommandLineValue("", true);
   }
@@ -210,11 +210,11 @@ int CommandLineCommand::Parse(int start_pos) {
       }
       continue;
     }
-    if (starts_with(s, "--")) {
+    if (s.starts_with("--")) {
       const auto delims = SplitString(s, "=");
       const auto key = delims[0].substr(2);
       const auto value = (delims.size() > 1) ? delims[1] : "";
-      if (!contains(args_allowed_, key)) {
+      if (!args_allowed_.contains(key)) {
         if (unknown_args_allowed()) {
           continue;
         }
@@ -225,7 +225,7 @@ int CommandLineCommand::Parse(int start_pos) {
       if (s.size() < 2) {
         throw unknown_argument_error("Missing argument letter, args must be -X or --XXXX");
       }
-      const auto letter = static_cast<char>(std::toupper(s[1]));
+      const auto letter = static_cast<char>(std::toupper(static_cast<unsigned char>(s[1])));
       const auto key = ArgNameForKey(letter);
       if (key.empty()) {
         if (unknown_args_allowed()) {
@@ -247,7 +247,7 @@ int CommandLineCommand::Parse(int start_pos) {
         HandleCommandLineArgument(dot_argument_, value);
       }
     } else {
-      if (contains(commands_allowed_, s)) {
+      if (commands_allowed_.contains(s)) {
         // If s is a sub-command, parse it, incrementing our pointer.
         command_ = at(commands_allowed_, s).get();
         i = command_->Parse(++i);
@@ -342,10 +342,10 @@ std::string CommandLineCommand::GetHelp() const {
   ss << program_name << " arguments:" << std::endl;
   auto max_len = 8;
   for (const auto& [_, c] : args_allowed_) {
-    max_len = std::max<size_t>(max_len, c.name_.size());
+    max_len = std::max(max_len, stl::size_int(c.name_));
   }
   for (const auto& a : commands_allowed_) {
-    max_len = std::max<size_t>(max_len, a.second->name().size());
+    max_len = std::max(max_len, stl::size_int(a.second->name()));
   }
 
   for (const auto& [_, c] : args_allowed_) {

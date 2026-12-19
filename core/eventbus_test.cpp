@@ -96,3 +96,41 @@ TEST_F(EventBusTest, Class) {
   b.invoke(MessagePosted{1});
   EXPECT_EQ(2, c.num);
 }
+
+TEST_F(EventBusTest, Class_ByValue) {
+  // The bus keeps its own copy of an instance passed by value, and calls
+  // non-const member functions on it.
+  class Counter {
+  public:
+    explicit Counter(int* total) : total_(total) {}
+    void Method(MessagePosted m) {
+      num_ += m.num;
+      *total_ = num_;
+    }
+
+  private:
+    int num_{0};
+    int* total_;
+  };
+
+  int total = 0;
+  b.add_handler<MessagePosted>(&Counter::Method, Counter(&total));
+  b.invoke(MessagePosted{1});
+  b.invoke(MessagePosted{2});
+  EXPECT_EQ(3, total);
+}
+
+TEST_F(EventBusTest, MutableLambda) {
+  // The bus keeps its own copy of the handler, which may change its own state.
+  int sum = 0;
+  int calls = 0;
+  b.add_handler<MessagePosted>([&sum, n = 0](MessagePosted m) mutable {
+    n += m.num;
+    sum = n;
+  });
+  b.add_handler<MessagePosted>([&calls, c = 0]() mutable { calls = ++c; });
+  b.invoke(MessagePosted{1});
+  b.invoke(MessagePosted{2});
+  EXPECT_EQ(3, sum);
+  EXPECT_EQ(2, calls);
+}

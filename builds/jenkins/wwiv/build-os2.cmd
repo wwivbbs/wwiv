@@ -6,7 +6,7 @@
 @rem BUILD_NUMBER - Jenkins Build number
 @rem
 @rem Installed Software (all via apt)
-@rem   GCC 9.2
+@rem   GCC 15
 @rem   7-Zip [C:\usr\bin\7z.exe]
 @rem   cmake [in PATH]
 @rem 

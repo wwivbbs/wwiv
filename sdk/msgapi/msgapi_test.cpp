@@ -471,7 +471,7 @@ TEST_F(MsgApiNetTest, Hosted_NotSentToSelf) {
   ASSERT_TRUE(area->AddMessage(m, o));
   const auto sent = packets();
   ASSERT_EQ(1u, sent.size());
-  EXPECT_EQ(net_.sysnum, sent.front().nh.fromsys);
+  EXPECT_EQ(net_.sysnum, +sent.front().nh.fromsys);
   EXPECT_EQ((std::vector<uint16_t>{5, 6}), sent.front().list);
 }
 
@@ -506,16 +506,16 @@ TEST_F(MsgApiNetTest, TwoNetworks_SentOnBoth) {
 
   const auto a_packets = packets(net_a.dir);
   ASSERT_EQ(1u, a_packets.size());
-  EXPECT_EQ(2, a_packets.front().nh.tosys);
-  EXPECT_EQ(1, a_packets.front().nh.fromsys);
-  EXPECT_EQ(1, a_packets.front().nh.fromuser);
+  EXPECT_EQ(2, +a_packets.front().nh.tosys);
+  EXPECT_EQ(1, +a_packets.front().nh.fromsys);
+  EXPECT_EQ(1, +a_packets.front().nh.fromuser);
   EXPECT_TRUE(a_packets.front().text().starts_with("TA\0Title\0SYSOP #1\r\n"s));
 
   const auto b_packets = packets(net_b.dir);
   ASSERT_EQ(1u, b_packets.size());
-  EXPECT_EQ(20, b_packets.front().nh.tosys);
-  EXPECT_EQ(10, b_packets.front().nh.fromsys);
-  EXPECT_EQ(1, b_packets.front().nh.fromuser);
+  EXPECT_EQ(20, +b_packets.front().nh.tosys);
+  EXPECT_EQ(10, +b_packets.front().nh.fromsys);
+  EXPECT_EQ(1, +b_packets.front().nh.fromuser);
   EXPECT_TRUE(b_packets.front().text().starts_with("TB\0Title\0SYSOP #1\r\n"s));
   // Both have the same text after the subtype.
   EXPECT_EQ(a_packets.front().text().substr(2), b_packets.front().text().substr(2));
@@ -535,7 +535,7 @@ TEST_F(MsgApiNetTest, LongerThanNetworkLimit_SentWhole) {
 
   const auto sent = packets();
   ASSERT_EQ(1u, sent.size());
-  EXPECT_GT(sent.front().nh.length, net::kMaxNetworkPostLength);
+  EXPECT_GT(+sent.front().nh.length, net::kMaxNetworkPostLength);
   EXPECT_TRUE(sent.front().text().ends_with(body));
 }
 

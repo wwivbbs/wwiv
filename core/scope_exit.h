@@ -19,75 +19,69 @@
 #ifndef INCLUDED_CORE_SCOPE_EXIT_H
 #define INCLUDED_CORE_SCOPE_EXIT_H
 
-#include <functional>
+#include <concepts>
+#include <type_traits>
 #include <utility>
 
 namespace wwiv::core {
 
 /**
- * \short 
+ * \short
  * A general-purpose scope guard to call the exit function <void()> when a scope
  * is exited, either by normal exit or an exception being thrown.
- * \note 
- * This class is not copyable, but is movable.
+ * \note
+ * This class is not copyable or assignable, but is movable. It stores F itself,
+ * so there is no std::function and no heap allocation. Like
+ * std::experimental::scope_exit, which isn't in MSVC.
  *
  * Example use:
  * \code
  *  // We need to call do_cleanup after everything else is done.
- *  auto on_exit = finally([=] { do_cleanup() });
+ *  auto on_exit = finally([=] { do_cleanup(); });
  *  if (!foo()) {
- *    do_something()
- *    return false
+ *    do_something();
+ *    return false;
  *  }
  *  do_something_else();
  *  return true;
- *  \endcode 
+ *  \endcode
  */
-template <class F = std::function<void()>> class ScopeExit final {
+// F& because the destructor calls the stored fn_, an lvalue.
+template <class F>
+  requires std::invocable<F&>
+class [[nodiscard]] ScopeExit final {
 public:
-  ScopeExit() noexcept = default;
+  /** Constructs a scope guard that calls fn when it goes out of scope. */
+  explicit ScopeExit(F fn) noexcept(std::is_nothrow_move_constructible_v<F>)
+      : fn_(std::move(fn)) {}
+
   ScopeExit(const ScopeExit&) = delete;
-  ScopeExit(ScopeExit&& other) noexcept {
-    fn_.swap(other.fn_);
-    invoke_ = other.invoke_;
-  }
-
   ScopeExit& operator=(const ScopeExit&) = delete;
-  ScopeExit& operator=(ScopeExit&& other) noexcept {
-    fn_(std::move(other.fn_));
-    invoke_ = other.invoke_;
-    return *this;
-  }
+  ScopeExit& operator=(ScopeExit&&) = delete;
 
-  /**
-   * Construct a  scope guard with the exit function "<void()>".
-   */
-// GCC seems to display a warning on this, at least in 8.3.  MSVC can handle this in recent
-// builds of the compiler.
-#if defined(_MSC_VER)
-  [[nodiscard]]
-#endif // _MSC_VER
-  explicit ScopeExit(F fn)
-    : fn_(std::move(fn)), invoke_(true) {
-  }
+  // The moved-from guard no longer runs the exit function; this one does.
+  ScopeExit(ScopeExit&& other) noexcept(std::is_nothrow_move_constructible_v<F>)
+      : fn_(std::move(other.fn_)), active_(std::exchange(other.active_, false)) {}
 
-  ~ScopeExit() { if (invoke_) { fn_(); } }
-  void swap(std::function<void()> fn) {
-    invoke_ = false;
-    fn_.swap(fn);
-    if (fn_) {
-      invoke_ = true;
+  ~ScopeExit() {
+    if (active_) {
+      fn_();
     }
   }
 
+  /** The exit function won't be called. */
+  void release() noexcept { active_ = false; }
+
 private:
   F fn_;
-  bool invoke_{false};
+  bool active_{true};
 };
 
-template <class F> [[nodiscard]] auto finally(F&& f) noexcept {
+/** Returns a ScopeExit that calls f when it goes out of scope. */
+template <class F> [[nodiscard]] auto finally(F&& f) {
   return ScopeExit<std::decay_t<F>>{std::forward<F>(f)};
 }
+
 } // namespace
 
 #endif

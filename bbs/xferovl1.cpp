@@ -302,7 +302,7 @@ int read_idz(bool prompt_for_mask, int tempdir) {
   for (auto i = 1; i <= area->number_of_files() && !a()->sess().hangup() && !abort; i++) {
     auto f = area->ReadFile(i);
     const auto fn = f.aligned_filename();
-    if (aligned_wildcard_match(s, fn) && !ends_with(fn, ".COM") && !ends_with(fn, ".EXE")) {
+    if (aligned_wildcard_match(s, fn) && !fn.ends_with(".COM") && !fn.ends_with(".EXE")) {
       if (File::Exists(FilePath(dir.path, f))) {
         if (get_file_idz(f, dir)) {
           count++;

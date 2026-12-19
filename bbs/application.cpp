@@ -58,7 +58,6 @@
 #include "core/eventbus.h"
 #include "core/os.h"
 #include "core/stl.h"
-#include "core/strings-ng.h"
 #include "core/strings.h"
 #include "core/version.h"
 #include "fmt/printf.h"

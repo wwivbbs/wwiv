@@ -22,10 +22,14 @@
 
 #include "core/file_lock.h"
 #include "core/wwivport.h"
+#include <cstdint>
 #include <ctime>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #ifndef MAX_PATH
 #define MAX_PATH 260
@@ -61,24 +65,33 @@ std::filesystem::path FilePath(const std::filesystem::path& directory_name,
  */
 class File final {
 public:
-  // Constants
-  static const int modeDefault;
-  static const int modeUnknown;
-  static const int modeAppend;
-  static const int modeBinary;
-  static const int modeCreateFile;
-  static const int modeReadOnly;
-  static const int modeReadWrite;
-  static const int modeText;
-  static const int modeWriteOnly;
-  static const int modeTruncate;
-  static const int modeExclusive;
+  /**
+   * How to open a file: File::modeReadOnly, File::modeBinary and so on,
+   * combined with |. A scoped enum, so a plain int or a share mode won't
+   * compile in its place. The values are the platform's O_* flags.
+   */
+  enum class Mode : int {};
+  /** Sharing for the open file: one of the File::share* values. */
+  enum class Share : int {};
 
-  static const int shareUnknown;
-  static const int shareDenyReadWrite;
-  static const int shareDenyWrite;
-  static const int shareDenyRead;
-  static const int shareDenyNone;
+  // Constants
+  static const Mode modeDefault;
+  static const Mode modeUnknown;
+  static const Mode modeAppend;
+  static const Mode modeBinary;
+  static const Mode modeCreateFile;
+  static const Mode modeReadOnly;
+  static const Mode modeReadWrite;
+  static const Mode modeText;
+  static const Mode modeWriteOnly;
+  static const Mode modeTruncate;
+  static const Mode modeExclusive;
+
+  static const Share shareUnknown;
+  static const Share shareDenyReadWrite;
+  static const Share shareDenyWrite;
+  static const Share shareDenyRead;
+  static const Share shareDenyNone;
 
   static const int permReadWrite;
 
@@ -103,7 +116,13 @@ public:
   ~File();
 
   // Public Member functions
-  bool Open(int nFileMode = modeDefault, int nShareMode = shareUnknown);
+  /**
+   * Opens the file. On failure, returns the error from the operating system, which
+   * error().message() describes. An expected<void> tests true on success, so
+   * `if (!file.Open(...))` works.
+   */
+  [[nodiscard]] std::expected<void, std::error_code> Open(Mode mode = modeDefault,
+                                                         Share share = shareUnknown);
   void Close() noexcept;
   [[nodiscard]] bool IsOpen() const noexcept;
 
@@ -137,8 +156,6 @@ public:
 
   /** Returns the file path as a std::filesystem path */
   [[nodiscard]] const std::filesystem::path& path() const noexcept { return full_path_name_; }
-
-  [[nodiscard]] std::string last_error() const noexcept { return error_text_; }
 
   // operators
 
@@ -232,8 +249,12 @@ public:
    */
   static bool mkdirs(const File& dir) { return mkdirs(dir.full_pathname()); }
 
-  /** Returns the number of free space in kilobytes. i.e. 1 = 1024 free bytes. */
-  [[nodiscard]] static long freespace_for_path(const std::filesystem::path& p);
+  /**
+   * Returns the free space in kilobytes (1 = 1024 free bytes), or 0 if it
+   * can't be found. int64_t, not long: long is 32 bits on Windows, which
+   * would overflow past 2 TB.
+   */
+  [[nodiscard]] static int64_t freespace_for_path(const std::filesystem::path& p);
   [[nodiscard]] static bool is_directory(const std::filesystem::path& path) noexcept;
 
   /** For debugging and testing only */
@@ -246,8 +267,15 @@ private:
 private:
   int handle_{-1};
   std::filesystem::path full_path_name_;
-  std::string error_text_;
 };
+
+constexpr File::Mode operator|(File::Mode a, File::Mode b) noexcept {
+  return static_cast<File::Mode>(std::to_underlying(a) | std::to_underlying(b));
+}
+constexpr File::Mode operator&(File::Mode a, File::Mode b) noexcept {
+  return static_cast<File::Mode>(std::to_underlying(a) & std::to_underlying(b));
+}
+constexpr File::Mode& operator|=(File::Mode& a, File::Mode b) noexcept { return a = a | b; }
 
 /** Makes a backup of path using a custom suffix with the time and date */
 bool backup_file(const std::filesystem::path& from, int max_backups = 0);

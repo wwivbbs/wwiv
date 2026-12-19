@@ -49,6 +49,7 @@ std::map<int, fsed_command_id> CreateDefaultEditModeKeyMap() {
   map.emplace(COMMAND_HOME, fsed_command_id::cursor_home);
   map.emplace(CA, fsed_command_id::cursor_home);
   map.emplace(CD, fsed_command_id::delete_line);
+  map.emplace(CY, fsed_command_id::delete_line);
   map.emplace(COMMAND_END, fsed_command_id::cursor_end);
   map.emplace(CE, fsed_command_id::cursor_end);
   // Ctrl-End (and the 256+ form used by some key paths) goes to EOF.
@@ -101,14 +102,14 @@ FsedCommands::FsedCommands(Context& ctx, MessageEditorData& data) : ctx_(ctx), d
 }
 
 std::optional<FsedCommand> FsedCommands::get(fsed_command_id id) {
-  if (contains(by_id_, id)) {
+  if (by_id_.contains(id)) {
     return by_id_.at(id);
   }
   return std::nullopt;
 }
 
 std::optional<FsedCommand> FsedCommands::get(const std::string& id) {
-  if (contains(by_name_, id)) {
+  if (by_name_.contains(id)) {
     return by_name_.at(id);
   }
   return std::nullopt;
