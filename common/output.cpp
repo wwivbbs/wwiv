@@ -666,3 +666,42 @@ void Output::rputch(char ch, bool use_buffer_) {
   }
 }
 
+namespace wwiv::common {
+
+std::vector<std::string> wrap_with_label(const std::string& label, const std::string& text,
+                                         int screen_width) {
+  if (screen_width <= 0) {
+    screen_width = 80;
+  }
+  const auto label_width = size_without_colors(label);
+  // The pipe color codes in the label, as "|#2" or "|09", in order.
+  std::string colors;
+  const auto is_digit = [](char c) { return std::isdigit(static_cast<uint8_t>(c)) != 0; };
+  for (std::string::size_type i = 0; i + 2 < label.size(); ++i) {
+    if (label[i] == '|' && (label[i + 1] == '#' || is_digit(label[i + 1])) &&
+        is_digit(label[i + 2])) {
+      colors.append(label, i, 3);
+      i += 2;
+    }
+  }
+  const auto indent = StrCat(colors, std::string(label_width, ' '));
+  const auto text_width = std::max(20, screen_width - 1 - label_width);
+
+  std::vector<std::string> lines;
+  for (const auto& line : WordWrap(text, text_width)) {
+    lines.push_back(StrCat(lines.empty() ? label : indent, line));
+  }
+  if (lines.empty()) {
+    lines.push_back(label);
+  }
+  return lines;
+}
+
+void print_wrapped(Output& out, int screen_width, const std::string& label,
+                   const std::string& text) {
+  for (const auto& line : wrap_with_label(label, text, screen_width)) {
+    out.outstr(StrCat(line, "\r\n"));
+  }
+}
+
+} // namespace wwiv::common

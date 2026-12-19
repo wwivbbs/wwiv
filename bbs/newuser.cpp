@@ -60,8 +60,11 @@
 #include "sdk/phone_numbers.h"
 #include "sdk/status.h"
 #include "sdk/user.h"
+#include "sdk/user_password.h"
 #include "sdk/usermanager.h"
+#include <algorithm>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <sstream>
 
@@ -81,11 +84,11 @@ static bool CreateNewUserRecord();
 bool CanCreateNewUserAccountHere();
 void noabort(const char* file_name);
 bool check_zip(const std::string& zipcode, int mode);
-void VerifyNewUserPassword();
+void VerifyNewUserPassword(const std::string& password);
 void SendNewUserFeedbackIfRequired();
 void ExecNewUserCommand();
 void new_mail();
-bool CheckPasswordComplexity(User* pUser, std::string& password);
+bool CheckPasswordComplexity(const std::string& password);
 
 void input_phone() {
   bool ok = true;
@@ -430,35 +433,75 @@ void input_screensize() {
   a()->sess().num_screen_lines(y);
 }
 
-bool CheckPasswordComplexity(User*, std::string& password) {
-  if (password.length() < 3) {
-    // TODO - the min length should be in wwiv.ini
-    return false;
+/**
+ * Checks password against the wwiv.ini password policy (PW_MIN_LENGTH,
+ * PW_MAX_LENGTH, PW_REQUIRE_*), telling the caller what is wrong if it
+ * does not meet it.
+ */
+bool CheckPasswordComplexity(const std::string& password) {
+  const auto errors = password_policy_errors(a()->password_policy(), password);
+  if (errors.empty()) {
+    return true;
   }
-  return true;
+  bout.nl();
+  for (const auto& e : errors) {
+    bout.print("|#6{}\r\n", e);
+  }
+  return false;
 }
 
-void input_pw(User* pUser) {
-  std::string password;
-  bool ok = true;
-  do {
-    ok = true;
-    password.clear();
+std::optional<std::string> input_new_password(bool confirm, bool allow_cancel) {
+  const auto& policy = a()->password_policy();
+  while (!a()->sess().hangup()) {
     bout.nl();
-    password = bin.input_password("|#3Please enter a new password, 3-8 chars.\r\n", 8);
-
-    if (!CheckPasswordComplexity(pUser, password)) {
-      ok = false;
-      bout.nl(2);
-      bout.outstr("Invalid password.  Try again.\r\n\n");
+    print_wrapped(bout, bout.screen_width(), "|#3",
+                  StrCat("Please enter a new password, ", password_policy_description(policy),
+                         "."));
+    if (allow_cancel) {
+      bout.outstr("|#3Press Enter by itself to keep your current password.\r\n");
     }
-  } while (!ok && !a()->sess().hangup());
-
-  if (ok) {
-    pUser->password(password);
-  } else {
-    bout.outstr("Password not changed.\r\n");
+    auto password = bin.input_password("|#2: ", policy.max_length, policy.case_sensitive);
+    if (a()->sess().hangup()) {
+      break;
+    }
+    if (password.empty() && allow_cancel) {
+      return std::nullopt;
+    }
+    if (!CheckPasswordComplexity(password)) {
+      bout.outstr("|#6Invalid password.  Try again.\r\n");
+      continue;
+    }
+    if (confirm) {
+      const auto password2 =
+          bin.input_password("|#3Repeat password for verification.\r\n|#2: ", policy.max_length,
+                             policy.case_sensitive);
+      if (password != password2) {
+        bout.outstr("\r\n|#6VERIFY FAILED.  Try again.\r\n");
+        continue;
+      }
+    }
+    return password;
   }
+  return std::nullopt;
+}
+
+std::optional<std::string> input_pw() { return input_new_password(false, false); }
+
+bool save_current_user_password(const std::string& password) {
+  // A password change also replaces the plain text userrec::pw, so make sure
+  // the one-time backup of user.lst exists first.
+  if (!backup_user_lst_before_password_hash(a()->config()->datadir())) {
+    LOG(ERROR) << "Not saving the password for user #" << a()->sess().user_num()
+               << " because user.lst could not be backed up first.";
+    return false;
+  }
+  // This also replaces userrec::pw with random characters.
+  if (!set_user_password(a()->user()->data, password, a()->password_policy())) {
+    LOG(ERROR) << "Unable to save the password for user #" << a()->sess().user_num();
+    return false;
+  }
+  a()->WriteCurrentUser();
+  return true;
 }
 
 void input_ansistat() {
@@ -711,17 +754,21 @@ void WriteNewUserInfoToSysopLog() {
 
 }
 
-void VerifyNewUserPassword() {
+void VerifyNewUserPassword(const std::string& password) {
+  const auto& policy = a()->password_policy();
+  const auto expected = policy.case_sensitive ? password : fold_password_case(password);
   bool ok = false;
   do {
     bout.nl(2);
     bout.print("|#9Your User Number: |#2{}\r\n", a()->sess().user_num());
-    bout.print("|#9Your Password:    |#2{}\r\n", a()->user()->password());
+    bout.print("|#9Your Password:    |#2{}\r\n", password);
     bout.nl(1);
     bout.outstr("|#9Please write down this information, and enter your password for verification.\r\n");
     bout.outstr("|#9You will need to know this password in order to change it to something else.\r\n\n");
-    const auto password = bin.input_password(bout.lang().value("PW_PROMPT"), 8);
-    if (password == a()->user()->password()) {
+    const auto entered = bin.input_password(bout.lang().value("PW_PROMPT"),
+                                            std::max(policy.max_length, LEGACY_PASSWORD_MAX_LENGTH),
+                                            policy.case_sensitive);
+    if (entered == expected) {
       ok = true;
     }
   } while (!ok && !a()->sess().hangup());
@@ -1374,10 +1421,32 @@ void newuser() {
   NewUserDataEntry(a()->config()->newuser_config());
 
   bout.nl(4);
-  bout.print("Random password: \"{}\"\r\n\r\n", a()->user()->password());
-  bout.outstr("|#5Do you want a different password (Y/N)? ");
-  if (bin.yesno()) {
-    input_pw(a()->user());
+  // CreateRandomPassword put a random password in userrec::pw. It is hashed
+  // into the user record below, which replaces userrec::pw.
+  auto password = a()->user()->password();
+  a()->user()->password(legacy_password_filler());
+  if (password_meets_policy(a()->password_policy(), password)) {
+    bout.print("Random password: \"{}\"\r\n\r\n", password);
+    bout.outstr("|#5Do you want a different password (Y/N)? ");
+    if (bin.yesno()) {
+      if (auto p = input_pw()) {
+        password = p.value();
+      }
+    }
+  } else if (auto p = input_pw()) {
+    // The random password does not meet this system's password rules.
+    password = p.value();
+  }
+  if (!set_user_password(a()->user()->data, password, a()->password_policy())) {
+    LOG(ERROR) << "Unable to hash the password for a new user.";
+    // TODO: this only fails when there is no random source (see the OS/2 TODO in
+    // core/crypto.cpp). A password over 8 chars is then stored nowhere, so the
+    // new user can't log on until the sysop sets one in wwivconfig's user editor.
+    // Tell the user and ask for a shorter password (or abort) instead.
+    if (ssize(password) <= LEGACY_PASSWORD_MAX_LENGTH) {
+      // Fall back to the legacy field so the user can still log on.
+      a()->user()->password(fold_password_case(password));
+    }
   }
 
   DoNewUserASV();
@@ -1415,7 +1484,7 @@ void newuser() {
             << "IP Address: " << bout.remoteIO()->remote_info().address;
 
   a()->UpdateTopScreen();
-  VerifyNewUserPassword();
+  VerifyNewUserPassword(password);
   SendNewUserFeedbackIfRequired();
   ExecNewUserCommand();
   a()->reset_effective_sl();

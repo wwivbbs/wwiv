@@ -37,6 +37,8 @@
 #include "sdk/qwk_config.h"
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
+#include "sdk/user_password.h"
+#include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include "sdk/wwivcolors.h"
 #include "sdk/acs/expr.h"
@@ -82,7 +84,7 @@ void write_and_log(UIWindow* window, const std::string& m) {
 
 int final_wwiv_config_dat_version() {
   // TODO(rushfan): Update when we add a new version.
-  return kConfigRevisionDisplayFileVariants;
+  return 8;
 }
 
 
@@ -165,6 +167,17 @@ config_upgrade_state_t convert_config_to_52(UIWindow* window, const std::filesys
 }
 
 
+void zero_reserved_user_fields(userrec& u) {
+  memset(u.res_byte, 0, sizeof(u.res_byte));
+  memset(u.res_char, 0, sizeof(u.res_char));
+  memset(u.res_float, 0, sizeof(u.res_float));
+  // The password hash was carved out of the front of res_gp, so clear it too.
+  clear_user_password(u);
+  memset(u.res_gp, 0, sizeof(u.res_gp));
+  memset(u.res_long, 0, sizeof(u.res_long));
+  memset(u.res_short, 0, sizeof(u.res_short));
+}
+
 static bool convert_to_v1(UIWindow* window, Config& config) {
   ShowBanner(window, "Updating to 5.2.1+ format...");
 
@@ -195,12 +208,7 @@ static bool convert_to_v1(UIWindow* window, Config& config) {
 
   // zero out the res_xxx records for good housekeeping.
   for (auto& u : users) {
-    memset(u.res_byte, 0, sizeof(u.res_byte));
-    memset(u.res_char, 0, sizeof(u.res_char));
-    memset(u.res_float, 0, sizeof(u.res_float));
-    memset(u.res_gp, 0, sizeof(u.res_gp));
-    memset(u.res_long, 0, sizeof(u.res_long));
-    memset(u.res_short, 0, sizeof(u.res_short));
+    zero_reserved_user_fields(u);
     memset(u.menu_set, 0, sizeof(u.menu_set));
 
     // Set new defaults.
@@ -607,6 +615,21 @@ bool convert_to_v7(UIWindow* window, Config& config) {
   return true;
 }
 
+// Backs up user.lst once, before this version starts hashing passwords.
+// Hashing replaces the plain text userrec::pw, and UserManager::writeuser
+// overwrites user.lst in place without a backup, so this copy is the only way
+// back to the plain text passwords. It is never overwritten once it exists.
+static bool convert_to_v8(UIWindow* window, Config& config) {
+  ShowBanner(window, "Backing up user.lst before password hashing...");
+  if (!backup_user_lst_before_password_hash(config.datadir())) {
+    messagebox(window, "Unable to back up user.lst before password hashing.");
+    // Leave the revision alone so the backup is tried again next time.
+    return false;
+  }
+  config.config_revision_number(8);
+  return true;
+}
+
 static config_upgrade_state_t ensure_latest_5x_config(UIWindow* window, Config& config) {
   const auto config_revision_number = config.config_revision_number();
   VLOG(1) << "ensure_latest_5x_config: desired version=" << config_revision_number;
@@ -649,6 +672,13 @@ static config_upgrade_state_t ensure_latest_5x_config(UIWindow* window, Config& 
     // Display file random and size variants.
     LOG(INFO) << "ensure_latest_5x_config: converting to v7";
     convert_to_v7(window, config);
+  }
+  // Skip this if v7 could not finish, so wwivconfig retries v7 on its next run.
+  if (config_revision_number < 8 &&
+      config.config_revision_number() >= kConfigRevisionDisplayFileVariants) {
+    // One-time backup of user.lst before passwords are hashed.
+    LOG(INFO) << "ensure_latest_5x_config: converting to v8";
+    convert_to_v8(window, config);
   }
   VLOG(1) << "ensure_latest_5x_config: UPGRADED";
   return config_upgrade_state_t::upgraded;

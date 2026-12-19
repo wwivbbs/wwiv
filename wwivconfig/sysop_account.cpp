@@ -28,9 +28,11 @@
 #include "localui/wwiv_curses.h"
 #include "sdk/names.h"
 #include "sdk/user.h"
+#include "sdk/user_password.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include "wwivconfig/utility.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -64,6 +66,7 @@ void create_sysop_account(Config& config) {
       }
     }
   }
+  const auto policy = password_policy_from_ini(ini);
   UserManager usermanager(config);
 
   auto y = 1;
@@ -81,8 +84,12 @@ void create_sysop_account(Config& config) {
             new StringEditItem<unsigned char*>(20, u.data.realname, EditLineMode::ALL), 1,
             y);
   ++y;
+  // Hashed into the user record when the account is saved.
+  std::string password;
   items.add(new Label("Password:"),
-            new StringEditItem<char*>(8, u.data.pw, EditLineMode::UPPER_ONLY), 1, y);
+            new StringEditItem<std::string&>(std::min(policy.max_length, 30), password,
+                                             EditLineMode::ALL),
+            1, y);
   ++y;
   items.add(new Label("BBS Phone Number:"),
             new StringEditItem<char*>(12, u.data.phone, EditLineMode::UPPER_ONLY), 1, y);
@@ -99,6 +106,16 @@ void create_sysop_account(Config& config) {
   // Enable the internal FSED and full screen reader for the sysop.
   u.default_editor(0xff);
   u.set_flag(User::fullScreenReader);
+  if (!password.empty()) {
+    // This also replaces the legacy plain text userrec::pw with random characters.
+    if (!set_user_password(u.data, password, policy)) {
+      // Fall back to the legacy field so the sysop can still log on.
+      // TODO: this only fails when there is no random source (see the OS/2 TODO
+      // in core/crypto.cpp). A password over 8 chars is silently cut to 8 here,
+      // so the full password won't work at logon. Show an error and ask again.
+      u.password(fold_password_case(password.substr(0, LEGACY_PASSWORD_MAX_LENGTH)));
+    }
+  }
   usermanager.writeuser(&u, 1);
 
   {

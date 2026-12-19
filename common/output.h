@@ -464,6 +464,30 @@ private:
   std::unique_ptr<Language> lang_;
 };
 
+/**
+ * Word wraps text to a screen that is screen_width columns wide (80 if that
+ * is not positive), and returns the lines without line endings.
+ *
+ * The first line starts with label and the text after it starts in the column
+ * after the label's visible width. Each later line starts with all of the pipe
+ * color codes found in label, in order, so the text keeps the label's colors
+ * even if the terminal drops its attribute at a line break. Then it has spaces
+ * for the label's visible width, so the text lines up under the first line.
+ * Lines stop one column short of the screen width, so that a full line is not
+ * wrapped again by the terminal, and the text is never wrapped narrower than 20
+ * columns. Empty text returns just label.
+ */
+[[nodiscard]] std::vector<std::string> wrap_with_label(const std::string& label,
+                                                       const std::string& text, int screen_width);
+
+/**
+ * Displays label followed by text, word wrapped for a screen that is
+ * screen_width columns wide, with a line ending after each line.
+ * See wrap_with_label for the details.
+ */
+void print_wrapped(Output& out, int screen_width, const std::string& label,
+                   const std::string& text);
+
 } // namespace wwiv::common 
 
 // Extern for everyone else.

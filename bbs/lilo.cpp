@@ -62,12 +62,17 @@
 #include "sdk/filenames.h"
 #include "sdk/names.h"
 #include "sdk/status.h"
+#include "sdk/user_password.h"
+#include "sdk/usermanager.h"
 #include "sdk/net/networks.h"
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 using std::chrono::duration;
 using std::chrono::duration_cast;
@@ -223,15 +228,121 @@ bool VerifyPhoneNumber() {
   return true;
 }
 
-static bool VerifyPassword(const std::string& remote_password) {
+namespace {
+// The password a caller logged on with, and where it was checked.
+struct logon_password_t {
+  std::string password;
+  password_check_t check;
+};
+} // namespace
+
+/**
+ * Checks the password from SSH, if any, then asks for it. The password is
+ * read as typed and checked against the user's hashed password, or the
+ * legacy userrec::pw (ignoring case) if the user does not have one yet.
+ */
+static std::optional<logon_password_t> VerifyPassword(const std::string& remote_password) {
   a()->UpdateTopScreen();
 
-  if (!remote_password.empty() && remote_password == a()->user()->password()) {
-    return true;
+  const auto& policy = a()->password_policy();
+  const auto& user = a()->user()->data;
+  if (!remote_password.empty()) {
+    if (const auto r = check_user_password(user, remote_password, policy); r.ok) {
+      return logon_password_t{remote_password, r};
+    }
   }
 
-  const auto password = bin.input_password(bout.lang().value("PW_PROMPT"), 8);
-  return password == a()->user()->password();
+  const auto max_length = std::max(policy.max_length, LEGACY_PASSWORD_MAX_LENGTH);
+  auto password = bin.input_password(bout.lang().value("PW_PROMPT"), max_length, true);
+  if (const auto r = check_user_password(user, password, policy); r.ok) {
+    return logon_password_t{std::move(password), r};
+  }
+  return std::nullopt;
+}
+
+/**
+ * Makes sure the one-time backup of user.lst exists before a password hash is
+ * written. wwivconfig makes this backup when it upgrades the config, but the
+ * BBS can run the new version without wwivconfig having been run first.
+ * Returns false if the backup is missing and could not be made.
+ */
+static bool EnsureUserLstBackupBeforePasswordHash(int usernum) {
+  if (backup_user_lst_before_password_hash(a()->config()->datadir())) {
+    return true;
+  }
+  // Skip the hash update for this logon, so no plain text password is
+  // replaced until the backup exists. The update is tried again at the
+  // next logon.
+  LOG(ERROR) << "Not updating the password hash for user #" << usernum
+             << " because user.lst could not be backed up first.";
+  return false;
+}
+
+/**
+ * Called after a good logon. If the password does not meet the wwiv.ini
+ * password policy, offers (PW_PROMPT_UPGRADE) or requires (PW_FORCE_UPGRADE)
+ * a new one. Otherwise moves a legacy password into hashed storage, or
+ * rehashes it if PW_HASH_ITERATIONS was raised.
+ */
+static void UpdateLogonPassword(const logon_password_t& p) {
+  const auto& policy = a()->password_policy();
+  const auto usernum = a()->sess().user_num();
+
+  const auto action = logon_password_action(policy, p.password, p.check);
+  if (action == logon_password_action_t::offer_upgrade ||
+      action == logon_password_action_t::require_upgrade) {
+    bout.nl();
+    bout.outstr("|#6Your password does not meet this system's password rules.\r\n");
+    auto change = action == logon_password_action_t::require_upgrade;
+    if (!change) {
+      // Leaving it unchanged is always allowed (unless PW_FORCE_UPGRADE=Y),
+      // and the user is asked again at the next logon.
+      print_wrapped(bout, bout.screen_width(), "|#9Rules: |#2",
+                    password_policy_description(policy));
+      bout.outstr("|#5Upgrade your password now (N = leave it unchanged)? ");
+      change = bin.yesno();
+      if (!change) {
+        bout.outstr("|#9Password left unchanged.\r\n");
+      }
+    }
+    if (change) {
+      const auto allow_cancel = action == logon_password_action_t::offer_upgrade;
+      if (const auto password = input_new_password(true, allow_cancel)) {
+        if (save_current_user_password(password.value())) {
+          bout.outstr("\r\n|#1Password changed.\r\n\n");
+          sysoplog("Changed Password at logon.");
+          return;
+        }
+        bout.outstr("\r\n|#6Unable to save your password.\r\n\n");
+      }
+    }
+    // A legacy password is left as it is, so the user is asked again at the
+    // next logon.
+    return;
+  }
+
+  if (action == logon_password_action_t::migrate) {
+    // This also replaces the legacy plain text userrec::pw with random
+    // characters.
+    if (!EnsureUserLstBackupBeforePasswordHash(usernum)) {
+      return;
+    }
+    if (migrate_legacy_password(a()->user()->data, p.password, policy.iterations)) {
+      a()->WriteCurrentUser();
+      LOG(INFO) << "Moved the password for user #" << usernum << " to hashed storage.";
+    } else {
+      LOG(ERROR) << "Unable to move the password for user #" << usernum << " to hashed storage.";
+    }
+    return;
+  }
+
+  if (action == logon_password_action_t::rehash) {
+    if (rehash_user_password(a()->user()->data, p.password, policy.iterations)) {
+      a()->WriteCurrentUser();
+    } else {
+      LOG(ERROR) << "Unable to rehash the password for user #" << usernum;
+    }
+  }
 }
 
 static bool VerifySysopPassword() {
@@ -368,10 +479,12 @@ void getuser() {
     std::string remote_password;
     if (first_time) {
       remote_username = ToStringUpperCase(bout.remoteIO()->remote_info().username);
-      remote_password = ToStringUpperCase(bout.remoteIO()->remote_info().password);
+      // Passwords may be case sensitive, so use it as the caller typed it.
+      remote_password = bout.remoteIO()->remote_info().password;
       first_time = false;
     }
     const auto usernum = ShowLoginAndGetUserNumber(remote_username);
+    std::optional<logon_password_t> logon_password;
     if (usernum > 0) {
       a()->sess().user_num(static_cast<uint16_t>(usernum));
       a()->ReadCurrentUser();
@@ -386,7 +499,8 @@ void getuser() {
         logon_guest();
       } else {
         a()->sess().effective_sl(a()->config()->newuser_sl());
-        if (!VerifyPassword(remote_password)) {
+        logon_password = VerifyPassword(remote_password);
+        if (!logon_password) {
           ok = false;
         }
 
@@ -404,6 +518,9 @@ void getuser() {
       if (ok) {
         a()->reset_effective_sl();
         changedsl();
+        if (logon_password) {
+          UpdateLogonPassword(logon_password.value());
+        }
       } else {
         DoFailedLoginAttempt();
       }

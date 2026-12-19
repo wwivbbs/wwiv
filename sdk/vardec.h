@@ -206,8 +206,22 @@ struct userrec {
   char res_float[16];
   // last used IP Address.
   wwiv::core::ip_address last_address;
+  // Password hash, see sdk/user_password.h. These 53 bytes came out of the
+  // old 94 byte res_gp, so a user record that was never given a hashed
+  // password reads as pw_hash_version == 0 (use the legacy pw field). Any
+  // other contents that are not a known version, a sane iteration count, and
+  // a non-zero salt and hash are also treated as no hash.
+  // 0 = no hash, 1 = PBKDF2-HMAC-SHA256 of the password as typed,
+  // 2 = PBKDF2-HMAC-SHA256 of the upper cased password.
+  uint8_t pw_hash_version;
+  // PBKDF2 iteration count
+  uint32_t pw_hash_iterations;
+  // per user random salt
+  uint8_t pw_salt[16];
+  // PBKDF2-HMAC-SHA256 derived key
+  uint8_t pw_hash[32];
   // reserved for whatever
-  char res_gp[94];
+  char res_gp[41];
 
   uint16_t qwk_max_msgs;
   uint16_t qwk_max_msgs_per_sub;
@@ -1044,6 +1058,11 @@ struct instancerec {
 
 static_assert(sizeof(wwiv::core::ip_address) == 16, "wwiv::core::ip_address == 16");
 static_assert(sizeof(userrec) == 1024, "userrec == 1024");
+static_assert(offsetof(userrec, pw_hash_version) + 53 == offsetof(userrec, res_gp),
+              "userrec password hash fields are 53 bytes");
+static_assert(offsetof(userrec, res_gp) + sizeof(userrec::res_gp) ==
+                  offsetof(userrec, qwk_max_msgs),
+              "userrec::res_gp ends where it used to");
 static_assert(sizeof(slrec) == 14, "slrec == 14");
 static_assert(sizeof(valrec) == 8, "valrec == 8");
 static_assert(sizeof(arcrec) == 336, "arcrec == 336");

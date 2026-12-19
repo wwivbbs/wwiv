@@ -19,6 +19,7 @@
 #ifndef INCLUDED_WWIVCONFIG_CONVERT_H
 #define INCLUDED_WWIVCONFIG_CONVERT_H
 
+#include "sdk/vardec.h"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -34,6 +35,14 @@ namespace wwiv::wwivconfig::convert {
 enum class ShouldContinue { CONTINUE, EXIT };
 
 enum class config_upgrade_state_t { already_latest, upgraded };
+
+/**
+ * Zeroes the reserved fields of a user record during the 5.2.1 upgrade. That
+ * includes the password hash fields that now sit where res_gp used to start,
+ * so that old contents there do not look like a password hash.
+ */
+void zero_reserved_user_fields(userrec& u);
+
 bool ensure_offsets_are_updated(local::ui::UIWindow* window, const sdk::Config430&);
 bool convert_config_424_to_430(local::ui::UIWindow* window, const std::filesystem::path& config_filename);
 config_upgrade_state_t convert_config_to_52(local::ui::UIWindow* window, const std::filesystem::path& config_filename);

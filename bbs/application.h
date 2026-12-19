@@ -22,6 +22,7 @@
 #include "bbs/runnable.h"
 #include "common/exceptions.h"
 #include "core/stl.h"
+#include "sdk/user_password.h"
 
 #include <chrono>
 #include <filesystem>
@@ -179,6 +180,11 @@ public:
   void reset_effective_sl();
 
   [[nodiscard]] int GetChatNameSelectionColor() const { return chatname_color_; }
+
+  /** The password rules from wwiv.ini (PW_MIN_LENGTH, PW_MAX_LENGTH, etc). */
+  [[nodiscard]] const wwiv::sdk::password_policy_t& password_policy() const noexcept {
+    return password_policy_;
+  }
 
   [[nodiscard]] int GetMessageColor() const { return message_color_; }
 
@@ -358,6 +364,7 @@ public:
   // Data from system_operation_rec, make it public for now, and add
   // accessors later on.
   int chatname_color_{0};
+  wwiv::sdk::password_policy_t password_policy_{};
   int message_color_{0};
 
   uint16_t forced_read_subnum_{0};

@@ -21,6 +21,7 @@
 #include "sdk/user.h"
 
 #include "gtest/gtest.h"
+#include <cstring>
 
 using namespace wwiv::sdk;
 
@@ -250,6 +251,10 @@ TEST(UserTest, CopySysopEditableFieldsFrom) {
   disk.set_inact(User::userInactive);
   disk.set_name("NEWHANDLE");
   disk.password("NEWPASS");
+  disk.data.pw_hash_version = 1;
+  disk.data.pw_hash_iterations = 210000;
+  memset(disk.data.pw_salt, 0x11, sizeof(disk.data.pw_salt));
+  memset(disk.data.pw_hash, 0x22, sizeof(disk.data.pw_hash));
   disk.real_name("New Real Name");
   disk.city("Springfield");
   disk.note("Sysop note");
@@ -269,6 +274,11 @@ TEST(UserTest, CopySysopEditableFieldsFrom) {
   EXPECT_TRUE(session.inactive());
   EXPECT_EQ("NEWHANDLE", session.name());
   EXPECT_EQ("NEWPASS", session.password());
+  // The password hash comes from disk with the password.
+  EXPECT_EQ(1, session.data.pw_hash_version);
+  EXPECT_EQ(210000u, session.data.pw_hash_iterations);
+  EXPECT_EQ(0x11, session.data.pw_salt[15]);
+  EXPECT_EQ(0x22, session.data.pw_hash[31]);
   EXPECT_EQ("New Real Name", session.real_name_or_empty());
   EXPECT_EQ("Springfield", session.city());
   EXPECT_EQ("Sysop note", session.note());
