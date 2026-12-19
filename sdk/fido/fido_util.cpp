@@ -52,14 +52,19 @@ std::string packet_name(const DateTime& dt) {
 
 std::string bundle_name(const wwiv::sdk::fido::FidoAddress& source,
                         const wwiv::sdk::fido::FidoAddress& dest, const std::string& extension) {
-  const int16_t net = source.net() - dest.net();
-  const uint16_t node = source.node() - dest.node();
+  // Use unsigned 16-bit values so that a negative difference is not
+  // sign-extended to eight hex digits when passed to sprintf.
+  const auto net = static_cast<uint16_t>(source.net() - dest.net());
+  const auto node = static_cast<uint16_t>(source.node() - dest.node());
 
   return fmt::sprintf("%04.4x%04.4x.%s", net, node, extension);
 }
 
 std::string net_node_name(const FidoAddress& dest, const std::string& extension) {
-  return fmt::sprintf("%04.4x%04.4x.%s", dest.net(), dest.node(), extension);
+  // Net and node numbers above 32767 are negative int16_t values, so format
+  // them as unsigned 16-bit values to keep each one at four hex digits.
+  return fmt::sprintf("%04.4x%04.4x.%s", static_cast<uint16_t>(dest.net()),
+                      static_cast<uint16_t>(dest.node()), extension);
 }
 
 std::string flo_name(const FidoAddress& dest, fido_bundle_status_t status) {
@@ -127,8 +132,8 @@ static std::string control_file_extension(fido_bundle_status_t status) {
 
 std::string control_file_name(const wwiv::sdk::fido::FidoAddress& dest,
                               fido_bundle_status_t status) {
-  const auto net = dest.net();
-  const auto node = dest.node();
+  const auto net = static_cast<uint16_t>(dest.net());
+  const auto node = static_cast<uint16_t>(dest.node());
 
   const auto ext = control_file_extension(status);
   return fmt::sprintf("%04.4x%04.4x.%s", net, node, ext);
