@@ -27,8 +27,21 @@
 #include "sdk/filenames.h"
 #include "sdk/subxtr.h"
 #include "sdk/net/subscribers.h"
+#include <cctype>
+#include <cerrno>
 #include <string>
 #include <utility>
+
+#ifdef _WIN32
+#include "core/wwiv_windows.h"
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif  // __linux__
+#endif  // _WIN32
 
 using namespace wwiv::core;
 using namespace wwiv::stl;
@@ -522,6 +535,90 @@ std::string create_pend(const std::filesystem::path& directory, bool local, char
   }
   LOG(ERROR) << "all attempts failed to create_pend";
   return "";
+}
+
+// Renames "from" to "to" only if "to" does not already exist. Unlike
+// File::Rename, which replaces an existing destination on POSIX systems, this
+// never overwrites another pending file.
+static bool rename_no_replace(const std::filesystem::path& from,
+                              const std::filesystem::path& to) {
+#ifdef _WIN32
+  // MoveFile fails if the destination exists.
+  return MoveFileW(from.c_str(), to.c_str()) != 0;
+#else
+#if defined(__linux__)
+  // renameat2 with RENAME_NOREPLACE fails with EEXIST if the destination
+  // exists, and is atomic, so the file is never visible under both names.
+  if (::syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(),
+                RENAME_NOREPLACE) == 0) {
+    return true;
+  }
+  if (errno != ENOSYS && errno != EINVAL) {
+    // EEXIST, or the source is gone, or another error.
+    return false;
+  }
+  // Old kernel or file system without renameat2; fall through.
+#endif  // __linux__
+  // Creating a hard link fails with EEXIST if the destination exists, which
+  // claims the name atomically. Removing the source afterwards leaves only
+  // the new name.
+  if (::link(from.c_str(), to.c_str()) != 0) {
+    if (errno != EPERM && errno != EMLINK && errno != EOPNOTSUPP && errno != ENOTSUP &&
+        errno != ENOSYS) {
+      return false;
+    }
+    // The file system does not support hard links. Fall back to checking the
+    // destination first; BBS instances never write the same pX.### file.
+    if (File::Exists(to)) {
+      return false;
+    }
+    return File::Rename(from, to);
+  }
+  if (::unlink(from.c_str()) != 0) {
+    // Could not remove the source, so undo the link and leave it for later.
+    ::unlink(to.c_str());
+    return false;
+  }
+  return true;
+#endif  // _WIN32
+}
+
+bool flush_bbs_instance_file(const std::filesystem::path& filename) {
+  const auto name = filename.filename().string();
+  // Only per-instance files, p0.### and p1.###, are renamed. Without an
+  // instance number the BBS writes p0.net and p1.net directly.
+  if (name.size() < 6 || name[0] != 'p' || (name[1] != '0' && name[1] != '1') ||
+      name[2] != '.') {
+    return false;
+  }
+  for (auto i = 3u; i < name.size(); i++) {
+    if (!std::isdigit(static_cast<unsigned char>(name[i]))) {
+      return false;
+    }
+  }
+  if (!File::Exists(filename)) {
+    return false;
+  }
+
+  const auto directory = filename.parent_path();
+  for (int i = 0; i < 1000; i++) {
+    // Same naming convention as rename_pend, with 'b' for the BBS.
+    const auto new_filename = FilePath(directory, fmt::format("p{}-b-{}.net", name[1], i));
+    if (File::Exists(new_filename)) {
+      continue;
+    }
+    if (rename_no_replace(filename, new_filename)) {
+      VLOG(1) << "renamed file: '" << filename << "' to: '" << new_filename << "'";
+      return true;
+    }
+    if (!File::Exists(filename)) {
+      // Another process renamed it first.
+      return false;
+    }
+  }
+  // Leave it as pX.###; networkc --process_instance renames it at logoff.
+  LOG(WARNING) << "Unable to rename pending file: " << filename;
+  return false;
 }
 
 std::string main_type_name(uint16_t typ) {

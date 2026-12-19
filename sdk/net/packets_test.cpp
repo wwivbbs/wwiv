@@ -216,3 +216,73 @@ TEST_F(PacketsTest, PacketFileReader_Smoke) {
   const auto num = std::count_if(iter2, end, [](NetPacket) { return true; });
   EXPECT_EQ(3, num);
 }
+
+class FlushBbsInstanceFileTest : public testing::Test {
+public:
+  std::filesystem::path Path(const std::string& name) const {
+    return dir_.TempDir() / "net" / name;
+  }
+
+  void Create(const std::string& name, const std::string& contents) {
+    dir_.Mkdir("net");
+    dir_.CreateTempFile("net/" + name, contents);
+  }
+
+  std::string Read(const std::string& name) const { return dir_.ReadFile(Path(name)); }
+
+  wwiv::core::test::FileHelper dir_;
+};
+
+TEST_F(FlushBbsInstanceFileTest, RenamesRemoteInstanceFile) {
+  Create("p1.001", "remote packet");
+  EXPECT_TRUE(flush_bbs_instance_file(Path("p1.001")));
+  EXPECT_FALSE(File::Exists(Path("p1.001")));
+  EXPECT_EQ("remote packet", Read("p1-b-0.net"));
+}
+
+TEST_F(FlushBbsInstanceFileTest, RenamesLocalInstanceFile) {
+  Create("p0.042", "local packet");
+  EXPECT_TRUE(flush_bbs_instance_file(Path("p0.042")));
+  EXPECT_FALSE(File::Exists(Path("p0.042")));
+  EXPECT_EQ("local packet", Read("p0-b-0.net"));
+  EXPECT_FALSE(File::Exists(Path("p1-b-0.net")));
+}
+
+TEST_F(FlushBbsInstanceFileTest, DoesNotOverwriteExistingPendingFile) {
+  Create("p1-b-0.net", "earlier packet");
+  Create("p1.002", "new packet");
+  EXPECT_TRUE(flush_bbs_instance_file(Path("p1.002")));
+  EXPECT_EQ("earlier packet", Read("p1-b-0.net"));
+  EXPECT_EQ("new packet", Read("p1-b-1.net"));
+  EXPECT_FALSE(File::Exists(Path("p1.002")));
+}
+
+TEST_F(FlushBbsInstanceFileTest, SuccessiveFlushesUseDistinctNames) {
+  Create("p1.001", "first");
+  EXPECT_TRUE(flush_bbs_instance_file(Path("p1.001")));
+  Create("p1.001", "second");
+  EXPECT_TRUE(flush_bbs_instance_file(Path("p1.001")));
+  EXPECT_EQ("first", Read("p1-b-0.net"));
+  EXPECT_EQ("second", Read("p1-b-1.net"));
+}
+
+TEST_F(FlushBbsInstanceFileTest, LeavesNonInstanceFilesAlone) {
+  Create("p1.net", "direct");
+  EXPECT_FALSE(flush_bbs_instance_file(Path("p1.net")));
+  EXPECT_EQ("direct", Read("p1.net"));
+
+  Create("p1.00a", "odd");
+  EXPECT_FALSE(flush_bbs_instance_file(Path("p1.00a")));
+  EXPECT_TRUE(File::Exists(Path("p1.00a")));
+
+  Create("local.net", "local");
+  EXPECT_FALSE(flush_bbs_instance_file(Path("local.net")));
+  EXPECT_TRUE(File::Exists(Path("local.net")));
+  EXPECT_FALSE(File::Exists(Path("p1-b-0.net")));
+}
+
+TEST_F(FlushBbsInstanceFileTest, MissingFileIsNotAnError) {
+  dir_.Mkdir("net");
+  EXPECT_FALSE(flush_bbs_instance_file(Path("p1.001")));
+  EXPECT_FALSE(File::Exists(Path("p1-b-0.net")));
+}
