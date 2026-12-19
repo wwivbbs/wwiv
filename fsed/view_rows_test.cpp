@@ -248,3 +248,43 @@ TEST(ViewRows, PasteBurstOnlyFiresAfterAQueuedRun) {
   // Only once.
   EXPECT_FALSE(b.drained(false));
 }
+
+// Same layout as above: edit rows 6-21 (lines_end 22).
+TEST(ViewRows, ClickMapsToDocumentLineAndColumn) {
+  const auto p = editor_pos_for_click(10, 6, 0, 6, 22, 50);
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(0, p->line);
+  EXPECT_EQ(9, p->x);
+
+  const auto bottom = editor_pos_for_click(1, 21, 0, 6, 22, 50);
+  ASSERT_TRUE(bottom.has_value());
+  EXPECT_EQ(15, bottom->line);
+  EXPECT_EQ(0, bottom->x);
+}
+
+TEST(ViewRows, ClickUsesScrollOffset) {
+  // Scrolled down so line 30 is on the top edit row.
+  const auto p = editor_pos_for_click(5, 8, 30, 6, 22, 100);
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(32, p->line);
+  EXPECT_EQ(4, p->x);
+}
+
+TEST(ViewRows, ClickOutsideEditAreaIgnored) {
+  EXPECT_FALSE(editor_pos_for_click(10, 1, 0, 6, 22, 50).has_value());  // header
+  EXPECT_FALSE(editor_pos_for_click(10, 5, 0, 6, 22, 50).has_value());  // top bar
+  EXPECT_FALSE(editor_pos_for_click(10, 22, 0, 6, 22, 50).has_value()); // status bar
+  EXPECT_FALSE(editor_pos_for_click(10, 23, 0, 6, 22, 50).has_value()); // command line
+  EXPECT_FALSE(editor_pos_for_click(0, 10, 0, 6, 22, 50).has_value());  // bad column
+}
+
+TEST(ViewRows, ClickBelowDocumentLandsOnLastLine) {
+  const auto p = editor_pos_for_click(40, 20, 0, 6, 22, 3);
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(2, p->line);
+  EXPECT_EQ(39, p->x);
+
+  const auto empty = editor_pos_for_click(40, 20, 0, 6, 22, 0);
+  ASSERT_TRUE(empty.has_value());
+  EXPECT_EQ(0, empty->line);
+}

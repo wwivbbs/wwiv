@@ -20,6 +20,7 @@
 #include "common/context.h"
 #include "common/input.h"
 #include "common/ansi_keys.h"
+#include "common/mouse.h"
 #include "common/output.h"
 #include "core/eventbus.h"
 #include "core/log.h"
@@ -323,6 +324,22 @@ int Input::bgetch_event(numlock_status_t numlock_mode) {
 }
 
 int Input::bgetch_handle_escape(int key) {
+  // True if a byte arrives (or is already waiting) within timeout.
+  const auto wait_for_input = [this](std::chrono::milliseconds timeout) -> bool {
+    const auto start = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - start < timeout) {
+      bus().invoke<CheckForHangupEvent>();
+      if (sess().hangup()) {
+        return false;
+      }
+      if (bkbhitraw()) {
+        return true;
+      }
+      bus().invoke<GiveupTimeslices>();
+    }
+    return bkbhitraw();
+  };
+
   // Read one more byte of an ESC sequence, waiting up to one second.
   // Returns -1 on timeout or hangup.
   const auto read_next = [this]() -> int {
@@ -333,7 +350,10 @@ int Input::bgetch_handle_escape(int key) {
         return -1;
       }
       if (bkbhitraw()) {
-        return static_cast<int>(getkey(true));
+        // getkey returns char, which is signed, so bytes >= 0x80 (legacy
+        // mouse coordinates past column 95, for example) come back
+        // negative.  Return them as 0..255 so only a timeout is < 0.
+        return static_cast<unsigned char>(getkey(true));
       }
       bus().invoke<GiveupTimeslices>();
     }
@@ -367,18 +387,66 @@ int Input::bgetch_handle_escape(int key) {
   }
   seq.push_back(static_cast<char>(key));
 
-  // Parameter bytes are 0x30-0x3F (digits, ';', '?'). Keep reading until a
-  // CSI final byte so trailing '~' (and modifiers like "3;2~") are consumed
-  // instead of leaking into the next keypress.
+  // Parameter bytes are 0x30-0x3F (digits, ';', '?', '<'). Keep reading
+  // until a CSI final byte so trailing '~' (and modifiers like "3;2~") are
+  // consumed instead of leaking into the next keypress.  The limit is long
+  // enough for an SGR mouse report on a very wide screen.
   while (!is_csi_final(static_cast<unsigned char>(seq.back()))) {
     key = read_next();
     if (key < 0) {
       return 0; // incomplete CSI; do not treat as ESC
     }
     seq.push_back(static_cast<char>(key));
-    if (seq.size() > 16) {
+    if (seq.size() > 32) {
       return 0;
     }
+  }
+
+  // Older mouse report: ESC [ M then three raw bytes, from a terminal that
+  // honors mode 1000 but not 1006.
+  if (seq.size() == 2 && seq[0] == OB && seq[1] == 'M') {
+    if (mouse_reporting()) {
+      const auto b = read_next();
+      const auto x = b < 0 ? -1 : read_next();
+      const auto y = x < 0 ? -1 : read_next();
+      if (y < 0) {
+        return 0;
+      }
+      if (const auto e = decode_legacy_mouse_bytes(b, x, y)) {
+        last_mouse_event_ = *e;
+        return COMMAND_MOUSE;
+      }
+      return 0;
+    }
+    // Reporting is off, but this session turned it on at some point, so
+    // the terminal may still be sending a click it made just before the
+    // "off" reached it.  A late report's three bytes are already on their
+    // way, so wait only briefly for each; a function key that sends
+    // ESC [ M (SCO-style F1) with nothing after it is left alone.
+    if (mouse_reporting_used()) {
+      if (!wait_for_input(std::chrono::milliseconds(250))) {
+        return parse_ansi_escape_sequence(seq);
+      }
+      read_next(); // button byte, not needed since the report is dropped
+      const auto x = wait_for_input(std::chrono::milliseconds(250)) ? read_next() : -1;
+      const auto y = x >= 0 && wait_for_input(std::chrono::milliseconds(250)) ? read_next() : -1;
+      if (y < 0) {
+        return 0;
+      }
+      // Dropped either way: reporting is off.
+      return 0;
+    }
+  }
+
+  // SGR mouse report: ESC [ < b ; x ; y M (press) or m (release).  Always
+  // consume it; only report it while a screen has mouse reporting on, so a
+  // late report after the screen closed is dropped instead of typed.
+  if (seq.size() > 1 && seq[0] == OB && seq[1] == '<') {
+    if (const auto e = parse_sgr_mouse_sequence(seq); e && mouse_reporting()) {
+      last_mouse_event_ = *e;
+      return COMMAND_MOUSE;
+    }
+    return 0;
   }
   return parse_ansi_escape_sequence(seq);
 }
