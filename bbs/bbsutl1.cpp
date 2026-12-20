@@ -251,11 +251,234 @@ std::tuple<uint16_t, uint16_t> parse_wwivnet_email_info(const std::string& email
   return std::make_tuple(static_cast<uint16_t>(0), static_cast<uint16_t>(0));
 }
 
+// Returns true if s is a full zone:net/node[/point][@domain] FTN address.
+// Requiring the "zone:" part keeps WWIVnet ("1@50"), Internet, and local
+// addresses from being mistaken for FTN addresses.
+static bool parse_full_ftn_address(const std::string& s, fido::FidoAddress& out) {
+  if (s.empty() || !std::isdigit(static_cast<unsigned char>(s.front()))) {
+    return false;
+  }
+  const auto colon = s.find(':');
+  const auto slash = s.find('/');
+  if (colon == std::string::npos || slash == std::string::npos || colon > slash) {
+    return false;
+  }
+  for (const auto ch : s) {
+    if (std::isspace(static_cast<unsigned char>(ch))) {
+      return false;
+    }
+  }
+  // A trailing '@' leaves an empty domain, which has_domain() reports as none.
+  if (s.back() == '@') {
+    return false;
+  }
+  const auto a = fido::try_parse_fidoaddr(s);
+  if (!a || a->zone() <= 0 || a->net() < 0 || a->node() < 0 || a->point() < 0) {
+    return false;
+  }
+  if (a->has_domain()) {
+    // FTN domains are short names without periods (FSC-0045), unlike Internet
+    // domains such as "example.com".
+    const auto& d = a->domain();
+    if (d.empty() || d.size() > 8 || d.find('.') != std::string::npos) {
+      return false;
+    }
+  }
+  out = a.value();
+  return true;
+}
+
+std::optional<ftn_email_input_t> parse_ftn_email_input(const std::string& input) {
+  auto s = StringTrim(input);
+  if (s.empty()) {
+    return std::nullopt;
+  }
+
+  ftn_email_input_t result;
+  // Strip a trailing legacy "@32765" (with or without a space before it).
+  if (s.ends_with(FTN_FAKE_OUTBOUND_ADDRESS)) {
+    result.legacy = true;
+    s = StringTrim(s.substr(0, s.size() - std::strlen(FTN_FAKE_OUTBOUND_ADDRESS)));
+  }
+
+  fido::FidoAddress addr;
+  // Bare address: "1:13/0", "1:13/0.1", "1:13/0@fidonet".
+  if (parse_full_ftn_address(s, addr)) {
+    result.address = addr;
+    return result;
+  }
+
+  // "Name (address)" or "(address)".
+  if (s.ends_with(')')) {
+    if (const auto open = s.rfind('('); open != std::string::npos) {
+      const auto inner = StringTrim(s.substr(open + 1, s.size() - open - 2));
+      if (parse_full_ftn_address(inner, addr)) {
+        result.recipient_name = StringTrim(s.substr(0, open));
+        result.address = addr;
+        return result;
+      }
+    }
+    return std::nullopt;
+  }
+
+  if (result.legacy) {
+    // Legacy syntax always uses parentheses; leave anything else alone.
+    return std::nullopt;
+  }
+
+  // "Name @ address" or "Name@address".  Use the first '@' so that a domain
+  // suffix on the address ("Name @ 1:13/0@fidonet") stays with the address.
+  if (const auto at = s.find('@'); at != std::string::npos && at > 0) {
+    const auto name = StringTrim(s.substr(0, at));
+    const auto rest = StringTrim(s.substr(at + 1));
+    if (!name.empty() && name.find('(') == std::string::npos &&
+        parse_full_ftn_address(rest, addr)) {
+      result.recipient_name = name;
+      result.address = addr;
+      return result;
+    }
+  }
+  return std::nullopt;
+}
+
+// Removes pipe color codes, control characters, and parentheses from a
+// recipient name so that "name (address)" stays parseable downstream and
+// nodelist data cannot inject color codes into prompts.
+static std::string sanitize_ftn_recipient_name(const std::string& name) {
+  std::string out;
+  for (const auto ch : stripcolors(name)) {
+    if (ch == '(' || ch == ')' || static_cast<unsigned char>(ch) < ' ') {
+      continue;
+    }
+    out.push_back(ch);
+  }
+  out = StringTrim(out);
+  // FTS-0001 limits the recipient name to 36 characters.
+  if (out.size() > 36) {
+    out.resize(36);
+    out = StringTrim(out);
+  }
+  return out;
+}
+
+// Builds the "name (address)" form that email.cpp and networkf expect.
+static std::string ftn_net_email_name(const std::string& name, const fido::FidoAddress& addr) {
+  return StrCat(name, " (", addr.as_string(addr.has_domain(), true), ")");
+}
+
+// Handles simplified FTN NetMail addresses.  Returns nullopt if the input is
+// not a simplified FTN address (or is the legacy syntax), so the caller can
+// continue with the existing parsing.
+static std::optional<std::tuple<uint16_t, uint16_t>> try_parse_simplified_ftn_email(
+    const std::string& email_address) {
+  const auto parsed = parse_ftn_email_input(email_address);
+  if (!parsed) {
+    return std::nullopt;
+  }
+  // Keep the legacy "Name (address)@32765" syntax on its existing path.
+  // A legacy address without a name ("1:13/0@32765") is treated as bare.
+  if (parsed->legacy && !parsed->recipient_name.empty()) {
+    return std::nullopt;
+  }
+  constexpr auto none = std::tuple<uint16_t, uint16_t>{0, 0};
+  const auto& addr = parsed->address;
+  const auto addr_str = addr.as_string(addr.has_domain(), true);
+
+  std::vector<Network> nets;
+  for (const auto& net : a()->nets().networks()) {
+    if (net.type == network_type_t::ftn) {
+      nets.push_back(net);
+    }
+  }
+  if (nets.empty()) {
+    bout.print("\r\n|#6No FTN network is configured; cannot send to {}.\r\n", addr_str);
+    return none;
+  }
+
+  // filter_networks() and query_network() change the current network, so
+  // remember it and restore it if the user aborts.
+  const auto orig_net = a()->net_num();
+  const auto abort = [&]() {
+    set_net_num(orig_net);
+    return none;
+  };
+
+  // filter_networks() finds the FTN address inside parentheses.  Pass the
+  // address without its domain; the domain is used below to pick a network.
+  auto viable =
+      filter_networks(nets, StrCat("(", addr.without_domain().as_string(false, true), ")"),
+                      FTN_FAKE_OUTBOUND_NODE);
+  if (viable.empty()) {
+    bout.print("\r\n|#6No configured FTN network can route to {}.\r\n", addr_str);
+    return abort();
+  }
+  if (addr.has_domain() && viable.size() > 1) {
+    // Prefer networks whose own FTN address uses the requested domain, or
+    // whose network name matches it when the address has no domain.
+    std::vector<NetworkAndName> matching;
+    for (auto& v : viable) {
+      const auto own = fido::try_parse_fidoaddr(v.net.fido.fido_address);
+      if (own && own->has_domain()) {
+        if (iequals(own->domain(), addr.domain())) {
+          matching.push_back(v);
+        }
+      } else if (iequals(v.net.name, addr.domain())) {
+        matching.push_back(v);
+      }
+    }
+    if (!matching.empty()) {
+      viable.swap(matching);
+    }
+  }
+  const auto selected = query_network(viable);
+  if (!selected) {
+    return abort();
+  }
+  set_net_num(selected.value());
+
+  auto name = sanitize_ftn_recipient_name(parsed->recipient_name);
+  if (name.empty()) {
+    // Look up the sysop of the node in the nodelist.
+    std::string sysop;
+    auto& net = a()->mutable_current_net();
+    if (net.try_load_nodelist()) {
+      auto& nl = *net.nodelist;
+      // Nodelist::contains()/entry() already fall back between addresses
+      // with and without a domain.
+      if (nl.contains(addr)) {
+        sysop = sanitize_ftn_recipient_name(nl.entry(addr).sysop_name());
+      }
+    }
+    bout.nl();
+    if (!sysop.empty()) {
+      bout.print("|#5Did you mean |#2{} ({})|#5? ", sysop, addr_str);
+      if (bin.yesno()) {
+        name = sysop;
+      }
+    }
+    if (name.empty()) {
+      bout.print("|#5Enter recipient name on {} (blank to abort): ", addr_str);
+      name = sanitize_ftn_recipient_name(bin.input_text(36));
+      if (name.empty()) {
+        return abort();
+      }
+    }
+  }
+
+  // Existing FTN handling lowercases net_email_name; stay consistent.
+  a()->net_email_name = ToStringLowerCase(ftn_net_email_name(name, addr));
+  return std::tuple<uint16_t, uint16_t>{0, static_cast<uint16_t>(FTN_FAKE_OUTBOUND_NODE)};
+}
+
 std::tuple<uint16_t, uint16_t> parse_email_info(const std::string& email_address) {
   if (email_address.empty()) {
     return std::make_tuple(static_cast<uint16_t>(0), static_cast<uint16_t>(0));
   }
-  
+
+  if (const auto ftn = try_parse_simplified_ftn_email(email_address)) {
+    return ftn.value();
+  }
+
   if (const auto atidx = email_address.rfind('@');
     atidx != std::string::npos) {
     if (atidx == email_address.size() - 1) {

@@ -18,8 +18,10 @@
 #ifndef INCLUDED_BBS_BBSUTL1_H
 #define INCLUDED_BBS_BBSUTL1_H
 
+#include "sdk/fido/fido_address.h"
 #include "sdk/net/net.h"
 
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -32,6 +34,30 @@
  * @return tuple of {un User Number, System Number}
  */
 std::tuple<uint16_t, uint16_t> parse_email_info(const std::string& email_address);
+
+/**
+ * Result of recognizing a simplified FTN NetMail address typed by a user.
+ */
+struct ftn_email_input_t {
+  // Recipient name typed by the user; empty if only an address was entered.
+  std::string recipient_name;
+  // The FTN address.
+  wwiv::sdk::fido::FidoAddress address;
+  // True if the input used the legacy "Name (address) @32765" syntax.
+  bool legacy{false};
+};
+
+/**
+ * Recognizes FTN NetMail addresses entered without the @32765 suffix:
+ *   1:13/0, 1:13/0.1, 1:13/0@fidonet
+ *   Michael Luko @ 1:13/0, Michael Luko@1:13/0
+ *   Michael Luko (1:13/0)
+ * and the legacy "Michael Luko (1:13/0)@32765" form (legacy == true).
+ *
+ * Only full zone:net/node addresses are recognized, so WWIVnet (1@50,
+ * rushfan@1), Internet (user@example.com), and local names are not matched.
+ */
+[[nodiscard]] std::optional<ftn_email_input_t> parse_ftn_email_input(const std::string& input);
 
 /**
  * @verbatim
