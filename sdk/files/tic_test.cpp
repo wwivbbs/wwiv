@@ -233,3 +233,126 @@ TEST(TicTest, IsValidTicFileName) {
   EXPECT_FALSE(IsValidTicFileName("C:foo.zip"));
   EXPECT_FALSE(IsValidTicFileName(std::string("foo\0bar", 7)));
 }
+
+namespace {
+std::optional<wwiv::sdk::files::Tic> ParseTicLines(const std::vector<std::string>& lines) {
+  wwiv::sdk::files::TicParser p(".");
+  return p.parse("sample.tic", lines);
+}
+} // namespace
+
+TEST(TicTest, MultipleDescLines) {
+  const auto o = ParseTicLines({
+      "Area DOORS",
+      "File SAMPLE.ZIP",
+      "Desc Sample door for WWIV",
+      "Desc Free - no key, no ads, no tracking.",
+      "Desc Supports FOSSIL drivers",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Sample door for WWIV", t.desc);
+  ASSERT_EQ(2u, t.ldesc.size());
+  EXPECT_EQ("Free - no key, no ads, no tracking.", t.ldesc.at(0));
+  EXPECT_EQ("Supports FOSSIL drivers", t.ldesc.at(1));
+}
+
+TEST(TicTest, MultipleDescLines_BlankContinuationKept) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc Sample door for WWIV",
+      "Desc",
+      "Desc Second paragraph",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Sample door for WWIV", t.desc);
+  ASSERT_EQ(2u, t.ldesc.size());
+  EXPECT_EQ("", t.ldesc.at(0));
+  EXPECT_EQ("Second paragraph", t.ldesc.at(1));
+}
+
+TEST(TicTest, SingleDescWithLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc Weekly infopack",
+      "LDesc Line one",
+      "LDesc Line two",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Weekly infopack", t.desc);
+  ASSERT_EQ(2u, t.ldesc.size());
+  EXPECT_EQ("Line one", t.ldesc.at(0));
+  EXPECT_EQ("Line two", t.ldesc.at(1));
+}
+
+TEST(TicTest, MultipleDescLinesWithLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc Title line",
+      "Desc Continued line",
+      "LDesc Long line one",
+      "LDesc Long line two",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Title line", t.desc);
+  ASSERT_EQ(3u, t.ldesc.size());
+  EXPECT_EQ("Continued line", t.ldesc.at(0));
+  EXPECT_EQ("Long line one", t.ldesc.at(1));
+  EXPECT_EQ("Long line two", t.ldesc.at(2));
+}
+
+TEST(TicTest, LeadingEmptyDescLine) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc",
+      "Desc Real title",
+      "Desc Second line",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Real title", t.desc);
+  ASSERT_EQ(1u, t.ldesc.size());
+  EXPECT_EQ("Second line", t.ldesc.at(0));
+}
+
+TEST(TicTest, LdescOnlyUsesFirstNonEmptyLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "LDesc",
+      "LDesc First real line",
+      "LDesc Second line",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("First real line", t.desc);
+  ASSERT_EQ(3u, t.ldesc.size());
+  EXPECT_EQ("", t.ldesc.at(0));
+  EXPECT_EQ("First real line", t.ldesc.at(1));
+  EXPECT_EQ("Second line", t.ldesc.at(2));
+}
+
+TEST(TicTest, EmptyDescWithLdescUsesLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc",
+      "LDesc Long description title",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Long description title", t.desc);
+  ASSERT_EQ(1u, t.ldesc.size());
+}
+
+TEST(TicTest, NoDescriptionAtAll) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Area DOORS",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_TRUE(t.desc.empty());
+  EXPECT_TRUE(t.ldesc.empty());
+}

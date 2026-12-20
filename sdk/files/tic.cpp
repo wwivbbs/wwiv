@@ -119,7 +119,11 @@ std::optional<Tic> TicParser::parse(const std::string& filename, const std::vect
   for (const auto& l : lines) {
     auto [keyword, params, error] = split_tic_line(l);
     if (error) {
-      continue;
+      // A bare "Desc" or "Ldesc" with no text is a blank description line.
+      keyword = StringTrim(ToStringLowerCase(l));
+      if (keyword != "desc" && keyword != "ldesc") {
+        continue;
+      }
     }
     if (keyword == "area") {
       t.area = params;
@@ -153,7 +157,15 @@ std::optional<Tic> TicParser::parse(const std::string& filename, const std::vect
       const auto dtt = to_number<time_t>(params);
       t.date_ = DateTime::from_time_t(dtt);
     } else if (keyword == "desc") {
-      t.desc = params;
+      // Many TIC files carry a multi-line description as repeated Desc lines
+      // instead of (or in addition to) Ldesc lines.  Use the first non-empty
+      // Desc line as the short description and keep any later Desc lines as
+      // part of the extended description, so none of them are lost.
+      if (t.desc.empty()) {
+        t.desc = params;
+      } else {
+        t.ldesc.push_back(params);
+      }
     } else if (keyword == "ldesc") {
       t.ldesc.push_back(params);
     } else if (keyword == "created") {
@@ -172,6 +184,16 @@ std::optional<Tic> TicParser::parse(const std::string& filename, const std::vect
       t.seen_by = params;
     } else if (keyword == "pw") {
       t.pw = params;
+    }
+  }
+  if (t.desc.empty()) {
+    // No usable Desc line, so fall back to the first non-empty Ldesc line for
+    // the short description.  The Ldesc lines are left as they are.
+    for (const auto& l : t.ldesc) {
+      if (!l.empty()) {
+        t.desc = l;
+        break;
+      }
     }
   }
   t.valid_ = true;
