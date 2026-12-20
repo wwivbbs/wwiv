@@ -393,7 +393,6 @@ bool Output::printfile(const std::string& data, bool abortable, bool force_pause
 }
 
 bool Output::print_sixel(const std::filesystem::path& file_path) {
-  auto at_exit = finally([this]() { sess().set_file_bps(0); });
   if (!sess().sixel_enabled()) {
     return false;
   }
@@ -402,9 +401,20 @@ bool Output::print_sixel(const std::filesystem::path& file_path) {
   }
   TextFile tf(file_path, "rb");
   const auto contents = tf.ReadFileIntoString();
-  const auto sixel = FindSixelData(contents);
-  if (sixel.empty()) {
+  if (!print_sixel_data(contents, file_path.filename().string())) {
     LOG(WARNING) << "print_sixel: No Sixel image (ESC P ... ESC \\) in: " << file_path.string();
+    return false;
+  }
+  return true;
+}
+
+bool Output::print_sixel_data(std::string_view data, std::string_view display_name) {
+  auto at_exit = finally([this]() { sess().set_file_bps(0); });
+  if (!sess().sixel_enabled()) {
+    return false;
+  }
+  const auto sixel = FindSixelData(data);
+  if (sixel.empty()) {
     return false;
   }
 
@@ -445,9 +455,9 @@ bool Output::print_sixel(const std::filesystem::path& file_path) {
   // The local console can't draw Sixel, so show where the image went.
   if (localIO() != nullptr) {
     const auto size = SixelRasterSize(sixel);
-    localIO()->Puts(size ? fmt::format("[image: {} {}x{}]", file_path.filename().string(),
+    localIO()->Puts(size ? fmt::format("[image: {} {}x{}]", display_name,
                                        size->width, size->height)
-                         : fmt::format("[image: {}]", file_path.filename().string()));
+                         : fmt::format("[image: {}]", display_name));
   }
   nl();
   // The image may have scrolled the screen; don't pause early on the next one.

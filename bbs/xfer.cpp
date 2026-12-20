@@ -33,6 +33,7 @@
 #include "bbs/utility.h"
 #include "bbs/xferovl1.h"
 #include "common/datetime.h"
+#include "common/image_preview.h"
 #include "common/input.h"
 #include "common/output.h"
 #include "core/numbers.h"
@@ -43,6 +44,7 @@
 #include "sdk/config.h"
 #include "sdk/files/arc.h"
 #include "sdk/files/files.h"
+#include <algorithm>
 
 #include <string>
 #include <vector>
@@ -124,6 +126,58 @@ void print_devices() {
 }
 
 
+namespace {
+
+// Shows an image file from a transfer area to the caller as Sixel, for (V)iew
+// in ListPlus, (V)iew in the full screen file listing, and (L)ist archive.
+// Returns true if the file was an image and was handled here.
+bool view_image_file(const std::filesystem::path& path) {
+  const auto type = wwiv::common::PreviewImageType(path);
+  if (type == wwiv::common::preview_image_type_t::none || !File::Exists(path)) {
+    return false;
+  }
+  const auto name = path.filename().string();
+  bout.cls();
+  if (!a()->sess().sixel_enabled()) {
+    bout.print("\r\nSixel graphics required to view image files ({}).\r\n", name);
+  } else {
+    auto shown = false;
+    if (type == wwiv::common::preview_image_type_t::sixel) {
+      // Only a valid Sixel stream of a reasonable size is sent on.
+      if (const auto data = wwiv::common::ReadAndValidateSixelFile(path)) {
+        shown = bout.print_sixel_data(data.value(), name);
+      }
+    } else if (const auto image = wwiv::common::DecodeImageFile(path)) {
+      // Fit the image to the caller's screen, leaving two lines for the pause
+      // prompt. Use the terminal's character cell size when it reported one.
+      // EncodeImageAsSixel() also caps the size at 1920x1080.
+      const auto& caps = a()->sess().terminal_caps();
+      const int cell_w = std::clamp(caps.cell_width_px > 0 ? caps.cell_width_px : 10, 1, 32);
+      const int cell_h = std::clamp(caps.cell_height_px > 0 ? caps.cell_height_px : 20, 1, 64);
+      const int cols = std::clamp(a()->user()->screen_width(), 1, 255);
+      const int lines = std::clamp(a()->user()->screen_lines() - 2, 1, 255);
+      const auto sixel =
+          wwiv::common::EncodeImageAsSixel(image.value(), cols * cell_w, lines * cell_h);
+      if (!sixel.empty()) {
+        shown = bout.print_sixel_data(sixel, name);
+      }
+    }
+    if (!shown) {
+      bout.print("\r\nUnable to display image: {}\r\n", name);
+    }
+  }
+  // Let the caller look before the next screen replaces this one. ListPlus
+  // (V)iew and the full screen listing's (V)iew call pausescr() after
+  // list_arc_out(), and that one is skipped so the caller isn't paused twice.
+  // (L)ist archive doesn't pause afterwards, so this is its only pause.
+  bout.nl();
+  bout.pausescr();
+  a()->sess().sixel_pause_pending(true);
+  return true;
+}
+
+} // namespace
+
 int list_arc_out(const std::string& file_name, const std::string& dir) {
   std::string name_to_delete;
 
@@ -135,6 +189,12 @@ int list_arc_out(const std::string& file_name, const std::string& dir) {
     }
   }
   const auto full_pathname = FilePath(dir, file_name);
+  if (okfn(file_name) && view_image_file(full_pathname)) {
+    if (!name_to_delete.empty()) {
+      File::Remove(name_to_delete);
+    }
+    return 0;
+  }
   auto opt_cmd = get_arc_cmd(full_pathname.string(), arc_command_type_t::list, "");
   if (!okfn(file_name)) {
     opt_cmd.reset();

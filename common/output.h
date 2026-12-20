@@ -28,6 +28,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -421,6 +422,17 @@ public:
    * Sixel, or the file has no Sixel image in it, so callers can fall back.
    */
   bool print_sixel(const std::filesystem::path& file_path);
+
+  /**
+   * Sends the Sixel image in data to the caller, like print_sixel() does for a
+   * file: only the part from the first ESC P through the matching ESC \, with
+   * no MCI and no pause counting, followed by a newline. The local console
+   * gets a one line placeholder that names display_name.
+   *
+   * Returns false (and sends nothing) if the caller's terminal can't draw
+   * Sixel, or data has no Sixel image in it.
+   */
+  bool print_sixel_data(std::string_view data, std::string_view display_name);
 
   /**
    * Shows the Sixel image named in data (a .six file, found like printfile

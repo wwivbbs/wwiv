@@ -546,7 +546,9 @@ void tag_files(bool& need_title) {
           bout.pausescr();
           break;
         }
-        list_arc_out(s1.string(), "");
+        // Pass the bare file name and its directory, like the other callers,
+        // so list_arc_out() can check the file name with okfn().
+        list_arc_out(s1.filename().string(), s1.parent_path().string());
         bout.pausescr();
         a()->UpdateTopScreen();
         bout.cls();
