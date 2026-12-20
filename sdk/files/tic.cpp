@@ -178,6 +178,22 @@ std::optional<Tic> TicParser::parse(const std::string& filename, const std::vect
   return {t};
 }
 
+bool IsValidTicFileName(const std::string& name) {
+  if (name.empty() || name == "." || name == "..") {
+    return false;
+  }
+  if (name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos) {
+    return false;
+  }
+  for (const auto c : name) {
+    const auto uc = static_cast<unsigned char>(c);
+    if (uc < 0x20 || uc == 0x7f) {
+      return false;
+    }
+  }
+  return std::filesystem::path(name).filename() == name;
+}
+
 std::optional<directory_t> FindFileAreaForTic(const files::Dirs& dirs, const Tic& tic,
                                               const Network& net) {
   const auto area_tag = tic.area;

@@ -214,3 +214,22 @@ File sample.zip
   auto o = wwiv::sdk::files::FindFileAreaForTic(dirs, tic, net);
   ASSERT_FALSE(o.has_value());
 }
+
+TEST(TicTest, IsValidTicFileName) {
+  using wwiv::sdk::files::IsValidTicFileName;
+  EXPECT_TRUE(IsValidTicFileName("sample.zip"));
+  EXPECT_TRUE(IsValidTicFileName("WEATHER.ZIP"));
+  EXPECT_TRUE(IsValidTicFileName("NODELIST.Z52"));
+  EXPECT_TRUE(IsValidTicFileName(".hidden"));
+  EXPECT_FALSE(IsValidTicFileName(""));
+  EXPECT_FALSE(IsValidTicFileName("."));
+  EXPECT_FALSE(IsValidTicFileName(".."));
+  EXPECT_FALSE(IsValidTicFileName("../foo"));
+  EXPECT_FALSE(IsValidTicFileName("../../etc/passwd"));
+  EXPECT_FALSE(IsValidTicFileName("/etc/passwd"));
+  EXPECT_FALSE(IsValidTicFileName("a/b"));
+  EXPECT_FALSE(IsValidTicFileName("a\\b"));
+  EXPECT_FALSE(IsValidTicFileName("..\\foo"));
+  EXPECT_FALSE(IsValidTicFileName("C:foo.zip"));
+  EXPECT_FALSE(IsValidTicFileName(std::string("foo\0bar", 7)));
+}
