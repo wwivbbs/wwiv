@@ -26,7 +26,10 @@
 #include "network2/context.h"
 #include "net_core/net_cmdline.h"
 #include "sdk/filenames.h"
+#include "sdk/instance.h"
+#include "sdk/instance_message.h"
 #include "sdk/usermanager.h"
+#include <algorithm>
 #include "sdk/msgapi/email_wwiv.h"
 #include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/net/packets.h"
@@ -69,6 +72,53 @@ static int GetUserNumber(const std::string& name, UserManager& um) {
   // of the real name.  These are not guaranteed to be unique
   // like the handles are.
   return realname_pos;
+}
+
+// Returns the sender name from the first line of an email body, which has the
+// form SENDER_NAME<cr/lf>DATE_STRING<cr/lf>MESSAGE_TEXT.  Color and pipe codes,
+// control characters, and surrounding whitespace are removed.
+static std::string EmailSenderName(const std::string& text) {
+  auto line = text.substr(0, text.find_first_of("\r\n"));
+  line = stripcolors(line);
+  line.erase(std::remove_if(line.begin(), line.end(),
+                            [](unsigned char c) { return c < 0x20 || c == 0x7f; }),
+             line.end());
+  return StringTrim(line);
+}
+
+// The short message telling a user that network email arrived.  shortmsgrec::message
+// holds 80 characters, so a long sender name is shortened to fit.
+static std::string EmailNotificationText(const std::string& text) {
+  static constexpr std::size_t kMaxLength = 80;
+  const std::string suffix = " sent you email.";
+  auto sender = EmailSenderName(text);
+  if (sender.empty()) {
+    return "You just received email.";
+  }
+  if (sender.size() + suffix.size() > kMaxLength) {
+    sender.resize(kMaxLength - suffix.size());
+    sender = StringTrimEnd(sender);
+  }
+  return StrCat(sender, suffix);
+}
+
+// Sends the notification as a live inter-instance message to each instance where
+// the user is online.  Returns true if at least one instance received it.
+static bool NotifyOnlineInstances(const Config& config, int user_number,
+                                  const std::string& notification) {
+  auto sent = false;
+  Instances instances(config);
+  for (const auto& inst : instances.all()) {
+    if (inst.node_number() < 1 || !inst.online() || inst.user_number() != user_number) {
+      continue;
+    }
+    // Type user is displayed as "[SYSTEM ANNOUNCEMENT]", without a local sender name.
+    if (send_instance_string(config, instance_message_type_t::user, inst.node_number(), 0, 0,
+                             notification)) {
+      sent = true;
+    }
+  }
+  return sent;
 }
 
 bool handle_email_byname(Context& context, NetPacket& p) {
@@ -146,6 +196,17 @@ bool handle_email(Context& context,
   num_waiting++;
   user.email_waiting(num_waiting);
   context.user_manager.writeuser(&user, d.user_number);
+  // Tell the recipient.  If the user is online, a live inter-instance message
+  // is shown within a few seconds.  Otherwise, or if no online instance could
+  // be sent one, a short message is left to be shown at the next logon.  This
+  // runs after the email_waiting update, since send_local reads and writes the
+  // user record to set the short message waiting flag.
+  const auto notification = EmailNotificationText(d.text);
+  if (!NotifyOnlineInstances(context.config, d.user_number, notification)) {
+    if (!context.ssm.send_local(d.user_number, notification)) {
+      LOG(WARNING) << "    ! Unable to send short message to user #" << d.user_number;
+    }
+  }
   LOG(INFO) << "    + Received Email  '" << d.title << "'";
   return true;
 }
