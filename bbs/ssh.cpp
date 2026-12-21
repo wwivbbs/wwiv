@@ -379,6 +379,16 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
       LOG(ERROR) << "Failed to activate SSH session; cryptlib status " << status << ": " << message;
     }
   } else {
+    // From here on reads never wait. reader_thread only calls PopData once the
+    // socket is readable, and what is readable may be packets that carry no data
+    // for us: a window adjust, a channel request, a keepalive. A read with a
+    // timeout consumes those and then waits the whole timeout for a data packet
+    // while mu_ is held, which stops all output to the caller for that long.
+    status = cryptSetAttribute(session_, CRYPT_OPTION_NET_READTIMEOUT, 0);
+    if (!OK(status)) {
+      LOG(ERROR) << "Unable to make SSH reads nonblocking; cryptlib status " << status;
+    }
+
     // Clear out any remaining control messages.
     int bytes_received = 0;
     char buffer[4096];
@@ -405,12 +415,43 @@ int SSHSession::PushData(const char* data, size_t size) {
   return bytes_copied;
 }
 
+// cryptlib reports a read timeout only after waiting at least a second for the
+// rest of a packet. One that comes back sooner than this was not a wait: it is
+// cryptlib giving up on the session, for example a failure it recorded earlier
+// and now returns on every call.
+static constexpr std::chrono::milliseconds MIN_SSH_READ_TIMEOUT_WAIT{500};
+
 int SSHSession::PopData(char* data, size_t buffer_size) {
   int bytes_copied = 0;
+  int status = CRYPT_OK;
+  bool waited = false;
   std::lock_guard<std::mutex> lock(mu_);
-  int status = cryptPopData(session_, data, buffer_size, &bytes_copied);
-  if (!OK(status)) return -1;
-  return bytes_copied;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    const auto start = std::chrono::steady_clock::now();
+    status = cryptPopData(session_, data, buffer_size, &bytes_copied);
+    waited = std::chrono::steady_clock::now() - start >= MIN_SSH_READ_TIMEOUT_WAIT;
+    if (status != CRYPT_ERROR_TIMEOUT || !waited) {
+      break;
+    }
+    // cryptlib waited and timed out. Usually the rest of a packet has not
+    // arrived yet; cryptlib keeps its place in it and the connection is still
+    // good. But the wait can also be a reply that could not be sent, which
+    // cryptlib records as a failure for good. Asking once more tells them apart:
+    // a recorded failure comes straight back, and otherwise this is a read that
+    // does not wait.
+  }
+  if (OK(status)) {
+    return bytes_copied;
+  }
+  if (status == CRYPT_ERROR_TIMEOUT && waited) {
+    // Still waiting for the rest of a packet. The caller reads again when the
+    // socket has more.
+    return 0;
+  }
+  // cryptlib keeps one message per session, so the text may come from a write.
+  LOG(INFO) << "SSH read ended; cryptlib status " << status << ": "
+            << crypt_error_message(session_);
+  return -1;
 }
 
 bool SSHSession::close() {
@@ -468,6 +509,10 @@ static void reader_thread(SSHSession& session, SOCKET socket) {
       if (num_read == -1) {
         // error.
         break;
+      }
+      if (num_read == 0) {
+        // Only packets with no data for us, or part of a packet.
+        continue;
       }
       int num_sent = send(socket, data.get(), num_read, 0);
       VLOG(1) << "reader_thread: sent " << num_sent;
