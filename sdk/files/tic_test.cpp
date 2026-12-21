@@ -234,6 +234,67 @@ TEST(TicTest, IsValidTicFileName) {
   EXPECT_FALSE(IsValidTicFileName(std::string("foo\0bar", 7)));
 }
 
+// Creates "hello world\n" (12 bytes, CRC AF083B2D) at path.
+static void WriteHelloWorld(const std::filesystem::path& path) {
+  File f(path);
+  ASSERT_TRUE(f.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite));
+  ASSERT_EQ(12, f.Write("hello world\n"));
+  f.Close();
+}
+
+TEST(TicTest, IsValid_ValidTic) {
+  wwiv::core::test::FileHelper helper;
+  ASSERT_TRUE(helper.Mkdir("ticdir"));
+  const auto ticdir = helper.Dir("ticdir");
+  WriteHelloWorld(wwiv::core::FilePath(ticdir, "sample.zip"));
+  helper.CreateTempFile("ticdir/sample.tic", R"(
+Area AREANAME
+Size 12
+Crc AF083B2D
+File sample.zip
+)");
+
+  wwiv::sdk::files::TicParser p(ticdir);
+  auto ot = p.parse("sample.tic");
+  ASSERT_TRUE(ot);
+  EXPECT_TRUE(ot.value().IsValid());
+}
+
+TEST(TicTest, IsValid_RejectsInvalidFileNames) {
+  wwiv::core::test::FileHelper helper;
+  ASSERT_TRUE(helper.Mkdir("ticdir"));
+  const auto ticdir = helper.Dir("ticdir");
+  ASSERT_TRUE(helper.Mkdir("ticdir/sub"));
+  const auto subdir = helper.Dir("ticdir/sub");
+  // Files that a crafted TIC name would reach, each matching the TIC's size and CRC.
+  WriteHelloWorld(wwiv::core::FilePath(helper.TempDir(), "secret.txt"));
+  WriteHelloWorld(wwiv::core::FilePath(subdir, "file.zip"));
+
+  const std::vector<std::string> bad_names = {"../secret.txt", "sub/file.zip", ""};
+  for (const auto& name : bad_names) {
+    const auto contents = "Area AREANAME\nSize 12\nCrc AF083B2D\nFile " + name + "\n";
+    helper.CreateTempFile("ticdir/bad.tic", contents);
+    wwiv::sdk::files::TicParser p(ticdir);
+    auto ot = p.parse("bad.tic");
+    ASSERT_TRUE(ot) << name;
+    const auto& t = ot.value();
+    EXPECT_EQ(name, t.file);
+    EXPECT_FALSE(t.IsValid()) << "name: '" << name << "'";
+  }
+
+  // Confirm the traversed files really exist and match, so the rejection comes
+  // from the file name check and not from a missing or mismatched file.
+  wwiv::sdk::files::TicParser p(ticdir);
+  helper.CreateTempFile("ticdir/bad.tic", "Area AREANAME\nSize 12\nCrc AF083B2D\nFile ../secret.txt\n");
+  auto ot = p.parse("bad.tic");
+  ASSERT_TRUE(ot);
+  auto t = ot.value();
+  ASSERT_TRUE(t.exists());
+  ASSERT_TRUE(t.crc_valid());
+  ASSERT_TRUE(t.size_valid());
+  EXPECT_FALSE(t.IsValid());
+}
+
 namespace {
 std::optional<wwiv::sdk::files::Tic> ParseTicLines(const std::vector<std::string>& lines) {
   wwiv::sdk::files::TicParser p(".");

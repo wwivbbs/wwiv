@@ -42,6 +42,12 @@ Tic::Tic(std::filesystem::path path)
 }
 
 bool Tic::IsValid() const {
+  // The file name comes from a TIC received over the network, so reject names
+  // that could reach outside the directory holding the TIC before looking at
+  // the file itself.
+  if (!IsValidTicFileName(file)) {
+    return false;
+  }
   return valid_ && exists() && crc_valid() && size_valid();
 }
 
