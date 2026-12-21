@@ -28,10 +28,12 @@
 #include "sdk/net/packets.h"
 #include "sdk/net/subscribers.h"
 #include "sdk/sdk_helper.h"
+#include "sdk/subxtr.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <set>
@@ -305,4 +307,54 @@ TEST_F(Network2PostTest, UnknownSub_DeadNet) {
   EXPECT_EQ(0, posts());
   EXPECT_EQ(1u, deadnet().size());
   EXPECT_TRUE(sent(0).empty());
+}
+
+// FTN auto-add: the first post on an echo we don't carry yet adds the sub and
+// must be posted to that new sub, not to an area with an empty filename.
+class Network2AutoAddTest : public Network2PostTest {
+public:
+  void SetUp() override {
+    Network2PostTest::SetUp();
+    auto& net = nets_.front();
+    net.type = network_type_t::ftn;
+    net.settings.auto_add = true;
+    net.settings.auto_add_ini = "autoadd.ini";
+    std::ofstream ini(FilePath(net.dir, "autoadd.ini"));
+    ini << "[backbone]\nuplink = 1:229/426\n";
+    ini.close();
+    ASSERT_TRUE(ini);
+  }
+
+  // Number of messages in the named type-2 message area, or -1 if it doesn't exist.
+  [[nodiscard]] int messages_in(const std::string& filename) const {
+    subboard_t s{};
+    s.filename = filename;
+    s.storage_type = 2;
+    if (!context_->api(2).Exist(s)) {
+      return -1;
+    }
+    auto area = context_->api(2).Open(s, -1);
+    return area ? area->number_of_messages() : -1;
+  }
+};
+
+TEST_F(Network2AutoAddTest, FirstPostOnAutoAddedSub_IsPostedThere) {
+  auto p = Post("First", "NEWAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p));
+
+  EXPECT_EQ(1, messages_in("newarea"));
+  EXPECT_EQ(-1, messages_in(""));
+}
+
+TEST_F(Network2AutoAddTest, TwoAutoAddedSubs_EachGetsItsFirstPost) {
+  auto p1 = Post("First", "NEWAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p1));
+  auto p2 = Post("Other", "OTHERAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p2));
+  auto p3 = Post("Second", "NEWAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p3));
+
+  EXPECT_EQ(2, messages_in("newarea"));
+  EXPECT_EQ(1, messages_in("otherarea"));
+  EXPECT_EQ(-1, messages_in(""));
 }
