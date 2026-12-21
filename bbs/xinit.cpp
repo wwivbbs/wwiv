@@ -20,6 +20,7 @@
 #include "bbs/bbs.h"
 #include "bbs/bbs_event_handlers.h"
 #include "bbs/conf.h"
+#include "bbs/confutil.h"
 #include "bbs/connect1.h"
 #include "bbs/instmsg.h"
 #include "bbs/interpret.h"
@@ -61,6 +62,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <system_error>
 
 using std::chrono::duration;
 using std::chrono::duration_cast;
@@ -433,9 +435,151 @@ void Application::read_editors() {
   }
 }
 
+static std::filesystem::path subs_json_path(const wwiv::sdk::Config& config) {
+  return FilePath(config.datadir(), SUBS_JSON);
+}
+
+// Records the modification time and size of subs.json so maybe_reload_subs()
+// can tell later whether another process changed it.
+void Application::stamp_subs_file() {
+  std::error_code ec;
+  const auto path = subs_json_path(*config_);
+  const auto mtime = std::filesystem::last_write_time(path, ec);
+  if (ec) {
+    subs_stamp_valid_ = false;
+    return;
+  }
+  const auto size = std::filesystem::file_size(path, ec);
+  if (ec) {
+    subs_stamp_valid_ = false;
+    return;
+  }
+  subs_mtime_ = mtime;
+  subs_size_ = size;
+  subs_stamp_valid_ = true;
+}
+
 bool Application::read_subs() {
   subs_ = std::make_unique<Subs>(config_->datadir(), nets_->networks(), config_->max_backups());
-  return subs_->Load();
+  const auto ok = subs_->Load();
+  stamp_subs_file();
+  return ok;
+}
+
+// True if the subs that are in both lists are the same subs in the same
+// order, so the change only appends subs at the end, removes subs from the
+// end, or edits subs in place. Sub numbers of existing subs, which index
+// the user's qscan pointers, do not change in that case.
+static bool same_sub_order_ignoring_ends(const std::vector<subboard_t>& old_subs,
+                                         const std::vector<subboard_t>& new_subs) {
+  const auto common = std::min(old_subs.size(), new_subs.size());
+  for (size_t i = 0; i < common; i++) {
+    if (!iequals(old_subs[i].filename, new_subs[i].filename)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool Application::maybe_reload_subs() {
+  if (!subs_ || !config_ || !nets_) {
+    return false;
+  }
+  std::error_code ec;
+  const auto path = subs_json_path(*config_);
+  const auto mtime = std::filesystem::last_write_time(path, ec);
+  if (ec) {
+    // No subs.json (legacy subs.dat only), or it cannot be examined now.
+    return false;
+  }
+  const auto size = std::filesystem::file_size(path, ec);
+  if (ec) {
+    return false;
+  }
+  if (subs_stamp_valid_ && mtime == subs_mtime_ && size == subs_size_) {
+    return false;
+  }
+
+  // Load into a separate list. If subs.json is being written by another
+  // process, the JSON may be incomplete; then keep the current subs.
+  // Subs::Load() is not used here, since it falls back to the legacy
+  // subs.dat when the JSON cannot be read.
+  std::vector<subboard_t> fresh;
+  if (!Subs::LoadFromJSON(config_->datadir(), SUBS_JSON, fresh)) {
+    // Remember this version of the file so the warning is logged once,
+    // not at every menu prompt. A later write changes the stamp and is
+    // tried again.
+    LOG(WARNING) << "Unable to reload " << path.string() << "; keeping the current subs.";
+    subs_mtime_ = mtime;
+    subs_size_ = size;
+    subs_stamp_valid_ = true;
+    return false;
+  }
+  if (fresh.empty() && !subs_->subs().empty()) {
+    // An empty list is more likely a bad write than a sysop deleting every sub.
+    LOG(WARNING) << path.string() << " has no subs; keeping the current subs.";
+    subs_mtime_ = mtime;
+    subs_size_ = size;
+    subs_stamp_valid_ = true;
+    return false;
+  }
+  if (fresh.size() > config_->max_subs()) {
+    // The qscan buffers (qsc_q and qsc_p) only have room for max_subs subs.
+    LOG(WARNING) << path.string() << " has " << fresh.size() << " subs, more than max_subs ("
+                 << config_->max_subs() << "); keeping the current subs.";
+    subs_mtime_ = mtime;
+    subs_size_ = size;
+    subs_stamp_valid_ = true;
+    return false;
+  }
+  if (!same_sub_order_ignoring_ends(subs_->subs(), fresh)) {
+    // Subs were inserted, deleted, or moved other than at the end. The qscan
+    // pointers in this session are indexed by sub number and were not shifted,
+    // so keep the current subs until the user logs on again.
+    LOG(INFO) << path.string()
+              << " changed the order of existing subs; keeping the current subs until the next logon.";
+    subs_mtime_ = mtime;
+    subs_size_ = size;
+    subs_stamp_valid_ = true;
+    return false;
+  }
+
+  // Remember the current sub by filename, and the current dir, since
+  // changedsl() resets both to the first entry. current_user_sub() returns
+  // an entry with subnum -1 when usub is empty.
+  std::string current_filename;
+  if (const auto subnum = current_user_sub().subnum;
+      subnum >= 0 && subnum < wwiv::stl::size_int(subs_->subs())) {
+    current_filename = subs_->subs().at(subnum).filename;
+  }
+  const auto current_dir_num = current_user_dir_num();
+
+  // Update the existing Subs object in place. all_confs_ holds a reference to
+  // it, so it must not be replaced. The stamp is the one taken before reading,
+  // so a write that lands after the read is picked up at the next check.
+  subs_->set_subs(std::move(fresh));
+  subs_mtime_ = mtime;
+  subs_size_ = size;
+  subs_stamp_valid_ = true;
+
+  if (all_confs_) {
+    changedsl();
+    if (!current_filename.empty()) {
+      for (auto i = 0; i < wwiv::stl::size_int(usub); i++) {
+        const auto subnum = usub.at(i).subnum;
+        if (subnum >= 0 && subnum < wwiv::stl::size_int(subs_->subs()) &&
+            iequals(subs_->subs().at(subnum).filename, current_filename)) {
+          set_current_user_sub_num(i);
+          break;
+        }
+      }
+    }
+    if (static_cast<size_t>(current_dir_num) < udir.size()) {
+      set_current_user_dir_num(current_dir_num);
+    }
+  }
+  LOG(INFO) << "Reloaded " << path.string() << "; " << subs_->subs().size() << " subs.";
+  return true;
 }
 
 class BBSLastReadImpl final : public msgapi::WWIVLastReadImpl {
