@@ -57,7 +57,7 @@ static std::string boarddata(size_t n, const subboard_t& r) {
   if (!r.nets.empty()) {
     stype = r.nets[0].stype;
   }
-  return fmt::sprintf("|#2%4d |#1%-37.37s |#2%-8s |#9%-5d |#5%-12s |#1%s", n, stripcolors(r.name), r.filename,
+  return fmt::sprintf("|#2%4d |#1%-37.37s |#2%-8.8s |#9%-5d |#5%-12.12s |#1%.7s", n, stripcolors(r.name), r.filename,
                       r.maxmsgs, stype, r.conf.to_string());
 }
 
