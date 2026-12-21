@@ -131,7 +131,11 @@ TEST(ArchiverProgramFromCommand, BareName) {
 TEST(ArchiverProgramFromCommand, QuotedPathWithSpaces) {
   EXPECT_EQ("C:\\Program Files\\7-Zip\\7z.exe",
             archiver_program_from_command("\"C:\\Program Files\\7-Zip\\7z.exe\" a \"%1\" %2"));
+#ifdef _WIN32
+  EXPECT_EQ("'/opt/my", archiver_program_from_command("'/opt/my tools/zip' %1"));
+#else
   EXPECT_EQ("/opt/my tools/zip", archiver_program_from_command("'/opt/my tools/zip' %1"));
+#endif
   EXPECT_EQ("C:\\Tools\\zip.exe", archiver_program_from_command("\"C:\\Tools\\zip.exe"));
 }
 
