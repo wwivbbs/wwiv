@@ -24,6 +24,7 @@
 #include "sdk/filenames.h"
 #include "sdk/vardec.h"
 
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -568,21 +569,36 @@ std::vector<arcrec> read_arcs(const std::filesystem::path& datadir) {
   return arcs;
 }
 
-/** returns the arcrec for the extension, or the 1st one if none match */
-static std::optional<arcrec> find_arc_by_extension(const std::vector<arcrec> arcs, const std::string& extension) {
-  const auto ue = ToStringUpperCase(extension);
+std::optional<arcrec> find_arcrec_by_type(const std::vector<arcrec>& arcs,
+                                          const std::string& type) {
+  auto ut = ToStringUpperCase(type);
+  StringTrim(&ut);
+  if (ut.empty()) {
+    return std::nullopt;
+  }
   for (const auto& a : arcs) {
-    if (ue == a.extension) {
+    // extension may fill all 4 bytes without a terminating NUL.
+    auto ext = std::string(a.extension, strnlen(a.extension, sizeof(a.extension)));
+    StringTrim(&ext);
+    if (iequals(ut, ext)) {
       return {a};
     }
   }
   return std::nullopt;
 }
 
+std::optional<arcrec> find_arcrec_by_type(const std::vector<arcrec>& arcs, const std::string& type,
+                                          const std::string& default_type) {
+  if (const auto arc = find_arcrec_by_type(arcs, type)) {
+    return arc;
+  }
+  return find_arcrec_by_type(arcs, default_type);
+}
+
 std::optional<arcrec> find_arcrec(const std::vector<arcrec>& arcs,
                                   const std::filesystem::path& path) {
   if (const auto ext = determine_arc_extension(path)) {
-    return find_arc_by_extension(arcs, ext.value());
+    return find_arcrec_by_type(arcs, ext.value());
   }
   return std::nullopt;
 }
@@ -590,9 +606,9 @@ std::optional<arcrec> find_arcrec(const std::vector<arcrec>& arcs,
 std::optional<arcrec> find_arcrec(const std::vector<arcrec> arcs, const std::filesystem::path& path,
                                   const std::string& default_ext) {
   if (const auto ext = determine_arc_extension(path)) {
-    return find_arc_by_extension(arcs, ext.value());
+    return find_arcrec_by_type(arcs, ext.value());
   }
-  return find_arc_by_extension(arcs, ToStringUpperCase(default_ext));
+  return find_arcrec_by_type(arcs, ToStringUpperCase(default_ext));
 }
 
 } // namespace wwiv::sdk::files

@@ -21,6 +21,7 @@
 #include "core/file.h"
 #include "core/os.h"
 #include "core/strings.h"
+#include "sdk/files/arc.h"
 
 #include <cstring>
 #include <filesystem>
@@ -196,16 +197,15 @@ FtnArchiverCheckResult check_ftn_archivers(const std::string& compression_type,
   }
   result.compression_type = ctype;
 
-  const arcrec* arc = nullptr;
-  for (const auto& a : arcs) {
-    auto ext = bounded_string(a.extension);
-    StringTrim(&ext);
-    if (iequals(ctype, ext)) {
-      arc = &a;
-      break;
-    }
+  // Match the Compression setting the way networkf does for outbound bundles:
+  // by archiver type, falling back to ZIP when it is blank or has no record.
+  auto arc = wwiv::sdk::files::find_arcrec_by_type(arcs, ctype);
+  if (!arc && ctype != "ZIP") {
+    ctype = "ZIP";
+    result.compression_type = ctype;
+    arc = wwiv::sdk::files::find_arcrec_by_type(arcs, ctype);
   }
-  if (arc == nullptr) {
+  if (!arc) {
     result.archiver_configured = false;
     return result;
   }

@@ -252,17 +252,48 @@ TEST_F(ArchiverCheckTest, SameProgramListedOnce) {
   EXPECT_EQ((std::vector<std::string>{"arj"}), result.missing_programs);
 }
 
-TEST_F(ArchiverCheckTest, UnknownCompressionType) {
+TEST_F(ArchiverCheckTest, UnknownCompressionTypeFallsBackToZip) {
+  // networkf falls back to ZIP when the Compression type has no archiver record,
+  // so the check reports the ZIP programs.
   const auto result = check_ftn_archivers("LZH", zip_arcs(), path_);
+  EXPECT_TRUE(result.archiver_configured);
+  EXPECT_EQ("ZIP", result.compression_type);
+  EXPECT_EQ((std::vector<std::string>{"zip", "unzip"}), result.missing_programs);
+  EXPECT_FALSE(result.ok());
+
+  const auto lines = ftn_archiver_warning_lines(result);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ("Warning: Compression ZIP needs archiver programs not found on PATH:", lines.front());
+  ExpectLinesFit(lines);
+
+  MakeProgram(bindir_, ProgramName("zip"));
+  MakeProgram(bindir_, ProgramName("unzip"));
+  const auto ok_result = check_ftn_archivers("lzh", zip_arcs(), path_);
+  EXPECT_EQ("ZIP", ok_result.compression_type);
+  EXPECT_TRUE(ok_result.ok());
+}
+
+TEST_F(ArchiverCheckTest, ConfiguredCompressionTypeDoesNotFallBack) {
+  const std::vector<arcrec> arcs{make_arc("ZIP", "zip -j \"%1\" %2", "unzip -o -j -C \"%1\" %2"),
+                                 make_arc("ARC", "pkpak -a %1 %2", "pkunpak -e %1 %2")};
+  MakeProgram(bindir_, ProgramName("zip"));
+  MakeProgram(bindir_, ProgramName("unzip"));
+  const auto result = check_ftn_archivers("ARC", arcs, path_);
+  EXPECT_EQ("ARC", result.compression_type);
+  EXPECT_EQ((std::vector<std::string>{"pkpak", "pkunpak"}), result.missing_programs);
+}
+
+TEST_F(ArchiverCheckTest, UnknownCompressionTypeAndNoZip) {
+  const std::vector<arcrec> arcs{make_arc("ARC", "pkpak -a %1 %2", "pkunpak -e %1 %2")};
+  const auto result = check_ftn_archivers("LZH", arcs, path_);
   EXPECT_FALSE(result.archiver_configured);
+  EXPECT_EQ("ZIP", result.compression_type);
   EXPECT_TRUE(result.missing_programs.empty());
   EXPECT_FALSE(result.ok());
 
   const auto lines = ftn_archiver_warning_lines(result);
   ASSERT_FALSE(lines.empty());
-  EXPECT_EQ("Warning: Compression LZH is not configured in", lines.front());
-  EXPECT_TRUE(Contains(lines, "A) Archive Configuration."));
-  EXPECT_FALSE(Contains(lines, "not found on PATH"));
+  EXPECT_EQ("Warning: Compression ZIP is not configured in", lines.front());
   ExpectLinesFit(lines);
 }
 

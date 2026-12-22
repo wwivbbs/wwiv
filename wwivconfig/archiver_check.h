@@ -33,13 +33,13 @@ namespace wwiv::wwivconfig {
  * programs for an FTN address's Compression setting.
  */
 struct FtnArchiverCheckResult {
-  // The Compression setting, uppercased and trimmed. Blank becomes "ZIP",
-  // the same fallback networkf uses.
+  // The Compression setting, uppercased and trimmed. Blank, or a type with no
+  // matching archiver record, becomes "ZIP", the same fallback networkf uses.
   std::string compression_type;
   // False for "PKT", which sends plain packets and needs no archiver.
   bool needs_archiver{true};
   // False when no archiver record in A) Archive Configuration matches
-  // compression_type.
+  // compression_type, including the ZIP fallback.
   bool archiver_configured{true};
   // True when the matching archiver record has an empty add (arca) command.
   bool missing_add_command{false};
@@ -86,8 +86,8 @@ bool archiver_program_found(const std::string& program,
  * Checks the archiver programs that the FTN compression type needs.
  *
  * compression_type is the per-address Compression setting. "PKT" sends plain
- * packets and needs no archiver. An empty value falls back to ZIP, the same
- * way networkf does.
+ * packets and needs no archiver. An empty value, or a type with no matching
+ * archiver record, falls back to ZIP, the same way networkf does.
  *
  * path_env is the PATH to search. When it is std::nullopt, the PATH
  * environment variable is used.
