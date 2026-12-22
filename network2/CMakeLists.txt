@@ -17,6 +17,7 @@ target_link_libraries(network2 network2_lib)
 if (WWIV_BUILD_TESTS)
 
   set(network2_test_sources
+    email_test.cpp
     post_test.cpp
     network2_test_main.cpp
   )
