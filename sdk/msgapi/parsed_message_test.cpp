@@ -409,6 +409,99 @@ TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_KeepsRealQuotePrefixes) {
       << JoinStrings(lines, "\n");
 }
 
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_LongerAndDigitInitials) {
+  // WWIV builds quote initials from the first character of each word in the
+  // name, so "John Q Public" quotes as JQP> and "Sysop 1" quotes as S1>.
+  auto lines = ReattributeLines(
+      "JQP> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines, ElementsAre("JQP> This is a long quoted line of text",
+                                 "JQP> that goes on and on and on and",
+                                 "JQP> should be reattributed on each",
+                                 "JQP> wrapped continuation line here."))
+      << JoinStrings(lines, "\n");
+
+  lines = ReattributeLines(
+      "S1> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines, ElementsAre("S1> This is a long quoted line of text",
+                                 "S1> that goes on and on and on and",
+                                 "S1> should be reattributed on each",
+                                 "S1> wrapped continuation line here."))
+      << JoinStrings(lines, "\n");
+
+  // Four initials is the limit for '>'.
+  lines = ReattributeLines(
+      "JQPR> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines, ElementsAre("JQPR> This is a long quoted line of text",
+                                 "JQPR> that goes on and on and on and",
+                                 "JQPR> should be reattributed on each",
+                                 "JQPR> wrapped continuation line here."))
+      << JoinStrings(lines, "\n");
+
+  // Non-ASCII initials (bytes >= 0x80) are accepted before '>'.
+  lines = ReattributeLines(
+      "\xC9\xD1> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  EXPECT_THAT(lines, ElementsAre("\xC9\xD1> This is a long quoted line of text",
+                                 "\xC9\xD1> that goes on and on and on and",
+                                 "\xC9\xD1> should be reattributed on each",
+                                 "\xC9\xD1> wrapped continuation line here."))
+      << JoinStrings(lines, "\n");
+
+  // Color-coded JQP> prefix, as WWIV writes it.
+  lines = ReattributeLines(
+      "\x03"
+      "1JQP\x03"
+      "7> \x03"
+      "5This is a long quoted line of text that goes on and on and on and on",
+      40);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  for (size_t i = 1; i < lines.size(); i++) {
+    EXPECT_THAT(lines[i], StartsWith("\x03"
+                                     "1JQP\x03"
+                                     "7> "))
+        << JoinStrings(lines, "\n");
+  }
+}
+
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_ArrowsAndMarkupAreNotQuote) {
+  // Arrows, markup tags, and more than four initials before '>' are not
+  // quote prefixes, so nothing is repeated on the wrapped lines.
+  for (const auto* prefix : {"-->", "<-->", "<b>", "JQPRS>"}) {
+    const std::string text =
+        std::string(prefix) +
+        " This line is long and goes on and on and on and on and on and on and on and on "
+        "and on and on and on and on and on and on and on and on and on and on.";
+    const auto lines = ReattributeLines(text, 40);
+    ASSERT_GE(lines.size(), 2u) << prefix << ": " << JoinStrings(lines, "\n");
+    EXPECT_EQ(lines[0], text.substr(0, lines[0].size())) << prefix;
+    for (size_t i = 1; i < lines.size(); i++) {
+      EXPECT_THAT(lines[i], Not(StartsWith(prefix))) << prefix << ": " << JoinStrings(lines, "\n");
+      EXPECT_NE(text.find(lines[i]), std::string::npos)
+          << prefix << ": " << JoinStrings(lines, "\n");
+    }
+  }
+
+  // The stricter ')' and ']' rule is unchanged: digits are not initials there.
+  for (const auto* prefix : {"S1)", "S1]", "JQP)", "JQP]"}) {
+    const std::string text =
+        std::string(prefix) +
+        " This line is long and goes on and on and on and on and on and on and on and on "
+        "and on and on and on and on and on and on and on and on and on and on.";
+    const auto lines = ReattributeLines(text, 40);
+    ASSERT_GE(lines.size(), 2u) << prefix << ": " << JoinStrings(lines, "\n");
+    for (size_t i = 1; i < lines.size(); i++) {
+      EXPECT_THAT(lines[i], Not(StartsWith(prefix))) << prefix << ": " << JoinStrings(lines, "\n");
+    }
+  }
+}
+
 TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_MidLineMarkersAreNotQuote) {
   // A '>' or ')' after a word near the start of a line is not a quote prefix;
   // words before the marker are not skipped.

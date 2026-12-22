@@ -221,8 +221,9 @@ static std::string::size_type color_code_length(const std::string& s, std::strin
 // The prefix is the text from the first character that is not a leading space
 // or tab up to the first quote marker (>, ), or ]), which must be within the
 // first 10 characters.  Before the marker it may have only WWIV color codes
-// and the initials: 0-2 letters before '>', and 1-2 letters before ')' or
-// ']'.  A ')' or ']' must also be followed by a space, the end of the line,
+// and the initials: 0-4 initials before '>', where each initial is a letter,
+// a digit, or a byte >= 0x80 (so "JQP>" and "S1>" count), and 1-2 letters
+// before ')' or ']'.  A ')' or ']' must also be followed by a space, the end of the line,
 // or a color code, so that "cook).", "(foo)", "[tag]", and bare ")" or "]"
 // are not mistaken for quotes.  Words before the prefix, such as in
 // "x > 5" or "We saw DM)", are not skipped.
@@ -239,14 +240,20 @@ static std::string quote_prefix(const std::string& text) {
   }
   const auto possible_quote = text.substr(quote_start, quote_end - quote_start + 1);
 
-  // Check the initials before the marker, skipping color codes.
+  // Check the initials before the marker, skipping color codes.  The '>'
+  // marker allows up to 4 initials that are letters, digits, or bytes >= 0x80,
+  // while ')' and ']' keep the stricter rule of 1-2 letters.
+  const auto angle = text[quote_end] == '>';
   auto initials = 0;
   for (std::string::size_type i = 0; i + 1 < possible_quote.size();) {
     if (const auto color_length = color_code_length(possible_quote, i); color_length > 0) {
       i += color_length;
       continue;
     }
-    if (!std::isalpha(static_cast<unsigned char>(possible_quote[i])) || ++initials > 2) {
+    const auto c = static_cast<unsigned char>(possible_quote[i]);
+    const auto is_initial = angle ? (std::isalpha(c) || std::isdigit(c) || c >= 0x80)
+                                  : static_cast<bool>(std::isalpha(c));
+    if (!is_initial || ++initials > (angle ? 4 : 2)) {
       return {};
     }
     ++i;
