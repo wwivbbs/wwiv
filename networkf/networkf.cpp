@@ -650,6 +650,13 @@ std::optional<std::string> NetworkF::create_ftn_packet(const FidoAddress& dest,
     opts.wwiv_pipe_color_codes = net_.fido.wwiv_pipe_color_codes;
     opts.allow_any_pipe_codes = net_.fido.allow_any_pipe_codes;
     auto bbs_text = WWIVToFidoText(std::string(iter, raw_text.end()), opts);
+    if (!is_email && istarts_with(bbs_text, StrCat("AREA:", subtype, "\r"))) {
+      // A message that came in from FTN still has its AREA: line, which
+      // FidoToWWIVText stored as ^D0AREA:. This packet already starts with
+      // AREA:, so drop the duplicate instead of repeating it after the
+      // header kludges. FTN area tags are case-insensitive.
+      bbs_text.erase(0, subtype.size() + 6);
+    }
     text << bbs_text;
 
     // Now we need tear + origin lines
