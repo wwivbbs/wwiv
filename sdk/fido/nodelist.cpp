@@ -165,11 +165,15 @@ Nodelist::Nodelist(const std::vector<std::string>& lines, std::string domain)
   : domain_(std::move(domain)), initialized_(Load(lines)) {}
 
 bool Nodelist::AddEntry(uint16_t zone, uint16_t net, NodelistEntry& e) {
+  return AddEntry(zone, net, e.number(), e);
+}
+
+bool Nodelist::AddEntry(uint16_t zone, uint16_t net, uint16_t node, NodelistEntry& e) {
   if (zone == 0 || net == 0) {
     // skip malformed entries.
     return false;
   }
-  FidoAddress address(zone, net, e.number(), 0, domain_);
+  FidoAddress address(zone, net, node, 0, domain_);
   e.address(address);
   entries_.emplace(address, e);
   return true;
@@ -189,6 +193,8 @@ bool Nodelist::HandleLine(const std::string& line, uint16_t& zone, uint16_t& reg
     case NodelistKeyword::host:
     {
       net = e->number();
+      // The Host is the net coordinator, addressed as zone:net/0.
+      AddEntry(zone, net, 0, e.value());
     } break;
     case NodelistKeyword::hub:
     {
@@ -211,11 +217,15 @@ bool Nodelist::HandleLine(const std::string& line, uint16_t& zone, uint16_t& reg
       // as zone:region/node
       net = e->number();
       hub = 0;
+      // The Region Coordinator is addressed as zone:region/0.
+      AddEntry(zone, net, 0, e.value());
     } break;
     case NodelistKeyword::zone:
     {
       zone = e->number();
       region = hub = net = 0;
+      // The Zone Coordinator is addressed as zone:zone/0.
+      AddEntry(zone, zone, 0, e.value());
     } break;
     }
     return true;

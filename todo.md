@@ -1,131 +1,111 @@
 # WWIV BBS TODO List
-# Copyright 2002-2021, WWIV Software Services
-***
 
-# TODO debugger
+General backlog. Each file below has its open work at the top and a **Done** section at the bottom.
 
+| File | Covers |
+|---|---|
+| `todo.md` (this file) | General backlog: FTN, file/message areas, infrastructure |
+| `todo-claude.md` | Structural `bbs/` work: move onto `sdk/`, tests, `Context&`. Start here for `bbs/` |
+| `todo-c-isms.md` | C-isms in `bbs/` and `core/` (`strtok`, `BbsAllocA`, fixed buffers, statics) |
+| `todo-cpp-modernization.md` | Moving `core/` to C++23 (phased) |
+| `todo-wwivd.md` | `wwivd/` robustness and cleanups (phased) |
+| `todo-ci-speed.md` | CI and build speed |
 
-# TODO Cleanups
-* make a SideMenu class so we don't need statics in side_menu method.
-* redo readmail(...) It's a friggin mess.
-* make nightly event or fix check for mail forwarded to a deleted user, and then fix that.
+Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check it off and move it to **Done**, adding the PR number if there is one. When a whole phase or section is done, move it to `docs/done/` (same file name). The full rules are in `AGENTS.md` under "TODO files".
 
+## Open
 
-# Things to add to fix.
+### Cleanups
 
-* Check for no conferences
-* Check for subs not part of any conference (dirs done in wwivutil fix)
-* sub storage type != 2
+- [ ] Make a SideMenu class so we don't need statics in the `side_menu` method.
+- [ ] Redo `readmail(...)`. It's a friggin mess. (See `todo-claude.md` #1, email.)
+- [ ] Make a nightly event, or fix the check for mail forwarded to a deleted user, and then fix that.
 
-# CONFIG.JSON
+### `wwivutil fix` checks to add
 
-* make sure wwivconfig can edit wwivd and networks for legacy 4.24 and 4.30 format
+- [ ] Check for no conferences.
+- [ ] Check for subs not part of any conference (dirs done in `wwivutil fix`).
+- [ ] Sub storage type != 2.
 
-# WWIVconfig
+### config.json
 
-# MCI|PIPE
-* Add tests for BbsMacroFilter (also make sure it works now)
-* Use BbsMacroFilter in wwivutil print.
+- [ ] Make sure wwivconfig can edit wwivd and networks for the legacy 4.24 and 4.30 formats.
 
-TODO Expression:
-|{uppercase user.name)}
+### MCI / pipe codes
 
-# Install
-curl https://build.wwivbbs.org/jenkins/job/wwiv/lastStableBuild/label=linux-debian10/api/json
-?pretty=true > jenkins.json
-jq ".url+.artifacts[].relativePath" jenkins.json
-jq ".number" jenkins.json
+- [ ] Add tests for `BbsMacroFilter` (also make sure it works now).
+- [ ] Use `BbsMacroFilter` in `wwivutil print`.
+- [ ] Expression: `|{uppercase user.name)}`
 
-## Networking Cleanup
-***
-* Figure out why new networking stack doesn't work for mark. 
+### Networking
 
-## FTN
-***
-* add option to save packets
-* ability to put more than 1 message per packet.
-* zone:region/node is acceptible (not just zone:net/node)
-* Add ability to convert between a FidoPackedMessage and FidoStoredMessage.
-  Then we can move dupes to a badmessage area as FidoStoredMessage (.msg)
-* Update BBS list for network to use FTN nodelist.
-* Doesn't seem that wwivd checks for crash status on callout since
-  wwiv::sdk::callout never has the right file sizes for FTN, so it doesn't
-  know if anything is waiting.
+- [ ] Figure out why the new networking stack doesn't work for mark.
 
+### FTN
 
-## Container work
-***
-* Create default directory structure for in containers
-* move all binaries to bin, see what breaks
+- [ ] Add an option to save packets.
+- [ ] Ability to put more than 1 message per packet.
+- [ ] `zone:region/node` is acceptable (not just `zone:net/node`).
+- [ ] Add the ability to convert between a `FidoPackedMessage` and `FidoStoredMessage`. Then we can move dupes to a bad-message area as `FidoStoredMessage` (`.msg`).
+- [ ] Update the BBS list for a network to use the FTN nodelist.
+- [ ] wwivd doesn't seem to check for crash status on callout, since `wwiv::sdk::callout` never has the right file sizes for FTN, so it doesn't know if anything is waiting.
 
+### Containers
 
-## Infrastructure Cleanup
-***
-* Make sure the Network.network_number is accurate, then try
-  to get rid of the other network_numbers everywhere.
-* Try to remove a()->current_net() and a()->net_num(), pass in the net 
-  as much as possible.
-* cleanup wfc since we aren't waiting for a call
-* add tests for usermanager and user (in SDK)
-* stop using strncpy, strcpy.
-* Finish SDK QScan class (sdk/qscan.h UserQScan is experimental) and
-  move BBS qscan handling onto it.
-* Move to LibSSH on all platforms
-* Run various asan/tsan's regularly with gcc via CMake
-* start using clock more.
-* move to datetime as much as possible.
-* Stop calling input use the input_xxx routines instead.  Make Input1 
-  just support a fixed set of characters (like numbers, A-Z, 
-  high ascii too, etc).
-* cleanup context class (doc comments, treat type-0 as email api
-* Move the userrec from User class to heap from stack.
-* add to_number<T> override that takes a default value, and then 
-  change to_number<T>
-  to return an std::optional<T> as the return type.
-* Switch all BBS LocalIO subclasses to use curses KEY types not Win32 key code
-  types for characters >0xff. (i.e. KEY_LEFT not LEFT)
-* Finish making bbs only use UserManager that returns optional
+- [ ] Create the default directory structure in containers.
+- [ ] Move all binaries to `bin`, see what breaks.
 
+### Infrastructure
 
-## core::File Improvements
-***
-* File::lock is unfinished on non-Windows platforms
+- [ ] Make sure `Network.network_number` is accurate, then try to get rid of the other network numbers everywhere.
+- [ ] Try to remove `a()->current_net()` and `a()->net_num()`; pass in the net as much as possible.
+- [ ] Clean up wfc, since we aren't waiting for a call.
+- [ ] Add tests for `UserManager` and `User` (in SDK).
+- [ ] Stop using `strncpy`, `strcpy`. (Tracked in detail in `todo-c-isms.md`.)
+- [ ] Finish the SDK QScan class (`sdk/qscan.h`; `UserQScan` is experimental) and move BBS qscan handling onto it.
+- [ ] Move to LibSSH on all platforms.
+- [ ] Run the sanitizers regularly. ASan/UBSan has a preset (`linux-asan`) but doesn't run in CI; TSan has nothing yet.
+- [ ] Use `Clock` more.
+- [ ] Move to `datetime` as much as possible.
+- [ ] Stop calling `input`; use the `input_xxx` routines instead. Make `Input1` support just a fixed set of characters (like numbers, A-Z, high ASCII too, etc).
+- [ ] Clean up the context class (doc comments, treat type-0 as the email API).
+- [ ] Move the `userrec` in the `User` class from the stack to the heap.
+- [ ] Switch all BBS `LocalIO` subclasses to use curses `KEY_` types, not Win32 key codes, for characters > 0xff (i.e. `KEY_LEFT` not `LEFT`).
+- [ ] Finish making the BBS use only the `UserManager` methods that return `optional`.
 
+### `core::File`
 
-## Linux Work
-***
-* TopScreen doesn't work with CursesIO
+- [ ] `File::lock` is unfinished on non-Windows platforms.
 
-## Message Areas
-***
-* detangle global net_email_name (maybe it needs to be added to EmailData?)
-* Make the emailmessage extend the message so most things are common
-  between them.
-* Use read_type2_message everywhere
-* make read_type2_message use the msgapi
-* use the msgapi more in WWIV code.
-* Move posting rules shared by bbs post() and wwivbasic's wwiv.msg
-  (bbs/basic/next/wwiv_msg.cpp) into sdk/msgapi: the anonymous rules, the
-  may-post checks (restrictions, daily limit, networked subs), and building
-  post text (PID line, RE:/BY:/FidoAddr with a case-insensitive "All",
-  sanitizing text and one-line fields). Maybe find-by-serial too.
+### Linux
 
-# File Areas
-***
-* cleanup char[] usage
-* support moving file in sdk. (Maybe FileApi::MoveFile(old_area, new_area))
-* Move more batch code into batch class.
-* move FileList into context (for tagged files)
-* get rid of stripfn
-* move core logic from get_file_idz into sdk
-* make wwivutil fix use filesapi for extended descriptions.
-* Add overload of AddFile, UpdateFile and handles external 
-  descirptions too, i.e. add a 3rd parameter for the external
-  description.  Or put it into the FileRecord
-  class.
+- [ ] TopScreen doesn't work with `CursesIO`.
 
-## Closed Questions
-***
+### Message areas
 
-1) Guest user account. Is it useful?   - Yes, it just needs to be improved
-   and documented.
+- [ ] Detangle the global `net_email_name` (maybe it needs to be added to `EmailData`?).
+- [ ] Make the email message extend the message so most things are common between them.
+- [ ] Use `read_type2_message` everywhere.
+- [ ] Make `read_type2_message` use the msgapi.
+- [ ] Use the msgapi more in WWIV code.
+- [ ] Move posting rules shared by bbs `post()` and wwivbasic's `wwiv.msg` (`bbs/basic/next/wwiv_msg.cpp`) into `sdk/msgapi`: the anonymous rules, the may-post checks (restrictions, daily limit, networked subs), and building post text (PID line, RE:/BY:/FidoAddr with a case-insensitive "All", sanitizing text and one-line fields). Maybe find-by-serial too.
+
+### File areas
+
+- [ ] Clean up `char[]` usage.
+- [ ] Support moving a file in the sdk (maybe `FileApi::MoveFile(old_area, new_area)`).
+- [ ] Move more batch code into the batch class.
+- [ ] Move `FileList` into the context (for tagged files).
+- [ ] Get rid of `stripfn`.
+- [ ] Move the core logic from `get_file_idz` into the sdk.
+- [ ] Make `wwivutil fix` use the files API for extended descriptions.
+- [ ] Add overloads of `AddFile` and `UpdateFile` that handle external descriptions too, i.e. a third parameter for the external description. Or put it into the `FileRecord` class.
+
+## Done
+
+- [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
+- [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
+
+## Closed questions
+
+1. Guest user account. Is it useful? Yes, it just needs to be improved and documented.
