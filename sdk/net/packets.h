@@ -314,6 +314,15 @@ NetInfoFileInfo GetNetInfoFileInfo(NetPacket& p);
 void rename_pend(const std::filesystem::path& directory, const std::string& filename, char network_app_id);
 std::string create_pend(const std::filesystem::path& directory, bool local, char network_app_id);
 
+/**
+ * Renames a closed per-instance pending file written by the BBS (p0.### or
+ * p1.###) to an unused p0-b-N.net or p1-b-N.net, so networkc and network1
+ * process it before the user logs off. Never replaces an existing file. Does
+ * nothing for other names, such as p0.net, or if the file does not exist.
+ * Returns true if the file was renamed.
+ */
+bool flush_bbs_instance_file(const std::filesystem::path& filename);
+
 std::string main_type_name(uint16_t typ);
 std::string net_info_minor_type_name(uint16_t typ);
 
