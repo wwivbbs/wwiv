@@ -329,6 +329,11 @@ public:
   [[nodiscard]] const wwiv::sdk::Instances& instances() const;
 
   bool read_subs();
+  // Reloads subs.json if another process changed it on disk, for example
+  // when network2 auto-adds an FTN echo area while this user is logged on.
+  // Returns true if the in-memory subs were reloaded.
+  bool maybe_reload_subs();
+  void init_conferences_for_test();
   bool create_message_api();
 
   [[nodiscard]] std::chrono::seconds extratimecall() const;
@@ -445,6 +450,7 @@ private:
   void read_networks();
   bool read_names();
   bool read_dirs();
+  void stamp_subs_file();
   void read_chains();
   void read_gfile();
   void check_phonenum();
@@ -488,6 +494,10 @@ private:
   std::unique_ptr<wwiv::sdk::files::FileApi> fileapi_;
   std::unique_ptr<wwiv::sdk::files::FileArea> file_area_;
   std::unique_ptr<wwiv::sdk::Subs> subs_;
+  // Stamp of subs.json when it was last loaded or checked by maybe_reload_subs().
+  bool subs_stamp_valid_{false};
+  std::filesystem::file_time_type subs_mtime_{};
+  std::uintmax_t subs_size_{0};
   std::unique_ptr<wwiv::sdk::files::Dirs> dirs_;
   std::unique_ptr<wwiv::sdk::Networks> nets_;
   std::unique_ptr<wwiv::sdk::GFiles> gfiles_;

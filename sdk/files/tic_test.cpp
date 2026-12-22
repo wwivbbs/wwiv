@@ -214,3 +214,206 @@ File sample.zip
   auto o = wwiv::sdk::files::FindFileAreaForTic(dirs, tic, net);
   ASSERT_FALSE(o.has_value());
 }
+
+TEST(TicTest, IsValidTicFileName) {
+  using wwiv::sdk::files::IsValidTicFileName;
+  EXPECT_TRUE(IsValidTicFileName("sample.zip"));
+  EXPECT_TRUE(IsValidTicFileName("WEATHER.ZIP"));
+  EXPECT_TRUE(IsValidTicFileName("NODELIST.Z52"));
+  EXPECT_TRUE(IsValidTicFileName(".hidden"));
+  EXPECT_FALSE(IsValidTicFileName(""));
+  EXPECT_FALSE(IsValidTicFileName("."));
+  EXPECT_FALSE(IsValidTicFileName(".."));
+  EXPECT_FALSE(IsValidTicFileName("../foo"));
+  EXPECT_FALSE(IsValidTicFileName("../../etc/passwd"));
+  EXPECT_FALSE(IsValidTicFileName("/etc/passwd"));
+  EXPECT_FALSE(IsValidTicFileName("a/b"));
+  EXPECT_FALSE(IsValidTicFileName("a\\b"));
+  EXPECT_FALSE(IsValidTicFileName("..\\foo"));
+  EXPECT_FALSE(IsValidTicFileName("C:foo.zip"));
+  EXPECT_FALSE(IsValidTicFileName(std::string("foo\0bar", 7)));
+}
+
+// Creates "hello world\n" (12 bytes, CRC AF083B2D) at path.
+static void WriteHelloWorld(const std::filesystem::path& path) {
+  File f(path);
+  ASSERT_TRUE(f.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite));
+  ASSERT_EQ(12, f.Write("hello world\n"));
+  f.Close();
+}
+
+TEST(TicTest, IsValid_ValidTic) {
+  wwiv::core::test::FileHelper helper;
+  ASSERT_TRUE(helper.Mkdir("ticdir"));
+  const auto ticdir = helper.Dir("ticdir");
+  WriteHelloWorld(wwiv::core::FilePath(ticdir, "sample.zip"));
+  helper.CreateTempFile("ticdir/sample.tic", R"(
+Area AREANAME
+Size 12
+Crc AF083B2D
+File sample.zip
+)");
+
+  wwiv::sdk::files::TicParser p(ticdir);
+  auto ot = p.parse("sample.tic");
+  ASSERT_TRUE(ot);
+  EXPECT_TRUE(ot.value().IsValid());
+}
+
+TEST(TicTest, IsValid_RejectsInvalidFileNames) {
+  wwiv::core::test::FileHelper helper;
+  ASSERT_TRUE(helper.Mkdir("ticdir"));
+  const auto ticdir = helper.Dir("ticdir");
+  ASSERT_TRUE(helper.Mkdir("ticdir/sub"));
+  const auto subdir = helper.Dir("ticdir/sub");
+  // Files that a crafted TIC name would reach, each matching the TIC's size and CRC.
+  WriteHelloWorld(wwiv::core::FilePath(helper.TempDir(), "secret.txt"));
+  WriteHelloWorld(wwiv::core::FilePath(subdir, "file.zip"));
+
+  const std::vector<std::string> bad_names = {"../secret.txt", "sub/file.zip", ""};
+  for (const auto& name : bad_names) {
+    const auto contents = "Area AREANAME\nSize 12\nCrc AF083B2D\nFile " + name + "\n";
+    helper.CreateTempFile("ticdir/bad.tic", contents);
+    wwiv::sdk::files::TicParser p(ticdir);
+    auto ot = p.parse("bad.tic");
+    ASSERT_TRUE(ot) << name;
+    const auto& t = ot.value();
+    EXPECT_EQ(name, t.file);
+    EXPECT_FALSE(t.IsValid()) << "name: '" << name << "'";
+  }
+
+  // Confirm the traversed files really exist and match, so the rejection comes
+  // from the file name check and not from a missing or mismatched file.
+  wwiv::sdk::files::TicParser p(ticdir);
+  helper.CreateTempFile("ticdir/bad.tic", "Area AREANAME\nSize 12\nCrc AF083B2D\nFile ../secret.txt\n");
+  auto ot = p.parse("bad.tic");
+  ASSERT_TRUE(ot);
+  auto t = ot.value();
+  ASSERT_TRUE(t.exists());
+  ASSERT_TRUE(t.crc_valid());
+  ASSERT_TRUE(t.size_valid());
+  EXPECT_FALSE(t.IsValid());
+}
+
+namespace {
+std::optional<wwiv::sdk::files::Tic> ParseTicLines(const std::vector<std::string>& lines) {
+  wwiv::sdk::files::TicParser p(".");
+  return p.parse("sample.tic", lines);
+}
+} // namespace
+
+TEST(TicTest, MultipleDescLines) {
+  const auto o = ParseTicLines({
+      "Area DOORS",
+      "File SAMPLE.ZIP",
+      "Desc Sample door for WWIV",
+      "Desc Free - no key, no ads, no tracking.",
+      "Desc Supports FOSSIL drivers",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Sample door for WWIV", t.desc);
+  ASSERT_EQ(2u, t.ldesc.size());
+  EXPECT_EQ("Free - no key, no ads, no tracking.", t.ldesc.at(0));
+  EXPECT_EQ("Supports FOSSIL drivers", t.ldesc.at(1));
+}
+
+TEST(TicTest, MultipleDescLines_BlankContinuationKept) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc Sample door for WWIV",
+      "Desc",
+      "Desc Second paragraph",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Sample door for WWIV", t.desc);
+  ASSERT_EQ(2u, t.ldesc.size());
+  EXPECT_EQ("", t.ldesc.at(0));
+  EXPECT_EQ("Second paragraph", t.ldesc.at(1));
+}
+
+TEST(TicTest, SingleDescWithLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc Weekly infopack",
+      "LDesc Line one",
+      "LDesc Line two",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Weekly infopack", t.desc);
+  ASSERT_EQ(2u, t.ldesc.size());
+  EXPECT_EQ("Line one", t.ldesc.at(0));
+  EXPECT_EQ("Line two", t.ldesc.at(1));
+}
+
+TEST(TicTest, MultipleDescLinesWithLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc Title line",
+      "Desc Continued line",
+      "LDesc Long line one",
+      "LDesc Long line two",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Title line", t.desc);
+  ASSERT_EQ(3u, t.ldesc.size());
+  EXPECT_EQ("Continued line", t.ldesc.at(0));
+  EXPECT_EQ("Long line one", t.ldesc.at(1));
+  EXPECT_EQ("Long line two", t.ldesc.at(2));
+}
+
+TEST(TicTest, LeadingEmptyDescLine) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc",
+      "Desc Real title",
+      "Desc Second line",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Real title", t.desc);
+  ASSERT_EQ(1u, t.ldesc.size());
+  EXPECT_EQ("Second line", t.ldesc.at(0));
+}
+
+TEST(TicTest, LdescOnlyUsesFirstNonEmptyLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "LDesc",
+      "LDesc First real line",
+      "LDesc Second line",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("First real line", t.desc);
+  ASSERT_EQ(3u, t.ldesc.size());
+  EXPECT_EQ("", t.ldesc.at(0));
+  EXPECT_EQ("First real line", t.ldesc.at(1));
+  EXPECT_EQ("Second line", t.ldesc.at(2));
+}
+
+TEST(TicTest, EmptyDescWithLdescUsesLdesc) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Desc",
+      "LDesc Long description title",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_EQ("Long description title", t.desc);
+  ASSERT_EQ(1u, t.ldesc.size());
+}
+
+TEST(TicTest, NoDescriptionAtAll) {
+  const auto o = ParseTicLines({
+      "File SAMPLE.ZIP",
+      "Area DOORS",
+  });
+  ASSERT_TRUE(o);
+  const auto& t = o.value();
+  EXPECT_TRUE(t.desc.empty());
+  EXPECT_TRUE(t.ldesc.empty());
+}

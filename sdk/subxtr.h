@@ -127,6 +127,9 @@ public:
   [[nodiscard]] bool exists(const std::string& filename) const;
 
   void set_sub(int n, subboard_t s) { subs_[n] = std::move(s); }
+  // Replaces the list of subs in place, keeping this Subs object (and any
+  // references to it) valid.
+  void set_subs(std::vector<subboard_t> subs) { subs_ = std::move(subs); }
   [[nodiscard]] const std::vector<subboard_t>& subs() const { return subs_; }
   bool insert(int n, subboard_t r);
   bool add(subboard_t r);
