@@ -29,6 +29,8 @@
 #include "sdk/files/files.h"
 #include "sdk/sdk_helper.h"
 #include "sdk/files/filesapi_helper.h"
+#include <clocale>
+#include <filesystem>
 #include <string>
 
 using namespace std;
@@ -352,6 +354,32 @@ TEST(FileRecordTest, Set_FileName) {
 
   EXPECT_EQ("BAR     .BAZ", f.aligned_filename());
   EXPECT_EQ("bar.baz", f.unaligned_filename());
+}
+
+// A damaged .dir record can hold bytes that aren't UTF-8. On Windows, where
+// the BBS runs with a UTF-8 C locale, std::filesystem threw on them and the
+// file listing ended the session (#1869).
+TEST(FileRecordTest, FilePath_NotUtf8) {
+  uploadsrec u{};
+  // 0xAA is '¬' in CP437, and never valid on its own in UTF-8.
+  to_char_array(u.filename, "_C\xaaW.ZIP");
+  const FileRecord f(u);
+  const std::filesystem::path dir("dir");
+#ifdef _WIN32
+  const std::string saved = std::setlocale(LC_CTYPE, nullptr);
+  std::setlocale(LC_CTYPE, ".UTF-8");
+#endif
+  std::filesystem::path p1;
+  std::filesystem::path p2;
+  EXPECT_NO_THROW(p1 = FilePath(dir, f));
+  EXPECT_NO_THROW(p2 = FilePath(dir, FileName(u.filename)));
+#ifdef _WIN32
+  std::setlocale(LC_CTYPE, saved.c_str());
+  EXPECT_NE(std::wstring::npos, p1.filename().wstring().find(L'\u00ac'));
+#else
+  EXPECT_NE(std::string::npos, p1.filename().string().find('\xaa'));
+#endif
+  EXPECT_EQ(p1, p2);
 }
 
 /////////////////////////////////////////////////////////////////////////////
