@@ -141,6 +141,11 @@ int ftn_date_days_old(const core::Clock& clock, const std::string& ftn_date);
 // "@node" suffix is not removed.
 std::string remove_fido_addr(const std::string& to_user);
 
+// Removes every leading "AREA:" line (case-insensitive) from exported
+// echomail text, so the AREA: line that create_ftn_packet writes is the
+// only one in the packet.
+std::string strip_leading_area_lines(std::string text);
+
 } // namespace wwiv::net::networkf
 
 #endif
