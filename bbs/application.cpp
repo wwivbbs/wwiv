@@ -70,6 +70,7 @@
 #include "bbs/uedit.h"
 #include "local_io/wconstants.h"
 #include "sdk/chains.h"
+#include "sdk/conf/conf.h"
 #include "sdk/gfiles.h"
 // ReSharper disable once CppUnusedIncludeDirective
 #include "sdk/names.h"
@@ -1246,6 +1247,11 @@ void Application::init_message_areas_for_test() {
   // With no subs file there are no subs, which is fine for a test.
   read_subs();
   create_message_api();
+}
+
+void Application::init_conferences_for_test() {
+  all_confs_ = std::make_unique<Conferences>(config()->datadir(), *subs_, *dirs_,
+                                            config()->max_backups());
 }
 
 void Application::init_file_areas_for_test() {
