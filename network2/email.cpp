@@ -75,13 +75,14 @@ static int GetUserNumber(const std::string& name, UserManager& um) {
 }
 
 // Returns the sender name from the first line of an email body, which has the
-// form SENDER_NAME<cr/lf>DATE_STRING<cr/lf>MESSAGE_TEXT.  Color and pipe codes,
-// control characters, and surrounding whitespace are removed.
+// form SENDER_NAME<cr/lf>DATE_STRING<cr/lf>MESSAGE_TEXT.  Color codes, any
+// remaining pipe characters, control characters, and surrounding whitespace are
+// removed.
 static std::string EmailSenderName(const std::string& text) {
   auto line = text.substr(0, text.find_first_of("\r\n"));
   line = stripcolors(line);
   line.erase(std::remove_if(line.begin(), line.end(),
-                            [](unsigned char c) { return c < 0x20 || c == 0x7f; }),
+                            [](unsigned char c) { return c < 0x20 || c == 0x7f || c == '|'; }),
              line.end());
   return StringTrim(line);
 }

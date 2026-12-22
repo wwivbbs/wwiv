@@ -216,6 +216,31 @@ TEST_F(Network2EmailTest, Email_SenderColorCodesRemoved) {
   EXPECT_STREQ("JOE Smith sent you email.", s.front().message);
 }
 
+// WWIV pipe codes that stripcolors() leaves behind, such as macros, cursor
+// movement, and pipe expressions, are removed from the sender name so they
+// cannot run when the notification is displayed.
+TEST_F(Network2EmailTest, Email_SenderPipeCodesRemoved) {
+  auto p = Email(kRecipient, "JOE|@! |[JSmith|{user}|");
+  ASSERT_TRUE(handle_email(*context_, kRecipient, p));
+
+  const auto s = ssms();
+  ASSERT_EQ(1u, s.size());
+  EXPECT_STREQ("JOE@! [JSmith{user} sent you email.", s.front().message);
+}
+
+// The same pipe codes are removed from the live message sent when the
+// recipient is online.
+TEST_F(Network2EmailTest, Email_Online_SenderPipeCodesRemoved) {
+  SetInstance(1, kRecipient, true);
+  auto p = Email(kRecipient, "|@!|[2J");
+  ASSERT_TRUE(handle_email(*context_, kRecipient, p));
+
+  const auto m = instmsgs(1);
+  ASSERT_EQ(1u, m.size());
+  EXPECT_EQ("@![2J sent you email.", m.front().message);
+  EXPECT_TRUE(ssms().empty());
+}
+
 // Without a sender name, the short message uses the generic local email text.
 TEST_F(Network2EmailTest, Email_NoSender) {
   auto p = Email(kRecipient, "   ");
