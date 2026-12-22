@@ -497,7 +497,7 @@ void rename_pend(const std::filesystem::path& directory, const std::string& file
   const char prefix = (to_number<int>(num)) ? '1' : '0';
 
   for (int i = 0; i < 1000; i++) {
-    const auto new_basename = fmt::format("p{}-{}-{}.net", prefix, network_app_id, i);
+    const auto new_basename = fmt::format("p{}-{}-{:03}.net", prefix, network_app_id, i);
     const auto new_filename = FilePath(directory, new_basename);
     if (File::Rename(pend_filename, new_filename)) {
       LOG(INFO) << "renamed file: '" << pend_filename << "' to: '" << new_filename << "'";
@@ -510,7 +510,7 @@ void rename_pend(const std::filesystem::path& directory, const std::string& file
 std::string create_pend(const std::filesystem::path& directory, bool local, char network_app_id) {
   const uint8_t prefix = (local) ? 0 : 1;
   for (auto i = 0; i < 1000; i++) {
-    auto filename = fmt::format("p{}-{}-{}.net", prefix, network_app_id, i);
+    auto filename = fmt::format("p{}-{}-{:03}.net", prefix, network_app_id, i);
     const auto pend_fn = FilePath(directory, filename);
     if (File::Exists(pend_fn)) {
       continue;
@@ -545,7 +545,7 @@ bool flush_bbs_instance_file(const std::filesystem::path& filename) {
   const auto directory = filename.parent_path();
   for (int i = 0; i < 1000; i++) {
     // Same naming convention as rename_pend, with 'b' for the BBS.
-    const auto new_filename = FilePath(directory, fmt::format("p{}-b-{}.net", name[1], i));
+    const auto new_filename = FilePath(directory, fmt::format("p{}-b-{:03}.net", name[1], i));
     if (File::Exists(new_filename)) {
       continue;
     }
