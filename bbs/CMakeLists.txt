@@ -241,6 +241,7 @@ if (WWIV_BUILD_TESTS)
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
       netsup_test.cpp
+      nscan_daten_test.cpp
       pause_test.cpp
       personal_info_test.cpp
       printfile_test.cpp
