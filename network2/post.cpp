@@ -154,6 +154,11 @@ inbound_post_t handle_inbound_post(Context& context, NetPacket& p) {
     LOG(INFO) << "      Attempting to auto add area: " << ppt.subtype();
     found = attempt_auto_add(context, ppt);
     if (found) {
+      // attempt_auto_add added the sub to context.subs, but `sub` is still
+      // the empty default, so look it up again to get the new sub's filename.
+      found = find_sub(context.subs, context.network_number, ppt.subtype(), sub);
+    }
+    if (found) {
       // Log that we added this both in log file and netdat.
       const auto msg = fmt::format("Auto added sub for type: '{}'", ppt.subtype());
       LOG(INFO) << "      " << msg;
