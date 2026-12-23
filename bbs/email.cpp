@@ -738,27 +738,21 @@ void delmail(File& f, size_t loc) {
     return;
   }
 
-  bool rm = true;
-  if (m.status & status_multimail) {
-    const auto num_records = f.length() / sizeof(mailrec);
-    auto otf = false;
-    for (size_t i = 0; i < num_records; i++) {
-      if (i != loc) {
-        mailrec m1{};
-        f.Seek(i * sizeof(mailrec), File::Whence::begin);
-        f.Read(&m1, sizeof(mailrec));
-        if (m.msg.stored_as == m1.msg.stored_as && 
-            m.msg.storage_type == m1.msg.storage_type &&
-            m1.daten != 0xffffffff) {
-          otf = true;
-        }
-      }
+  // Multi-mail and carbon copies share one copy of the text, and carbon copies aren't
+  // marked as sharing it. So free the text only when no other mail uses it.
+  auto shared = false;
+  const auto num_records = f.length() / sizeof(mailrec);
+  for (size_t i = 0; i < num_records && !shared; i++) {
+    if (i == loc) {
+      continue;
     }
-    if (otf) {
-      rm = false;
-    }
+    mailrec m1{};
+    f.Seek(i * sizeof(mailrec), File::Whence::begin);
+    f.Read(&m1, sizeof(mailrec));
+    shared = m.msg.stored_as == m1.msg.stored_as && m.msg.storage_type == m1.msg.storage_type &&
+             m1.daten != 0xffffffff;
   }
-  if (rm) {
+  if (!shared) {
     remove_link(&m.msg, "email");
   }
 

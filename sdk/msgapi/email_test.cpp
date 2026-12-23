@@ -98,3 +98,36 @@ TEST_F(EmailTest, Delete) {
   EXPECT_FALSE(email->read_email_header(1, nm));
   EXPECT_TRUE(email->read_email_header(2, nm));
 }
+
+// Carbon copies share the text, without status_multimail to say so. Deleting one of them
+// used to free the text of the others.
+TEST_F(EmailTest, Delete_SharedText_FreedWithTheLastMail) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec copy{};
+  ASSERT_TRUE(email->read_email_header(0, copy));
+  const auto msg = copy.msg;
+  copy.touser = 3;
+  email.reset();
+  {
+    DataFile<mailrec> file(FilePath(helper.datadir(), EMAIL_DAT),
+                           File::modeBinary | File::modeReadWrite);
+    ASSERT_TRUE(file);
+    ASSERT_TRUE(file.Write(1, &copy));
+  }
+  email = api->OpenEmail();
+
+  // A freed block can still be read until it's used again, so check what the next mail uses.
+  ASSERT_TRUE(email->DeleteMessage(0));
+  ASSERT_TRUE(Add(1, 4, "Next", "Next"));
+  mailrec m{};
+  std::string text;
+  ASSERT_TRUE(email->read_email_header_and_text(1, m, text));
+  EXPECT_TRUE(text.starts_with("Text")) << text;
+  ASSERT_TRUE(email->read_email_header(2, m));
+  EXPECT_NE(msg.stored_as, m.msg.stored_as);
+
+  ASSERT_TRUE(email->DeleteMessage(1));
+  ASSERT_TRUE(Add(1, 5, "Last", "Last"));
+  ASSERT_TRUE(email->read_email_header(3, m));
+  EXPECT_EQ(msg.stored_as, m.msg.stored_as);
+}
