@@ -1460,8 +1460,10 @@ void new_mail() {
     email.forwarded_code = 1;
     email.from_network_number = 0;
     email.silent_mode = true;
-    sendout_email(email);
+    if (sendout_email(email)) {
+      // sendout_email updates the user on disk, so match it in memory.
+      a()->user()->email_waiting(a()->user()->email_waiting() + 1);
+    }
   }
-  a()->user()->email_waiting(a()->user()->email_waiting() + 1);
   a()->user()->default_editor(save_ed);
 }

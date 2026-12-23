@@ -203,6 +203,7 @@ bool savefile(const std::string& text, messagerec* msg, const std::string& fileN
   }
   default:
     bout.printf("WWIV:ERROR:msgbase.cpp: Save - storage_type=%u!\r\n", msg->storage_type);
+    msg->stored_as = 0xffffffff;
     return false;
   }
 }

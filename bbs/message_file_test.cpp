@@ -120,6 +120,14 @@ TEST_F(MessageFileTest, OpenFailure_NotMissing_LeavesAreaAlone) {
   EXPECT_TRUE(std::filesystem::is_directory(path));
 }
 
+TEST_F(MessageFileTest, SaveFile_InvalidStorageType_ReturnsFalse) {
+  messagerec m{};
+  m.storage_type = 3;
+  m.stored_as = 1;
+  EXPECT_FALSE(savefile("Hello\r\n\x1a", &m, kFileName));
+  EXPECT_EQ(0xffffffffu, m.stored_as);
+}
+
 // A message that can't be saved must say so, and must not point at any blocks.
 TEST_F(MessageFileTest, SaveFile_OpenFailure_ReturnsFalse) {
   const auto path = a()->config()->msgsdir() / "testsub.dat";

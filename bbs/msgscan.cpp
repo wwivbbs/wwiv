@@ -694,6 +694,9 @@ void HandleMessageMove(int& msg_num) {
         bout.outstr("\r\n|#6Unable to save the message to that sub.\r\n\n");
         close_sub();
         tmp_disable_conf(false);
+        // Go back to the sub being read, which msg_num belongs to.
+        iscan(a()->current_user_sub_num());
+        resynch(&msg_num, &p1);
         return;
       }
       a()->status_manager()->Run([&](Status& s) { p2.qscan = s.next_qscanptr(); });

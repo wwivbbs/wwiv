@@ -52,6 +52,7 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/printf.h"
+#include "local_io/keycodes.h"
 #include "local_io/wconstants.h"
 #include "sdk/filenames.h"
 #include "sdk/names.h"
@@ -361,7 +362,6 @@ void readmail(bool newmail_only) {
   int i1, curmail = 0;
   bool done;
   mailrec m{};
-  mailrec m1{};
   char ch;
   filestatusrec fsr{};
 
@@ -554,7 +554,6 @@ void readmail(bool newmail_only) {
 
     do {
       char mnu[81];
-      int delme;
       std::string allowable;
       write_inst(INST_LOC_RMAIL, 0, INST_FLAGS_NONE);
       auto [net, nn] = network_and_num(m);
@@ -604,7 +603,6 @@ void readmail(bool newmail_only) {
         bout.outstr("\r\nMail got deleted.\r\n\n");
         ch = 'R';
       }
-      delme = 0;
       switch (ch) {
         int num_mail1;
         int num_mail;
@@ -943,18 +941,24 @@ void readmail(bool newmail_only) {
                   break;
                 }
                 bout.outstr("|#5Delete this message? ");
-                if (bin.yesno()) {
-                  // The forwarded mail takes over the original's text, and the
-                  // original is deleted only once the forward has been sent.
-                  delme = 1;
-                } else {
-                  // The forwarded mail needs its own copy of the text, or both
-                  // mails would share (and later free) the same blocks.
-                  auto o = readfile(&(m.msg), "email");
-                  if (!o || !savefile(o.value(), &(m.msg), "email")) {
-                    bout.outstr("|#6Unable to copy the message, so it was not forwarded.\r\n");
-                    break;
+                const auto delete_original = bin.yesno();
+                const auto fwd_user_name =
+                    a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
+                // The forwarded mail always gets its own copy of the text. The original
+                // isn't changed, and is deleted only once the forward has been sent.
+                auto o = readfile(&(m.msg), "email");
+                if (o) {
+                  auto& text = o.value();
+                  while (!text.empty() && text.back() == wwiv::local::io::CZ) {
+                    text.pop_back();
                   }
+                  text += fmt::format("\r\nForwarded to {} from {}.\r\n", fwd_email_name,
+                                      fwd_user_name);
+                  text.push_back(wwiv::local::io::CZ);
+                }
+                if (!o || !savefile(o.value(), &(m.msg), "email")) {
+                  bout.outstr("|#6Unable to copy the message, so it was not forwarded.\r\n");
+                  break;
                 }
                 const auto original_daten = m.daten;
                 const auto had_attachment = (m.status & status_file) != 0;
@@ -962,14 +966,6 @@ void readmail(bool newmail_only) {
                 m.status |= status_seen;
 
                 auto net_num = a()->net_num();
-                const auto fwd_user_name =
-                    a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
-                auto s = fmt::sprintf("\r\nForwarded to %s from %s.", fwd_email_name, fwd_user_name);
-
-                set_net_num(nn);
-                net = a()->nets()[nn];
-                lineadd(&m.msg, s, "email");
-                set_net_num(net_num);
                 bout.outstr("Forwarding: ");
                 ::EmailData email;
                 email.title = m.title;
@@ -978,7 +974,7 @@ void readmail(bool newmail_only) {
                 email.user_number = un;
                 email.system_number = sn;
                 email.an = true;
-                email.forwarded_code = delme; // this looks totally wrong to me...
+                email.forwarded_code = delete_original ? 1 : 0; // this looks totally wrong to me...
                 email.silent_mode = false;
 
                 bool sent;
@@ -993,15 +989,16 @@ void readmail(bool newmail_only) {
                   email.from_network_number = a()->net_num();
                   sent = sendout_email(email);
                 }
+                if (!sent || sn != 0) {
+                  // Only a local mail keeps using the copy. A network mail has its
+                  // text in the packet.
+                  remove_link(&m.msg, "email");
+                }
                 if (!sent) {
-                  if (!delme) {
-                    // Free the copy made for the forward.
-                    remove_link(&m.msg, "email");
-                  }
                   bout.outstr("|#6The mail was not forwarded.\r\n");
                   break;
                 }
-                if (delme) {
+                if (delete_original) {
                   auto file = OpenEmailFile(true);
                   if (file->IsOpen()) {
                     mailrec original{};
@@ -1011,13 +1008,7 @@ void readmail(bool newmail_only) {
                       if (had_attachment) {
                         delete_attachment(original_daten, 0);
                       }
-                      m1.touser = 0;
-                      m1.tosys = 0;
-                      m1.daten = 0xffffffff;
-                      m1.msg.storage_type = 0;
-                      m1.msg.stored_as = 0xffffffff;
-                      file->Seek(mloc[curmail].index * sizeof(mailrec), File::Whence::begin);
-                      file->Write(&m1, sizeof(mailrec));
+                      delmail(*file, mloc[curmail].index);
                       a()->user()->email_waiting(a()->user()->email_waiting() - 1);
                     } else {
                       LOG(ERROR) << "Forwarded mail moved before the original could be deleted.";
@@ -1039,7 +1030,6 @@ void readmail(bool newmail_only) {
             }
           }
         }
-        delme = 0;
       } break;
       case 'A':
       case 'S':
