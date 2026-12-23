@@ -1002,7 +1002,11 @@ void logoff() {
       });
     }
   }
-  if (received_short_message()) {
+  // Always check smw.dat, not only when short messages were read at logon:
+  // network2 or another node may have left a short message for this user while
+  // this session was online, and the final user write below would otherwise
+  // clear the short message waiting flag that was set on disk.
+  {
     File smwFile(FilePath(a()->config()->datadir(), SMW_DAT));
     if (smwFile.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile)) {
       const auto num_records = static_cast<int>(smwFile.length() / sizeof(shortmsgrec));

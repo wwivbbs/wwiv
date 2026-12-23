@@ -234,6 +234,7 @@ if (WWIV_BUILD_TESTS)
       dropfile_test.cpp
       dsz_test.cpp
       email_test.cpp
+      lilo_test.cpp
       hangup_signal_test.cpp
       input_test.cpp
       make_abs_test.cpp
@@ -241,12 +242,14 @@ if (WWIV_BUILD_TESTS)
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
       netsup_test.cpp
+      subedit_test.cpp
       pause_test.cpp
       personal_info_test.cpp
       printfile_test.cpp
       quote_test.cpp
       qwk_test.cpp
       received_files_test.cpp
+      reload_subs_test.cpp
       sr_test.cpp
       stuffin_test.cpp
       trashcan_test.cpp
@@ -332,8 +335,19 @@ if (WWIV_BUILD_TESTS)
           --bbs "$<TARGET_FILE:bbs>"
           --wwivconfig "$<TARGET_FILE:wwivconfig>"
           --source "${PROJECT_SOURCE_DIR}")
+      # The same logon, then 15 idle seconds with a client keepalive every 7.
+      # A keepalive request has no data for the BBS, and bbs used to hang up
+      # about 5 seconds after one. 7 is longer than cryptlib's 5 second wait
+      # after it answers a request, so the first keepalive comes after the
+      # logon prompt.
+      add_test(NAME ssh_keepalive_test
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/ssh_logon_test.py"
+          --bbs "$<TARGET_FILE:bbs>"
+          --wwivconfig "$<TARGET_FILE:wwivconfig>"
+          --source "${PROJECT_SOURCE_DIR}"
+          --keepalive 7 --idle 15)
       # 77: no ssh client on this machine.
-      set_tests_properties(ssh_logon_test PROPERTIES
+      set_tests_properties(ssh_logon_test ssh_keepalive_test PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS integration)
     endif()
   endif()

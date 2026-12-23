@@ -24,6 +24,16 @@ Windows uses `windows-x86-debug` / `windows-x86-release` from an *x86* Native To
 - CI (`.github/workflows/pr-build.yml`) builds and tests `linux-debug` and `windows-x86-debug` with `-DWWIVBASIC_GENERATE_PARSER=OFF`. Windows is 32-bit x86—watch `size_t`/`int64_t` assumptions.
 - Style & gotchas: `.clang-format` (LLVM, 2-space indent, 100 cols, left-aligned pointers); most targets use `-Wall -Wextra` / `/W4` (`set_max_warnings`). Include `"core/wwiv_windows.h"` instead of `<windows.h>`. Preserve each file's existing line endings—some files (e.g. `CMakeLists.txt`, `core/command_line.h`) use CRLF.
 
+## TODO files
+
+The `todo*.md` files in the repo root track planned work; the table at the top of `todo.md` lists them. Keep them current in the same change as the work, not as a separate cleanup:
+
+- Each file has **Open** at the top and **Done** at the bottom, under matching phase/section headings. When you finish an item, check it off (`- [x]`), move it to Done, and add the PR number. Keep what the next person needs to know (why a different fix was chosen, what it uncovered).
+- If you finish only part of an item, split it: the finished part goes to Done, and the rest stays in Open with enough context to stand alone.
+- When every item in a phase or section is done, move that whole section to `docs/done/<same file name>` (newest at the top). When a todo file has no open items left, move all of it there and drop its row from `todo.md`.
+- Keep each item in one file. If another file covers the same thing, link to it instead of copying it, so the two can't drift.
+- Items go stale. Check an open item against the code before starting it; if it's already done, move it to Done and say so.
+
 ## Architecture
 
 Includes are rooted at the repo root (`#include "core/strings.h"`). Libraries, roughly bottom-up:
