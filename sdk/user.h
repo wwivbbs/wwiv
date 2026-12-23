@@ -383,7 +383,7 @@ class User final {
   [[nodiscard]] int usernum() const noexcept;
 
   void set_name(const std::string& s) {
-    strcpy(reinterpret_cast<char*>(data.name), s.c_str());
+    strings::to_char_array(reinterpret_cast<char(&)[sizeof(data.name)]>(data.name), s);
   }
 
   /**
@@ -405,7 +405,7 @@ class User final {
    * Sets the real name for this user, use an empty string if none exists.
    */
   void real_name(const std::string& s) {
-    strcpy(reinterpret_cast<char*>(data.realname), s.c_str());
+    strings::to_char_array(reinterpret_cast<char(&)[sizeof(data.realname)]>(data.realname), s);
   }
 
   [[nodiscard]] std::string callsign() const {
@@ -413,7 +413,7 @@ class User final {
   }
 
   void callsign(const std::string& s) {
-    strcpy(data.callsign, s.c_str());
+    strings::to_char_array(data.callsign, s);
   }
 
   [[nodiscard]] std::string voice_phone() const {
@@ -490,15 +490,14 @@ class User final {
     return reinterpret_cast<const char*>(data.note);
   }
   void note(const std::string& s) {
-    strcpy(data.note, s.c_str());
+    strings::to_char_array(data.note, s);
   }
 
   [[nodiscard]] std::string macro(int line) const {
     return std::string(reinterpret_cast<const char*>(data.macros[line]));
   }
   void macro(int nLine, const char *s) {
-    memset(&data.macros[ nLine ][0], 0, 80);
-    strcpy(reinterpret_cast<char*>(data.macros[ nLine ]), s);
+    strings::to_char_array(reinterpret_cast<char(&)[sizeof(data.macros[0])]>(data.macros[nLine]), s);
   }
 
   [[nodiscard]] char gender() const {
@@ -517,7 +516,7 @@ class User final {
     return data.email;
   }
   void email_address(const std::string& s) {
-    strcpy(data.email, s.c_str());
+    strings::to_char_array(data.email, s);
   }
 
   [[nodiscard]] int age() const;
