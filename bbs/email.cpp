@@ -47,6 +47,7 @@
 #include "sdk/fido/nodelist.h"
 #include "sdk/net/net.h"
 #include "sdk/net/networks.h"
+#include "sdk/net/packets.h"
 
 #include <chrono>
 #include <memory>
@@ -287,6 +288,8 @@ void sendout_email(EmailData& data) {
         packet.Write(&nh, sizeof(net_header_rec));
         packet.Write(b1.get(), nh.length);
         packet.Close();
+        // Make the packet visible to networkc now instead of at logoff.
+        flush_bbs_instance_file(packet.full_pathname());
       }
     }
   }

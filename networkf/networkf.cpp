@@ -519,6 +519,20 @@ static bool iter_starts_with(const C& c, I& iter, const std::string& expected) {
 }
 
 
+// Removes every leading "AREA:" line from exported echomail text. The
+// comparison is case-insensitive, and a final AREA: line without a trailing
+// CR is removed too.
+std::string strip_leading_area_lines(std::string text) {
+  while (istarts_with(text, "AREA:")) {
+    const auto cr = text.find('\r');
+    if (cr == std::string::npos) {
+      return {};
+    }
+    text.erase(0, cr + 1);
+  }
+  return text;
+}
+
 std::string remove_fido_addr(const std::string& to_user) {
   auto name = StringTrimEnd(to_user);
   // Only a final "(...)" group is an address; earlier parens are part of the name.
@@ -651,6 +665,15 @@ std::optional<std::string> NetworkF::create_ftn_packet(const FidoAddress& dest,
     opts.wwiv_pipe_color_codes = net_.fido.wwiv_pipe_color_codes;
     opts.allow_any_pipe_codes = net_.fido.allow_any_pipe_codes;
     auto bbs_text = WWIVToFidoText(std::string(iter, raw_text.end()), opts);
+    if (!is_email) {
+      // A message that came in from FTN still has its AREA: line, which
+      // FidoToWWIVText stored as ^D0AREA:. This packet already starts with
+      // AREA:, so drop every leading AREA: line instead of repeating it
+      // after the header kludges. The stored tag can differ from this
+      // packet's subtype (another FTN network or a renamed subtype), and
+      // there can be more than one leading AREA: line.
+      bbs_text = strip_leading_area_lines(bbs_text);
+    }
     text << bbs_text;
 
     // Now we need tear + origin lines

@@ -130,3 +130,18 @@ TEST(Cp437Test, IgnoresLocale) {
   EXPECT_STREQ("\xe2\x96\xa0", c);
   EXPECT_EQ("\xE2\x96\x88\xC3\xA9", s);
 }
+
+TEST(Cp437Test, IsValidUtf8) {
+  EXPECT_TRUE(is_valid_utf8(""));
+  EXPECT_TRUE(is_valid_utf8("FILE.ZIP"));
+  EXPECT_TRUE(is_valid_utf8("caf\xc3\xa9"));
+  EXPECT_TRUE(is_valid_utf8("\xe2\x96\x88"));
+  EXPECT_TRUE(is_valid_utf8("\xf0\x9f\x98\x80"));
+  // A CP437 byte on its own (0xAA is the not sign).
+  EXPECT_FALSE(is_valid_utf8("_C\xaaW"));
+  // Truncated, overlong and surrogate sequences.
+  EXPECT_FALSE(is_valid_utf8("\xc3"));
+  EXPECT_FALSE(is_valid_utf8("\xc0\x80"));
+  EXPECT_FALSE(is_valid_utf8("\xed\xa0\x80"));
+  EXPECT_FALSE(is_valid_utf8("\xff"));
+}

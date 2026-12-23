@@ -193,12 +193,82 @@ std::string ParsedMessageText::to_string() const {
   return JoinStrings(lines_, eol_) + static_cast<char>(CZ);
 }
 
-static bool has_quote(const std::string& text) {
-  if (const auto quote_end = text.find_first_of(">)]");
-      quote_end != std::string::npos && quote_end < 10) {
-    return true;
+// Length of the WWIV heart (^Cn) or pipe (|#n / |nn) color code at s[i],
+// or 0 if there is none.
+static std::string::size_type color_code_length(const std::string& s, std::string::size_type i) {
+  if (i >= s.size()) {
+    return 0;
   }
-  return false;
+  if (s[i] == 0x03 && i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1]))) {
+    return 2;
+  }
+  if (s[i] == '|' && i + 2 < s.size() && s[i + 1] == '#' &&
+      std::isdigit(static_cast<unsigned char>(s[i + 2]))) {
+    return 3;
+  }
+  if (s[i] == '|' && i + 2 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1])) &&
+      std::isdigit(static_cast<unsigned char>(s[i + 2]))) {
+    return 3;
+  }
+  return 0;
+}
+
+// If text starts with a quote prefix, such as ">", "J>", "RF>", ">>",
+// "FR)", or "FR]", possibly with leading spaces or WWIV color codes,
+// returns that prefix as the wrapping code re-attributes it.  Otherwise
+// returns an empty string.
+//
+// The prefix is the text from the first character that is not a leading space
+// or tab up to the first quote marker (>, ), or ]), which must be within the
+// first 10 characters.  Before the marker it may have only WWIV color codes
+// and the initials: 0-4 initials before '>', where each initial is a letter,
+// a digit, or a byte >= 0x80 (so "JQP>" and "S1>" count), and 1-2 letters
+// before ')' or ']'.  A ')' or ']' must also be followed by a space, the end of the line,
+// or a color code, so that "cook).", "(foo)", "[tag]", and bare ")" or "]"
+// are not mistaken for quotes.  Words before the prefix, such as in
+// "x > 5" or "We saw DM)", are not skipped.
+static std::string quote_prefix(const std::string& text) {
+  const auto quote_end = text.find_first_of(">)]");
+  if (quote_end == std::string::npos || quote_end >= 10) {
+    return {};
+  }
+  // Skip leading spaces and tabs only.  The first non-blank character may be
+  // the marker itself, as in "> quoted" or "  > quoted".
+  const auto quote_start = text.find_first_not_of(" \t");
+  if (quote_start == std::string::npos || quote_start > quote_end) {
+    return {};
+  }
+  const auto possible_quote = text.substr(quote_start, quote_end - quote_start + 1);
+
+  // Check the initials before the marker, skipping color codes.  The '>'
+  // marker allows up to 4 initials that are letters, digits, or bytes >= 0x80,
+  // while ')' and ']' keep the stricter rule of 1-2 letters.
+  const auto angle = text[quote_end] == '>';
+  auto initials = 0;
+  for (std::string::size_type i = 0; i + 1 < possible_quote.size();) {
+    if (const auto color_length = color_code_length(possible_quote, i); color_length > 0) {
+      i += color_length;
+      continue;
+    }
+    const auto c = static_cast<unsigned char>(possible_quote[i]);
+    const auto is_initial = angle ? (std::isalpha(c) || std::isdigit(c) || c >= 0x80)
+                                  : static_cast<bool>(std::isalpha(c));
+    if (!is_initial || ++initials > (angle ? 4 : 2)) {
+      return {};
+    }
+    ++i;
+  }
+
+  if (text[quote_end] != '>') {
+    if (initials == 0) {
+      return {};
+    }
+    const auto next = quote_end + 1;
+    if (next < text.size() && text[next] != ' ' && color_code_length(text, next) == 0) {
+      return {};
+    }
+  }
+  return possible_quote;
 }
 
 // Returns the last WWIV heart (^Cn) or pipe (|#n / |nn) color code in s,
@@ -271,6 +341,10 @@ ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
     const auto is_control_line = l.starts_with(control_char_);
     if (!is_control_line) {
       std::string last_line;
+      // The quote prefix belongs to the original line.  Detect it once, before
+      // wrapping, so that a wrapped continuation such as "cook)." is never
+      // mistaken for the start of a quoted line.
+      const auto prefix = style.reattribute_quotes ? quote_prefix(l) : std::string();
       do {
         if (l == last_line) {
           // We have a loop!
@@ -281,7 +355,7 @@ ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
         last_line = l;
         const auto size_wc = size_without_colors(l);
         if (size_wc <= style.line_length) {
-          if (style.reattribute_quotes && has_quote(l)) {
+          if (!prefix.empty()) {
             // If we already have quote line here and we are reattributing them,
             // then clean up any space in front of it.
             StringTrimBegin(&l);
@@ -317,33 +391,19 @@ ParsedMessageText::to_lines(const parsed_message_lines_style_t& style) const {
         // the wrap (and after any reattributed "XX> " prefix).
         const auto color_to_continue = last_wwiv_color_code(subset_of_l);
         auto reattributed = false;
-        if (style.reattribute_quotes) {
-          // Here we try to re-attribute quote by looking for quote markers
-          // and adding them to the wrapped lines.
-          if (auto quote_end = subset_of_l.find_first_of(">)]");
-              quote_end != std::string::npos && quote_end < 10) {
-            ++quote_end;
-            auto possible_quote = subset_of_l.substr(0, quote_end);
-            if (const auto possible_quote_start = possible_quote.find_last_of(' ');
-                possible_quote_start != std::string::npos) {
-              possible_quote = possible_quote.substr(possible_quote_start + 1);
-              // Trim trailing space on quote.
-              if (!possible_quote.empty() && possible_quote.back() == ' ') {
-                possible_quote.pop_back();
-              }
-            }
-            // Put the body color after the prefix.  The prefix already starts
-            // with ^C1, so prepending the color to the whole line would be a
-            // no-op (or leave the text in color 7 from the '>').
-            if (!color_to_continue.empty() && !starts_with_wwiv_color(l)) {
-              l = StrCat(possible_quote, " ", color_to_continue, l);
-            } else {
-              l = StrCat(possible_quote, " ", l);
-            }
-            reattributed = true;
-            // Remove any space from before the non-wrapped line so it matches.
-            StringTrimBegin(&subset_of_l);
+        if (!prefix.empty()) {
+          // Re-attribute the quote by adding its prefix to the wrapped line.
+          // Put the body color after the prefix.  The prefix already starts
+          // with ^C1, so prepending the color to the whole line would be a
+          // no-op (or leave the text in color 7 from the '>').
+          if (!color_to_continue.empty() && !starts_with_wwiv_color(l)) {
+            l = StrCat(prefix, " ", color_to_continue, l);
+          } else {
+            l = StrCat(prefix, " ", l);
           }
+          reattributed = true;
+          // Remove any space from before the non-wrapped line so it matches.
+          StringTrimBegin(&subset_of_l);
         }
         if (!reattributed) {
           continue_color_after_wrap(l, color_to_continue);
