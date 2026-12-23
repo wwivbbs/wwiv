@@ -426,7 +426,8 @@ std::optional<std::string> NetworkF::create_ftn_bundle(const FidoAddress& route_
     File::set_current_directory(dirs_.temp_outbound_dir());
     LOG(INFO) << "Changed directory to: " << dirs_.temp_outbound_dir();
     // Use ZIP by default if we can't find anything that matches, then we'll hope for the best.
-    const auto arc = files::find_arcrec(arcs, ctype, "ZIP"); 
+    // ctype is the Compression setting, which names an archiver type, not a file.
+    const auto arc = files::find_arcrec_by_type(arcs, ctype, "ZIP");
     if (!arc) {
       LOG(WARNING) << "Skipping candidate bundle. Unable to find archiver for type: '" << ctype
                    << "'";
