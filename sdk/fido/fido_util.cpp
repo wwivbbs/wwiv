@@ -30,6 +30,8 @@
 #include "sdk/fido/fido_packets.h"
 #include "sdk/fido/flo_file.h"
 #include "sdk/msgapi/hyphen_wrap.h"
+#include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -364,6 +366,62 @@ static std::string move_ftn_header_lines_to_top(const std::string& ft) {
   return result;
 }
 
+/**
+ * Returns true if an outbound FTN line is a quoted line: optional leading
+ * pipe color codes, then 0-4 initials (letters, digits, or bytes >= 0x80,
+ * the same initials #1890 accepts before '>'), then one or more '>'
+ * characters.  Control and trailer lines (kludges starting with ^A, AREA:,
+ * SEEN-BY:, the tearline "---", and the " * Origin:" line) are never quotes.
+ */
+static bool is_ftn_quote_line(const std::string& line) {
+  if (line.empty() || line.front() == '\001' || line.starts_with("AREA:") ||
+      line.starts_with("SEEN-BY:") || line.starts_with("---") || line.starts_with(" * Origin:")) {
+    return false;
+  }
+  auto pipe_color_length = [&line](std::string::size_type pos) -> std::string::size_type {
+    if (line[pos] != '|' || pos + 2 >= line.size()) {
+      return 0;
+    }
+    const auto c1 = static_cast<unsigned char>(line[pos + 1]);
+    const auto c2 = static_cast<unsigned char>(line[pos + 2]);
+    if (std::isdigit(c1) && std::isdigit(c2)) {
+      return 3;
+    }
+    if (line[pos + 1] == '#' && std::isdigit(c2)) {
+      return 3;
+    }
+    return 0;
+  };
+
+  auto initials = 0;
+  auto saw_marker = false;
+  for (std::string::size_type i = 0; i < line.size();) {
+    if (const auto color_length = pipe_color_length(i); color_length > 0) {
+      i += color_length;
+      continue;
+    }
+    if (line[i] == '>') {
+      saw_marker = true;
+      ++i;
+      // Additional '>' characters mark deeper nesting.
+      while (i < line.size() && line[i] == '>') {
+        ++i;
+      }
+      // A '>' run followed by '=' is a comparison (>=, >>=), not a quote.
+      if (i < line.size() && line[i] == '=') {
+        return false;
+      }
+      break;
+    }
+    const auto c = static_cast<unsigned char>(line[i]);
+    if (!(std::isalpha(c) || std::isdigit(c) || c >= 0x80) || ++initials > 4) {
+      return false;
+    }
+    ++i;
+  }
+  return saw_marker;
+}
+
 std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& opts) {
   auto temp = wt;
   // Fido Text is CR, not CRLF, so remove the LFs
@@ -386,6 +444,10 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
       out << "\r";
       continue;
     }
+    // WWIV control lines start with ^D.  ^D0 kludges are written or dropped
+    // above, but included ^D1-^D9 lines continue below with the ^D and digit
+    // stripped, so remember them here and never indent them as quotes.
+    const auto is_control = line.front() == 0x04;
     if (line.front() == 0x04 && line.size() > 2) {
       // WWIV style control code.
       const auto code = at(line, 1);
@@ -434,7 +496,9 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
       line = line.substr(1);
     }
 
-    // Strip out WWIV color codes.
+    // Strip out WWIV color codes.  Build the converted line separately so
+    // quote indentation can look at it after color conversion or stripping.
+    std::string converted;
     const auto line_size = size_int(line);
     for (auto i = 0; i < line_size; i++) {
       const auto c = line[i];
@@ -445,13 +509,13 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
         }
         if (opts.wwiv_heart_color_codes && opts.allow_any_pipe_codes) {
           const auto color = at(opts.colors,line[i] - '0');
-          out << fmt::format("|{:02}", color);
+          converted += fmt::format("|{:02}", color);
         }
         continue;
       }
       if (c == '|' && opts.allow_any_pipe_codes && opts.wwiv_pipe_color_codes && (line_size - i) > 2 && line[i+1] == '#') {
         const auto color = at(opts.colors, line[i + 2] - '0');
-        out << fmt::format("|{:02}", color);
+        converted += fmt::format("|{:02}", color);
         if (i < line_size) {
           ++i;
         }
@@ -467,8 +531,17 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
         }
         continue;
       }
-      out << c;
+      converted += c;
     }
+    // Optionally indent quoted lines with one or two leading spaces.  Lines
+    // that already start with a space are left alone, and values outside
+    // 0-2 are clamped to that range.
+    const auto indent_spaces = std::clamp(opts.indent_quotes, 0, 2);
+    if (indent_spaces > 0 && !is_control && !converted.empty() && converted.front() != ' ' &&
+        is_ftn_quote_line(converted)) {
+      converted.insert(0, static_cast<std::string::size_type>(indent_spaces), ' ');
+    }
+    out << converted;
     if (!hyphen_wrapped) {
       out << "\r";
     }

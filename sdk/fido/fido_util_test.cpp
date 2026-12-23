@@ -590,3 +590,159 @@ TEST_F(FidoUtilTest, WWIVToFido_BareHyphenMarkLine) {
 TEST_F(FidoUtilTest, WWIVToFido_BareCenteredMarkerLine) {
   EXPECT_EQ("\r\r", WWIVToFidoText("\x02\r\n\x02\x01\r\n", opts));
 }
+
+// indent_quotes is off by default, so outbound quote lines are unchanged.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_DefaultOff) {
+  EXPECT_EQ(0, opts.indent_quotes);
+  EXPECT_EQ("WvV> quote\r", WWIVToFidoText("WvV> quote\r\n", opts));
+  EXPECT_EQ("> bare quote\r", WWIVToFidoText("> bare quote\r\n", opts));
+}
+
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_QuoteLines) {
+  opts.indent_quotes = 1;
+  EXPECT_EQ(" WvV> quote\r", WWIVToFidoText("WvV> quote\r\n", opts));
+  EXPECT_EQ(" WvV>> nested\r", WWIVToFidoText("WvV>> nested\r\n", opts));
+  EXPECT_EQ(" > bare quote\r", WWIVToFidoText("> bare quote\r\n", opts));
+  EXPECT_EQ(" FR> text\r", WWIVToFidoText("FR> text\r\n", opts));
+  EXPECT_EQ(" WvV>\r", WWIVToFidoText("WvV>\r\n", opts));
+  EXPECT_EQ(" S1> digit initial\r", WWIVToFidoText("S1> digit initial\r\n", opts));
+}
+
+// Lines that already start with a space must not be indented again.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_AlreadyIndented) {
+  opts.indent_quotes = 1;
+  EXPECT_EQ(" WvV> quote\r", WWIVToFidoText(" WvV> quote\r\n", opts));
+  EXPECT_EQ("  > quote\r", WWIVToFidoText("  > quote\r\n", opts));
+}
+
+// indent_quotes == 2 prepends two spaces.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_TwoSpaces) {
+  opts.indent_quotes = 2;
+  EXPECT_EQ("  WvV> quote\r", WWIVToFidoText("WvV> quote\r\n", opts));
+  EXPECT_EQ("  WvV>> nested\r", WWIVToFidoText("WvV>> nested\r\n", opts));
+  EXPECT_EQ("  > bare quote\r", WWIVToFidoText("> bare quote\r\n", opts));
+  // Lines that already start with a space are left alone, even with 2.
+  EXPECT_EQ(" WvV> quote\r", WWIVToFidoText(" WvV> quote\r\n", opts));
+  // Non-quote lines are untouched.
+  EXPECT_EQ("Hello there\r", WWIVToFidoText("Hello there\r\n", opts));
+}
+
+// Values outside 0-2 are clamped: above 2 acts like 2, below 0 acts like off.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_ClampedOutOfRange) {
+  opts.indent_quotes = 5;
+  EXPECT_EQ("  WvV> quote\r", WWIVToFidoText("WvV> quote\r\n", opts));
+  opts.indent_quotes = -1;
+  EXPECT_EQ("WvV> quote\r", WWIVToFidoText("WvV> quote\r\n", opts));
+  opts.indent_quotes = 0;
+  EXPECT_EQ("WvV> quote\r", WWIVToFidoText("WvV> quote\r\n", opts));
+}
+
+// Color codes are stripped first, then the quote check sees the plain line.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_StrippedPipeColors) {
+  opts.indent_quotes = 1;
+  opts.allow_any_pipe_codes = false;
+  EXPECT_EQ(" WvV> Your quotes are still bad.\r",
+            WWIVToFidoText("|11WvV|09> |10Your quotes are still bad.|07\r\n", opts));
+}
+
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_StrippedHeartColors) {
+  opts.indent_quotes = 1;
+  opts.allow_any_pipe_codes = false;
+  const std::string wwiv = "\003""3WvV\003" "1> \003" "2Quoted text\003" "7\r\n";
+  EXPECT_EQ(" WvV> Quoted text\r", WWIVToFidoText(wwiv, opts));
+}
+
+// When pipe codes are allowed, a colored quote is still recognized, and the
+// leading space goes before the first color code.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_KeptPipeColors) {
+  opts.indent_quotes = 1;
+  opts.allow_any_pipe_codes = true;
+  EXPECT_EQ(" |11WvV|09> |10Your quotes are still bad.|07\r",
+            WWIVToFidoText("|11WvV|09> |10Your quotes are still bad.|07\r\n", opts));
+}
+
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_NonQuoteLinesUntouched) {
+  opts.indent_quotes = 1;
+  const std::string wwiv =
+      "Hello there\r\n"
+      "\r\n"
+      "x > 5 is not a quote\r\n"
+      "ABCDE> five initials\r\n"
+      "WvV> quote\r\n"
+      "---\r\n"
+      " * Origin: Double Dare BBS (1:3634/12)\r\n"
+      "SEEN-BY: 3634/12\r\n";
+  EXPECT_EQ("Hello there\r"
+            "\r"
+            "x > 5 is not a quote\r"
+            "ABCDE> five initials\r"
+            " WvV> quote\r"
+            "---\r"
+            " * Origin: Double Dare BBS (1:3634/12)\r"
+            "SEEN-BY: 3634/12\r",
+            WWIVToFidoText(wwiv, opts));
+}
+
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_KludgesUntouched) {
+  opts.indent_quotes = 1;
+  const std::string wwiv = "\004" "0MSGID: 1:3634/12 12345678\r\n"
+                           "\004" "0REPLY: 1:153/757 87654321\r\n"
+                           "\004" "0PID: WWIV 5.10\r\n"
+                           "WvV> quote\r\n";
+  EXPECT_EQ("\001MSGID: 1:3634/12 12345678\r"
+            "\001REPLY: 1:153/757 87654321\r"
+            "\001PID: WWIV 5.10\r"
+            " WvV> quote\r",
+            WWIVToFidoText(wwiv, opts));
+}
+
+// ^D0 lines that are not known kludges are dropped, and known kludges are
+// written before quote handling, so neither can be indented.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_ControlD0LinesNotIndented) {
+  opts.indent_quotes = 1;
+  const std::string wwiv = "\004" "0A>B\r\n"
+                           "\004" "0>test\r\n"
+                           "\004" "0MSGID: 1:3634/12 12345678\r\n"
+                           "WvV> quote\r\n";
+  EXPECT_EQ("\001MSGID: 1:3634/12 12345678\r"
+            " WvV> quote\r",
+            WWIVToFidoText(wwiv, opts));
+}
+
+// Included ^D1-^D9 lines reach the body with the ^D and digit stripped, so a
+// control line whose text looks like a quote must still not be indented.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_OptionalControlLinesNotIndented) {
+  opts.indent_quotes = 1;
+  const std::string wwiv = "\004" "1A>B\r\n"
+                           "\004" "2>test\r\n"
+                           "\004" "3WvV> quote\r\n"
+                           "WvV> quote\r\n";
+  EXPECT_EQ("A>B\r"
+            ">test\r"
+            "WvV> quote\r"
+            " WvV> quote\r",
+            WWIVToFidoText(wwiv, opts));
+}
+
+// Comparisons such as >= and >>= are not quotes.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_ComparisonsNotQuotes) {
+  opts.indent_quotes = 1;
+  EXPECT_EQ(">= 10\r", WWIVToFidoText(">= 10\r\n", opts));
+  EXPECT_EQ("x>=10\r", WWIVToFidoText("x>=10\r\n", opts));
+  EXPECT_EQ(">>= 2\r", WWIVToFidoText(">>= 2\r\n", opts));
+  EXPECT_EQ(" > ok\r", WWIVToFidoText("> ok\r\n", opts));
+}
+
+// With 2 spaces, stripped colors, control lines, and comparisons behave as with 1.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_TwoSpacesEdgeCases) {
+  opts.indent_quotes = 2;
+  opts.allow_any_pipe_codes = false;
+  EXPECT_EQ("  WvV> Your quotes are still bad.\r",
+            WWIVToFidoText("|11WvV|09> |10Your quotes are still bad.|07\r\n", opts));
+  opts.allow_any_pipe_codes = true;
+  EXPECT_EQ("  |11WvV|09> |10Your quotes are still bad.|07\r",
+            WWIVToFidoText("|11WvV|09> |10Your quotes are still bad.|07\r\n", opts));
+  EXPECT_EQ("A>B\r  WvV> quote\r", WWIVToFidoText("\004" "1A>B\r\nWvV> quote\r\n", opts));
+  EXPECT_EQ(">= 10\r", WWIVToFidoText(">= 10\r\n", opts));
+  EXPECT_EQ(">>= 2\r", WWIVToFidoText(">>= 2\r\n", opts));
+}

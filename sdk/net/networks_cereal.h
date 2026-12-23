@@ -158,6 +158,7 @@ void load(Archive & ar, fido_network_config_t& n) {
   SERIALIZE(n, wwiv_heart_color_codes);
   SERIALIZE(n, wwiv_pipe_color_codes);
   SERIALIZE(n, allow_any_pipe_codes);
+  SERIALIZE(n, indent_quotes);
   SERIALIZE(n, max_echomail_age_days);
 }
 
@@ -182,6 +183,7 @@ void save(Archive & ar, const fido_network_config_t& n) {
   SERIALIZE(n, wwiv_heart_color_codes);
   SERIALIZE(n, wwiv_pipe_color_codes);
   SERIALIZE(n, allow_any_pipe_codes);
+  SERIALIZE(n, indent_quotes);
   SERIALIZE(n, max_echomail_age_days);
 }
 
