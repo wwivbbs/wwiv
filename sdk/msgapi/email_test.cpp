@@ -31,6 +31,8 @@
 #include "sdk/msgapi/msgapi.h"
 #include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/sdk_helper.h"
+#include "sdk/user.h"
+#include "sdk/usermanager.h"
 
 using namespace std;
 using namespace wwiv::core;
@@ -130,4 +132,32 @@ TEST_F(EmailTest, Delete_SharedText_FreedWithTheLastMail) {
   ASSERT_TRUE(Add(1, 5, "Last", "Last"));
   ASSERT_TRUE(email->read_email_header(3, m));
   EXPECT_EQ(msg.stored_as, m.msg.stored_as);
+}
+
+// The count used to be set to 0 by adding mail, and to wrap to 255 by deleting it at 0.
+TEST_F(EmailTest, WaitingCount) {
+  UserManager um(helper.config());
+  User u{};
+  User::CreateNewUserRecord(&u, 50, 20, 0, 0.1234f, {7, 11, 14, 13, 31, 10, 12, 9, 5, 3},
+                            {7, 15, 15, 15, 112, 15, 15, 7, 7, 7});
+  ASSERT_TRUE(um.writeuser(&u, 1));
+  ASSERT_TRUE(um.writeuser(&u, 2));
+  const auto waiting = [&] { return um.readuser(2).value().email_waiting(); };
+
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  EXPECT_EQ(1, waiting());
+  ASSERT_TRUE(Add(1, 2, "Title2", "Text2"));
+  EXPECT_EQ(2, waiting());
+  ASSERT_TRUE(email->DeleteMessage(0));
+  EXPECT_EQ(1, waiting());
+
+  u.email_waiting(0);
+  ASSERT_TRUE(um.writeuser(&u, 2));
+  ASSERT_TRUE(email->DeleteMessage(1));
+  EXPECT_EQ(0, waiting());
+
+  u.email_waiting(255);
+  ASSERT_TRUE(um.writeuser(&u, 2));
+  ASSERT_TRUE(Add(1, 2, "Title3", "Text3"));
+  EXPECT_EQ(255, waiting());
 }

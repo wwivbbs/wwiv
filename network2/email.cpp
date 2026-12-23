@@ -191,16 +191,10 @@ bool handle_email(Context& context,
     LOG(ERROR) << "    ! ERROR adding email message; writing to dead.net";
     return write_deadnet_packet(context.net.dir, p);
   }
-  User user;
-  context.user_manager.readuser(&user, d.user_number);
-  auto num_waiting = user.email_waiting();
-  num_waiting++;
-  user.email_waiting(num_waiting);
-  context.user_manager.writeuser(&user, d.user_number);
   // Tell the recipient.  If the user is online, a live inter-instance message
   // is shown within a few seconds.  Otherwise, or if no online instance could
   // be sent one, a short message is left to be shown at the next logon.  This
-  // runs after the email_waiting update, since send_local reads and writes the
+  // runs after AddMessage updates email_waiting, since send_local reads and writes the
   // user record to set the short message waiting flag.
   const auto notification = EmailNotificationText(d.text);
   if (!NotifyOnlineInstances(context.config, d.user_number, notification)) {

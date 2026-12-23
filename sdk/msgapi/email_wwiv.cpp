@@ -27,6 +27,7 @@
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -59,7 +60,8 @@ static bool modify_email_waiting(const Config& config, uint16_t email_usernum, i
 
   if (UserManager um(config); auto o = um.readuser(email_usernum)) {
     auto u = o.value();
-    const auto n = std::min(0, u.email_waiting() + delta);
+    // The count is stored in a byte.
+    const auto n = std::clamp(u.email_waiting() + delta, 0, 255);
     u.email_waiting(n);
     if (!um.writeuser(&u, email_usernum)) {
       return false;
