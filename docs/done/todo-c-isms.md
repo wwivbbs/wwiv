@@ -4,10 +4,10 @@ Finished sections moved from `todo-c-isms.md`, newest first.
 
 ## P0: Memory-safety bugs
 
-- [x] **`bbs/message_file.cpp` `readfile`:** `out.size() - MSG_BLOCK_SIZE` wrapped around for messages shorter than one block, so their trailing `^Z` was never stripped. `sdk/msgapi/type2_text.cpp` had the same bug and got the same fix. `lineadd` now also ends the text at a null, since text that was read and saved again has no `^Z`.
-- [x] **`sdk/user.h` `User::set_name`:** `strcpy` into `name[31]` with no length check. The feedback prompt in `lilo.cpp` allowed 31 characters, so it overflowed by one byte. Now truncates with `to_char_array`, as do `real_name`, `callsign`, `note`, `macro` and `email_address`, which had the same problem.
-- [x] **`bbs/message_file.cpp` `savefile`:** `gati[128]` overflowed the stack for messages of more than 127 blocks (65,024 bytes). Now has room for a whole GAT section. It also ends the text with a `^Z` if it has none, as `sdk/msgapi` does: moved and copied messages lost theirs, and WWIV 4.x needs it on disk to find the end of the text.
-- [x] **`sdk/msgapi/type2_text.cpp` `savefile`** (#1833): reported success, pointing at unwritten space, when no section had room for the message. Now returns `nullopt`. The BBS's own `savefile` is handled in #1879.
+- [x] **`bbs/message_file.cpp` `readfile`:** `out.size() - MSG_BLOCK_SIZE` wrapped around for messages shorter than one block, so their trailing `^Z` was never stripped. `sdk/msgapi/type2_text.cpp` had the same bug and got the same fix. `lineadd` now also ends the text at a null, since text that was read and saved again has no `^Z`. (#1905)
+- [x] **`sdk/user.h` `User::set_name`:** `strcpy` into `name[31]` with no length check. The feedback prompt in `lilo.cpp` allowed 31 characters, so it overflowed by one byte. Now truncates with `to_char_array`, as do `real_name`, `callsign`, `note`, `macro` and `email_address`, which had the same problem. (#1905)
+- [x] **`bbs/message_file.cpp` `savefile`:** `gati[128]` overflowed the stack for messages of more than 127 blocks (65,024 bytes). Now has room for a whole GAT section. It also ends the text with a `^Z` if it has none, as `sdk/msgapi` does: moved and copied messages lost theirs, and WWIV 4.x needs it on disk to find the end of the text. (#1905)
+- [x] **`sdk/msgapi/type2_text.cpp` `savefile`** (#1833): reported success, pointing at unwritten space, when no section had room for the message. Now returns `nullopt`. The BBS's own `savefile` is handled in #1879. (#1905)
 - [x] **`bbs/xferovl.cpp:434-456`:** `ext` is a fixed 4096-byte `BbsAllocA` buffer. Every extended-description line is `strcat`'d into it with no bounds check, so a long description file overflows the heap. Fix: use a `std::string ext` and `+=`. (Also removed its `BbsAllocA` and `strtok`.)
 - [x] **`bbs/dropfile.cpp:214,224`:**
   - `sprintf(pcb.openbps, "%-5.5s")` writes 6 bytes into `char[5]`.
