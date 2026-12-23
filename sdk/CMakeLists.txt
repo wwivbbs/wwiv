@@ -111,6 +111,7 @@ set(test_sources
   "fido/nodelist_test.cpp"
   "fido/test/ftn_directories_test_helper_test.cpp"
   "files/allow_test.cpp"
+  "files/arc_test.cpp"
   "files/dirs_test.cpp"
   "files/diz_test.cpp"
   "files/files_ext_test.cpp"
