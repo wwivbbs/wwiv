@@ -135,7 +135,7 @@ static void rename_wwivnet_pend(const std::filesystem::path& receive_directory,
   const std::string prefix = (to_number<int>(num)) ? "1" : "0";
 
   for (auto i = 0; i < 1000; i++) {
-    const auto new_basename = fmt::format("p{}-0-{}.net", prefix, i);
+    const auto new_basename = fmt::format("p{}-0-{:03}.net", prefix, i);
     const auto new_filename = FilePath(net_dir, new_basename);
     VLOG(2) << new_filename;
     if (File::Rename(pend_filename, new_filename)) {

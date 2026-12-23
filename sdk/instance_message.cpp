@@ -78,11 +78,14 @@ bool send_instance_message(const Config& config, instance_message_t& msg) {
         cereal::JSONOutputArchive ar(ss);
         serialize(ar, msg);
       }
-      o.value().Write(ss.str());
+      if (!o.value().Write(ss.str())) {
+        return false;
+      }
     } catch (const cereal::RapidJSONException& e) {
       LOG(ERROR) << "Caught cereal::RapidJSONException: " << e.what();
       return false;
     }
+    return true;
   }
   return false;
 }

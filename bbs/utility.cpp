@@ -31,6 +31,7 @@
 #include "core/strings.h"
 #include "local_io/keycodes.h"
 #include "sdk/files/files_ext.h"
+#include "sdk/net/packets.h"
 
 #include <algorithm>
 #include <chrono>
@@ -154,6 +155,8 @@ void send_net(net_header_rec* nh, std::vector<uint16_t> list, const std::string&
     file.Write(text);
   }
   file.Close();
+  // Make the packet visible to networkc now instead of at logoff.
+  wwiv::sdk::net::flush_bbs_instance_file(filename);
 }
 
 std::string stripfn(const std::string& file_name) {

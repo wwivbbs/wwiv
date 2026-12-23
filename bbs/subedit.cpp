@@ -57,7 +57,7 @@ static std::string boarddata(size_t n, const subboard_t& r) {
   if (!r.nets.empty()) {
     stype = r.nets[0].stype;
   }
-  return fmt::sprintf("|#2%4d |#1%-37.37s |#2%-8s |#9%-5d |#5%-12s |#1%s", n, stripcolors(r.name), r.filename,
+  return fmt::sprintf("|#2%4d |#1%-37.37s |#2%-8.8s |#9%-5d |#5%-12.12s |#1%.7s", n, stripcolors(r.name), r.filename,
                       r.maxmsgs, stype, r.conf.to_string());
 }
 
@@ -101,6 +101,22 @@ static std::string GetAnon(const subboard_t& r) {
   }
 }
 
+std::string FtnSubHostDisplay(const Network& net, const subboard_network_data_t& sn) {
+  const auto subscriber_fn = FilePath(net.dir, fmt::format("n{}.net", sn.stype));
+  if (File::Exists(subscriber_fn)) {
+    // ReadFidoSubcriberFile creates an empty file when it is missing, so only
+    // read it when it already exists.
+    const auto subscribers = ReadFidoSubcriberFile(subscriber_fn);
+    if (!subscribers.empty()) {
+      return subscribers.begin()->as_string();
+    }
+  }
+  if (!sn.ftn_uplinks.empty()) {
+    return sn.ftn_uplinks.begin()->as_string();
+  }
+  return "[-none-]";
+}
+
 static void DisplayNetInfo(size_t nSubNum) {
   if (a()->subs().sub(nSubNum).nets.empty()) {
     bout.outstr("|#2Not networked.\r\n");
@@ -130,7 +146,7 @@ static void DisplayNetInfo(size_t nSubNum) {
                            (sn.flags & XTRA_NET_AUTO_ADDDROP) ? " Auto-Req" : "",
                            (sn.flags & XTRA_NET_AUTO_INFO) ? auto_info_text : "");
     } else if (net.type == network_type_t::ftn) {
-      const auto host = sn.ftn_uplinks.empty() ? "[-none-]" : sn.ftn_uplinks.begin()->as_string();
+      const auto host = FtnSubHostDisplay(net, sn);
       bout.printf("%-12.12s %-12.12s %s\r\n", net.name, host, sn.stype);
     } else {
       auto host = fmt::format("{} ", sn.host);

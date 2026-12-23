@@ -87,6 +87,12 @@ private:
 std::optional<directory_t> FindFileAreaForTic(const files::Dirs& dirs, const Tic& tic,
                                               const sdk::net::Network& net);
 
+// True if name is a plain file name: not empty, not "." or "..", and without
+// any path separator, "..", drive letter, or control character. TIC files come
+// from other systems, so their File name must not be able to reach outside the
+// directory that holds them.
+bool IsValidTicFileName(const std::string& name);
+
 } 
 
 #endif
