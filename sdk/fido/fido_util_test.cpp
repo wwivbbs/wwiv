@@ -167,7 +167,8 @@ TEST_F(FidoUtilTest, WWIVToFido_MsgId) {
   const std::string wwiv = "a\r\nb\r\n\004"
                 "0MSGID: 1234 5678\r\n";
   const auto  fido = WWIVToFidoText(wwiv, opts);
-  EXPECT_EQ("a\rb\r\001MSGID: 1234 5678\r", fido);
+  // FTN header kludges come before the message body.
+  EXPECT_EQ("\001MSGID: 1234 5678\ra\rb\r", fido);
 }
 
 TEST_F(FidoUtilTest, WWIVToFido_SeenBy) {
@@ -181,7 +182,109 @@ TEST_F(FidoUtilTest, WWIVToFido_Reply) {
   const std::string wwiv = "a\r\nb\r\n\004"
                 "0REPLY: 1234 5678\r\n";
   const auto  fido = WWIVToFidoText(wwiv, opts);
-  EXPECT_EQ("a\rb\r\001REPLY: 1234 5678\r", fido);
+  // FTN header kludges come before the message body.
+  EXPECT_EQ("\001REPLY: 1234 5678\ra\rb\r", fido);
+}
+
+// A locally posted message stores ^D0PID: after the sender, date, RE:, and
+// BY: lines. The ^A kludges must still come before all of that text.
+TEST_F(FidoUtilTest, WWIVToFido_PidAfterByLineMovesToTop) {
+  const std::string wwiv = "RE: Something\r\n"
+                "BY: Robert Wolfe (1:261/20)\r\n"
+                "\004" "0PID: WWIV 5.10.0development\r\n"
+                "Hello\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10.0development\r"
+            "RE: Something\r"
+            "BY: Robert Wolfe (1:261/20)\r"
+            "Hello\r",
+            fido);
+}
+
+// Kludges keep their relative order, and optional ^D1-^D9 lines stay in the body.
+TEST_F(FidoUtilTest, WWIVToFido_KludgeOrderPreserved) {
+  const std::string wwiv = "BY: someone\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "Body\r\n"
+                "\004" "0MSGID: 1:2/3 00aa00bb\r\n"
+                "\004" "0REPLY: 1:2/3 00cc00dd\r\n"
+                "More\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "\001MSGID: 1:2/3 00aa00bb\r"
+            "\001REPLY: 1:2/3 00cc00dd\r"
+            "BY: someone\r"
+            "Body\r"
+            "More\r",
+            fido);
+}
+
+// SEEN-BY: stays after the body, and blank lines in the body are kept.
+TEST_F(FidoUtilTest, WWIVToFido_SeenByStaysAfterBody) {
+  const std::string wwiv = "Hello\r\n"
+                "\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "World\r\n"
+                "\004" "0SEEN-BY: 1/1\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "Hello\r"
+            "\r"
+            "World\r"
+            "SEEN-BY: 1/1\r",
+            fido);
+}
+
+// A leading AREA: line stays ahead of the ^A kludges.
+TEST_F(FidoUtilTest, WWIVToFido_AreaStaysBeforeKludges) {
+  const std::string wwiv = "\004" "0AREA:WWIV\r\n"
+                "Hello\r\n"
+                "\004" "0MSGID: 1:2/3 00aa00bb\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "\004" "0SEEN-BY: 1/1\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("AREA:WWIV\r"
+            "\001MSGID: 1:2/3 00aa00bb\r"
+            "\001PID: WWIV 5.10\r"
+            "Hello\r"
+            "SEEN-BY: 1/1\r",
+            fido);
+}
+
+// A body line that starts with AREA: is not an FTN AREA: line unless it
+// leads the text. A leading kludge ends the leading AREA: lines, so the
+// body line stays in the body.
+TEST_F(FidoUtilTest, WWIVToFido_AreaBodyLineAfterKludgeStaysInBody) {
+  const std::string wwiv = "\004" "0PID: WWIV 5.10\r\n"
+                "\004" "0MSGID: 1:2/3 00aa00bb\r\n"
+                "AREA: 51 is classified\r\n"
+                "Hello\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "\001MSGID: 1:2/3 00aa00bb\r"
+            "AREA: 51 is classified\r"
+            "Hello\r",
+            fido);
+}
+
+// ^D0PATH: and ^D0VIA: are trailer kludges, and WWIVToFidoText does not
+// export them today. They must never be hoisted ahead of the body, and
+// SEEN-BY: stays after the body.
+TEST_F(FidoUtilTest, WWIVToFido_PathAndViaNotHoisted) {
+  const std::string wwiv = "Hello\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "World\r\n"
+                "\004" "0SEEN-BY: 1/1\r\n"
+                "\004" "0PATH: 1/1\r\n"
+                "\004" "0VIA: 1:1/1\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "Hello\r"
+            "World\r"
+            "SEEN-BY: 1/1\r",
+            fido);
+  EXPECT_EQ(std::string::npos, fido.find("PATH:"));
+  EXPECT_EQ(std::string::npos, fido.find("VIA:"));
 }
 
 TEST_F(FidoUtilTest, WWIVToFido_RemovesControlZ) {
@@ -441,3 +544,49 @@ SEEN-BY: 1/1 2
   EXPECT_EQ(2, a->node());
 }
 
+
+// Review point 5: a soft wrap marked as a hyphen wrap does not become a CR
+// inside the word, and the mark itself is not exported.
+TEST_F(FidoUtilTest, WWIVToFido_HyphenWrapJoinsWithoutBreak) {
+  const std::string wwiv = "a well-\x03\x06\x01\r\nknown word\r\n";
+  EXPECT_EQ("a well-known word\r", WWIVToFidoText(wwiv, opts));
+}
+
+// An unmarked soft wrap keeps the CR, even when it ends with a hyphen.
+TEST_F(FidoUtilTest, WWIVToFido_UnmarkedSoftWrapKeepsBreak) {
+  EXPECT_EQ("both pre-\rand post-war\r", WWIVToFidoText("both pre-\x01\r\nand post-war\r\n", opts));
+  EXPECT_EQ("hello\rworld\r", WWIVToFidoText("hello\x01\r\nworld\r\n", opts));
+}
+
+// Several wraps: hyphen wrap joined, space wraps still broken.
+TEST_F(FidoUtilTest, WWIVToFido_HyphenWrapChain) {
+  const std::string wwiv = "an end-to-\x03\x06\x01\r\nend\x01\r\ntest of\r\n";
+  EXPECT_EQ("an end-to-end\rtest of\r", WWIVToFidoText(wwiv, opts));
+}
+
+// A colored hyphen wrap: the ^C0 reset before the mark is kept as a color.
+TEST_F(FidoUtilTest, WWIVToFido_HyphenWrapColored) {
+  const std::string wwiv = "\x03" "1well-\x03" "0\x03\x06\x01\r\nknown\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("well-known\r", fido);
+  EXPECT_NE(std::string::npos, fido.find("well-")) << fido;
+  EXPECT_NE(std::string::npos, fido.find("known")) << fido;
+  EXPECT_EQ(std::string::npos, fido.find('\x06')) << fido;
+}
+
+// agy finding 1: a line that is only the soft-wrap marker, or only the
+// hyphen-wrap mark and the soft-wrap marker, becomes empty after they are
+// removed. Export must not read the first character of that empty line.
+TEST_F(FidoUtilTest, WWIVToFido_BareSoftWrapMarkerLine) {
+  EXPECT_EQ("a\r\rb\r", WWIVToFidoText("a\r\n\x01\r\nb\r\n", opts));
+}
+
+TEST_F(FidoUtilTest, WWIVToFido_BareHyphenMarkLine) {
+  EXPECT_EQ("a\rb\r", WWIVToFidoText("a\r\n\x03\x06\x01\r\nb\r\n", opts));
+  EXPECT_EQ("well-known\r", WWIVToFidoText("well-\x03\x06\x01\r\n\x03\x06\x01\r\nknown\r\n", opts));
+}
+
+// A bare centered-line marker is still stripped, and an empty result is fine.
+TEST_F(FidoUtilTest, WWIVToFido_BareCenteredMarkerLine) {
+  EXPECT_EQ("\r\r", WWIVToFidoText("\x02\r\n\x02\x01\r\n", opts));
+}

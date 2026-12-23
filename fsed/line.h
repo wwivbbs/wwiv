@@ -47,7 +47,21 @@ public:
   void push_back(char c);
 
   [[nodiscard]] bool wrapped() const noexcept { return wrapped_; }
-  void wrapped(bool b) { wrapped_ = b; }
+  // Clearing the soft wrap also clears the hyphen-wrap mark.
+  void wrapped(bool b) {
+    wrapped_ = b;
+    if (!b) {
+      hyphen_wrapped_ = false;
+    }
+  }
+
+  // True if this soft-wrapped line was broken right after an in-word hyphen
+  // ("well-" / "known"), so it joins the next line with no space. Recorded
+  // when the line is wrapped and saved as a marker before the trailing ^A,
+  // so editing the characters at the break does not change how the lines
+  // join.
+  [[nodiscard]] bool hyphen_wrapped() const noexcept { return wrapped_ && hyphen_wrapped_; }
+  void hyphen_wrapped(bool b) { hyphen_wrapped_ = b; }
 
   [[nodiscard]] std::size_t size() const;
 
@@ -66,6 +80,7 @@ public:
 
 private:
   bool wrapped_{false};
+  bool hyphen_wrapped_{false};
   std::vector<cell_t> cell_;
   int size_{0};
   int wwiv_color_{0};

@@ -428,7 +428,10 @@ void readmail(bool newmail_only) {
     bout.outstr("|#9(|#2Q|#9=|#2Quit|#9, |#2Enter|#9=|#2First Message|#9) \r\n");
     bout.outstr("|#9Enter message number: ");
     const auto res = bin.input_number_hotkey(curmail + 1, {'Q'}, curmail + 1, mw, true);
-    if (res.key == 'Q') { 
+    if (res.key == 'Q') {
+      // input_number_hotkey() does not echo the hotkey or move to a new line,
+      // so end the prompt line before returning to the menu.
+      bout.nl();
       return;
     }
     if (res.num > 0 && !newmail_only) {

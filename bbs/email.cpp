@@ -47,6 +47,7 @@
 #include "sdk/fido/nodelist.h"
 #include "sdk/net/net.h"
 #include "sdk/net/networks.h"
+#include "sdk/net/packets.h"
 
 #include <chrono>
 #include <memory>
@@ -290,6 +291,8 @@ bool sendout_email(EmailData& data) {
         packet.Write(&nh, sizeof(net_header_rec));
         packet.Write(b1.get(), nh.length);
         packet.Close();
+        // Make the packet visible to networkc now instead of at logoff.
+        flush_bbs_instance_file(packet.full_pathname());
       }
     }
   }
@@ -472,7 +475,7 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
       try {
         auto addr = fido::get_address_from_single_line(destination);
         if (!addr.has_value()) {
-          bout.print("Bad FTN Address: {}", destination);
+          bout.print("Bad FTN Address: {}\r\n", destination);
           return;
         }
         if (auto & net = a()->mutable_current_net(); net.try_load_nodelist()) {
@@ -480,7 +483,7 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
             const auto& e = nl.entry(addr.value());
             destination_bbs_name = e.name();
           } else {
-            bout.print("|#6Address '|#2{}|#6' does not existing in the nodelist.\r\n", addr->as_string());
+            bout.print("|#6Address '|#2{}|#6' does not exist in the nodelist.\r\n", addr->as_string());
             bout.nl(2);
             bout.outstr("|#5Are you sure you want to send to this address? ");
             if (!bin.noyes()) {
@@ -494,7 +497,7 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
                                     net.fido.nodelist_base, net.dir.string()));
         }
       } catch (const fido::bad_fidonet_address& e) {
-        bout.print("Bad FTN Address: {}; error: {}", destination, e.what());
+        bout.print("Bad FTN Address: {}; error: {}\r\n", destination, e.what());
         return;
       }
     } else {

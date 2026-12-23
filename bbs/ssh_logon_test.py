@@ -15,8 +15,14 @@ The test passes when:
     legacy ciphers enabled on the client),
   * password authentication succeeds,
   * WWIV's logon prompt comes back over the channel with the SSH user name
-    filled in ("NN: WWIVTEST"), and
+    filled in ("NN: WWIVTEST"),
+  * with --keepalive and --idle, the connection is still up after the client
+    has sat at the logon prompt sending only keepalive requests, and
   * bbs exits by itself after the client hangs up.
+
+A keepalive request is a packet with no data for the BBS. A window adjust or
+PuTTY's "winadj" request is another. bbs used to hang up a few seconds after
+any of these unless the caller typed something first.
 
 Options:
     --bbs PATH          the bbs executable
@@ -24,6 +30,10 @@ Options:
     --source DIR        top of the WWIV source tree (for install/)
     --ssh PATH          ssh client (default: ssh on PATH)
     --timeout SECS      seconds to wait for the logon prompt (default 60)
+    --keepalive SECS    make ssh send a keepalive request after SECS seconds
+                        without output from the BBS (ServerAliveInterval)
+    --idle SECS         after the logon prompt, send nothing for SECS seconds
+                        and fail if the connection ends
     --keep              keep the temporary BBS directory and logs
 
 Exits 0 on success, 1 on failure (with the ssh and bbs logs printed), and 77
@@ -82,6 +92,8 @@ def main():
     ap.add_argument("--source")
     ap.add_argument("--ssh", default=shutil.which("ssh"))
     ap.add_argument("--timeout", type=float, default=60)
+    ap.add_argument("--keepalive", type=int, default=0)
+    ap.add_argument("--idle", type=float, default=0)
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args()
     if args.help or not (args.bbs and args.wwivconfig and args.source):
@@ -116,13 +128,16 @@ def run(args, workdir):
     env = dict(os.environ, SSH_ASKPASS=askpass, SSH_ASKPASS_REQUIRE="force",
                DISPLAY=os.environ.get("DISPLAY", "none"))
     ssh_log = open(os.path.join(workdir, "ssh-client.log"), "w")
+    keepalive = []
+    if args.keepalive:
+        keepalive = ["-o", f"ServerAliveInterval={args.keepalive}"]
     ssh = subprocess.Popen(
         [args.ssh, "-tt", "-v", "-p", str(port),
          "-F", "/dev/null",  # ignore the user's ssh config
          "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
          "-o", "PubkeyAuthentication=no",
          "-o", "PreferredAuthentications=password,keyboard-interactive",
-         "-o", "ConnectTimeout=20", f"{USER}@127.0.0.1"],
+         "-o", "ConnectTimeout=20", *keepalive, f"{USER}@127.0.0.1"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=ssh_log,
         env=env, start_new_session=True)  # no controlling tty: use SSH_ASKPASS
 
@@ -159,6 +174,21 @@ def run(args, workdir):
             break
 
     text = ANSI_RE.sub(b"", received)
+
+    # Sit at the logon prompt and send nothing. The client's keepalive requests
+    # are the only traffic, and the connection has to survive them.
+    ended_after = None
+    if args.idle and want in text:
+        idle_start = time.monotonic()
+        while time.monotonic() - idle_start < args.idle:
+            ready, _, _ = select.select([ssh.stdout], [], [], 0.5)
+            if ready and not os.read(ssh.stdout.fileno(), 4096):
+                ended_after = time.monotonic() - idle_start
+                break
+            if ssh.poll() is not None or bbs.poll() is not None:
+                ended_after = time.monotonic() - idle_start
+                break
+
     ssh.kill()
     ssh.wait()
     ssh_log.close()
@@ -178,8 +208,13 @@ def run(args, workdir):
         tail = text[-300:].decode("cp437", errors="replace")
         fail(f"no '{want.decode()}' logon prompt; last output: {tail!r}", workdir)
 
+    if ended_after is not None:
+        fail(f"the connection ended {ended_after:.1f} seconds into the "
+             f"{args.idle:g} second idle period", workdir)
+
+    idle = f"stayed up for {args.idle:g} idle seconds; " if args.idle else ""
     print(f"OK: cipher {cipher.group(1)}, MAC {cipher.group(2)}; "
-          f"got the logon prompt; bbs exited with {bbs.returncode}")
+          f"got the logon prompt; {idle}bbs exited with {bbs.returncode}")
 
 
 if __name__ == "__main__":
