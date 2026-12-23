@@ -746,3 +746,27 @@ TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_TwoSpacesEdgeCases) {
   EXPECT_EQ(">= 10\r", WWIVToFidoText(">= 10\r\n", opts));
   EXPECT_EQ(">>= 2\r", WWIVToFidoText(">>= 2\r\n", opts));
 }
+
+// Review: a hyphen-wrapped continuation is joined to the previous line, so it
+// is not the start of a line and must not be indented, even if it looks like
+// a quote.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_HyphenWrapContinuationNotIndented) {
+  opts.indent_quotes = 1;
+  EXPECT_EQ("use <my-tag> here\r",
+            WWIVToFidoText("use <my-\x03\x06\x01\r\ntag> here\r\n", opts));
+  opts.indent_quotes = 2;
+  EXPECT_EQ("use <my-tag> here\r",
+            WWIVToFidoText("use <my-\x03\x06\x01\r\ntag> here\r\n", opts));
+  // A continuation that itself hyphen-wraps keeps the next line joined too.
+  EXPECT_EQ("a my-tag>more end\r",
+            WWIVToFidoText("a my-\x03\x06\x01\r\ntag>\x03\x06\x01\r\nmore end\r\n", opts));
+  // The line after the joined word is a real line start again.
+  EXPECT_EQ("use <my-tag> here\r  WvV> quote\r",
+            WWIVToFidoText("use <my-\x03\x06\x01\r\ntag> here\r\nWvV> quote\r\n", opts));
+}
+
+// An unmarked soft wrap still ends the line, so the next line is indented.
+TEST_F(FidoUtilTest, WWIVToFido_IndentQuotes_UnmarkedSoftWrapNextLineIndented) {
+  opts.indent_quotes = 1;
+  EXPECT_EQ("hello\r WvV> quote\r", WWIVToFidoText("hello\x01\r\nWvV> quote\r\n", opts));
+}

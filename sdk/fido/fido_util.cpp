@@ -438,10 +438,15 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
   // WWIV style control codes to FTN style kludges as needed.
   const auto lines = SplitString(temp, "\r", false);
   std::ostringstream out;
+  // True when the previous line written ended with a hyphen-wrap mark, so
+  // no CR was written and this line continues it.  Such a continuation is
+  // not the start of a line and must not be indented as a quote.
+  auto previous_hyphen_wrapped = false;
   for (auto line : lines) {
     if (line.empty()) {
       // Handle the empty line case first. Everything else can assume non-empty now.
       out << "\r";
+      previous_hyphen_wrapped = false;
       continue;
     }
     // WWIV control lines start with ^D.  ^D0 kludges are written or dropped
@@ -468,7 +473,13 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
           // Handle kludge lines that do not start with ^A
           out << line << "\r";
         }
-        // Skip all ^D0 lines other than ones we know.
+        // Skip all ^D0 lines other than ones we know.  A written kludge ends
+        // with a CR.  A dropped one writes nothing, so the next line written
+        // still continues a hyphen wrap, and the flag is left as it was.
+        if (line.starts_with("MSGID:") || line.starts_with("REPLY:") || line.starts_with("PID:") ||
+            line.starts_with("AREA:") || line.starts_with("SEEN-BY: ")) {
+          previous_hyphen_wrapped = false;
+        }
         continue;
       }
       if (code_num > opts.max_optional_val_to_include) {
@@ -537,14 +548,15 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
     // that already start with a space are left alone, and values outside
     // 0-2 are clamped to that range.
     const auto indent_spaces = std::clamp(opts.indent_quotes, 0, 2);
-    if (indent_spaces > 0 && !is_control && !converted.empty() && converted.front() != ' ' &&
-        is_ftn_quote_line(converted)) {
+    if (indent_spaces > 0 && !previous_hyphen_wrapped && !is_control && !converted.empty() &&
+        converted.front() != ' ' && is_ftn_quote_line(converted)) {
       converted.insert(0, static_cast<std::string::size_type>(indent_spaces), ' ');
     }
     out << converted;
     if (!hyphen_wrapped) {
       out << "\r";
     }
+    previous_hyphen_wrapped = hyphen_wrapped;
   }
   return move_ftn_header_lines_to_top(out.str());
 }

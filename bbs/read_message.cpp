@@ -672,7 +672,12 @@ static std::string get_line_color(std::string& line) {
     return colors.origin_color;
   }
   
-  if (auto pos = line.find('>'); pos >= 0 && pos <= 4 && line.find('\x3') == std::string::npos) {
+  // Skip leading spaces, so indented quotes such as "  WvV>" or " ABCD>"
+  // are still colored as quotes.
+  const auto start = line.find_first_not_of(' ');
+  const auto pos = line.find('>');
+  if (start != std::string::npos && pos != std::string::npos && pos >= start && pos - start <= 4 &&
+      line.find('\x3') == std::string::npos) {
     return colors.quote_color;
   }
 
