@@ -20,12 +20,13 @@
 #define INCLUDED_SDK_FILES_TIC_AUTO_ADD_H
 
 #include "sdk/files/dirs.h"
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <map>
-#include <vector>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace wwiv::sdk {
 class Config;
@@ -47,17 +48,22 @@ struct tic_auto_add_settings_t {
   std::filesystem::path base_path;
   std::string acs{"user.sl >= 10"};
   uint16_t maxfiles{500};
-  // Conference keys, for example "A" or "AF". Empty means no conferences.
+  // Directory conference keys, for example "A" or "AF". Empty means no
+  // conferences.
   std::string conf;
   // Maximum number of file areas (config max_dirs). 0 means no limit.
   int max_dirs{0};
   // Friendly area descriptions from FILEBONE.NA, keyed by lowercase AREA_TAG.
   std::map<std::string, std::string> area_descriptions;
+  // How long to wait for the shared dirs.lck semaphore in datadir.
+  std::chrono::duration<double> lock_timeout{std::chrono::seconds(15)};
 };
 
 // Reads the [tic] section of the network's auto_add_ini file (the same file
-// network2 uses to auto-add subs). Keys missing from [tic] fall back to the
-// [backbone] section where that makes sense (conf), then to defaults.
+// network2 uses to auto-add subs). All keys, including conf, are read from
+// [tic] only; conf keys are validated against the directory conferences in
+// conference.json, falling back to the first directory conference when none
+// are valid or configured.
 tic_auto_add_settings_t LoadTicAutoAddSettings(const Config& config, const net::Network& net);
 
 // True if tag is safe to use as an AREA_TAG and as a directory name: 1 to 60
@@ -76,12 +82,16 @@ std::string TicAreaTagToDirFilename(const std::string& tag);
 // "<TAG> <Description>" lines as a fallback.
 std::map<std::string, std::string> ParseFileboneNa(const std::vector<std::string>& lines);
 
-// Finds or creates a file area for tic.area. If a directory whose filename
-// matches the AREA_TAG already exists, attaches the AREA_TAG to it (keeping its
-// name and path) and returns it. Otherwise creates a new directory named from
-// the AREA_TAG, creates its folder under base_path, appends it to dirs, and
-// saves dirs.json. Returns nullopt if auto-add is disabled, the tag is unsafe,
-// a limit is reached, or anything fails (dirs is left unchanged).
+// Finds or creates a file area for tic.area under a shared lock in datadir,
+// reloading dirs.json from disk first so concurrent networkt runs do not
+// clobber each other. If a directory whose filename matches the unaltered
+// AREA_TAG already exists, ensures its path exists, attaches the AREA_TAG
+// (keeping its name and path), saves dirs.json, and returns it. Otherwise
+// creates a new directory with a unique 8-character filename, creates its
+// folder under base_path, appends it to dirs, and saves dirs.json. Returns
+// nullopt if auto-add is disabled, the tag is unsafe, dirs.json cannot be
+// loaded, the lock cannot be acquired, a limit is reached, or anything fails
+// (dirs is left unchanged).
 std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
                                                  const net::Network& net,
                                                  const std::filesystem::path& datadir,

@@ -20,16 +20,21 @@
 
 #include "core/file.h"
 #include "core/inifile.h"
+#include "core/jsonfile.h"
 #include "core/log.h"
+#include "core/semaphore_file.h"
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/format.h"
+#include "sdk/conf/conf.h"
+#include "sdk/conf/conf_cereal.h"
 #include "sdk/config.h"
+#include "sdk/filenames.h"
 #include "sdk/files/tic.h"
 #include "sdk/net/net.h"
 #include <algorithm>
-#include <map>
 #include <cctype>
+#include <map>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -47,6 +52,54 @@ static constexpr std::size_t kMaxDirFilenameLength = 8;
 // The directory editor allows AREA_TAGs up to 60 characters.
 static constexpr std::size_t kMaxAreaTagLength = 60;
 
+// Returns the sorted directory conference keys from conference.json, or an
+// empty string if conference.json is missing or has no directory conferences.
+static std::string load_dir_conference_keys(const std::filesystem::path& datadir) {
+  conference_file_t c{};
+  const auto path = FilePath(datadir, "conference.json");
+  JsonFile f(path, "conf", c, 1);
+  if (!f.Load() || c.dirs.empty()) {
+    return {};
+  }
+  const Conference dirs_conf(ConferenceType::CONF_DIRS, c.dirs);
+  return dirs_conf.keys_string();
+}
+
+static std::string resolve_dir_conferences(const std::string& configured_conf,
+                                           const std::filesystem::path& datadir) {
+  const auto valid_keys = load_dir_conference_keys(datadir);
+  if (valid_keys.empty()) {
+    if (configured_conf.empty()) {
+      LOG(WARNING) << "No [tic] conf configured and no directory conferences found; "
+                      "auto-added file areas will not be assigned to any conference.";
+    }
+    return configured_conf;
+  }
+
+  std::string valid;
+  for (const auto ch : configured_conf) {
+    const auto upper = to_upper_case_char(ch);
+    if (valid_keys.find(upper) != std::string::npos) {
+      if (valid.find(upper) == std::string::npos) {
+        valid.push_back(upper);
+      }
+    } else {
+      LOG(WARNING) << "Ignoring unknown directory conference key '" << upper
+                   << "' in [tic] conf; valid keys are: " << valid_keys;
+    }
+  }
+  if (!valid.empty()) {
+    return valid;
+  }
+
+  const std::string fallback(1, valid_keys.front());
+  if (!configured_conf.empty()) {
+    LOG(WARNING) << "No valid directory conference keys in [tic] conf='" << configured_conf
+                 << "'; falling back to first directory conference '" << fallback << "'.";
+  }
+  return fallback;
+}
+
 tic_auto_add_settings_t LoadTicAutoAddSettings(const Config& config, const Network& net) {
   tic_auto_add_settings_t s;
   s.max_dirs = config.max_dirs();
@@ -56,31 +109,31 @@ tic_auto_add_settings_t LoadTicAutoAddSettings(const Config& config, const Netwo
   }
   const auto ini_path = net.dir / net.settings.auto_add_ini;
 
-  // The opt-in is read from the [tic] section only, so a sysop who enabled
-  // auto_add for EchoMail subs does not get file areas created unexpectedly.
+  // All TIC auto-add settings are read from the [tic] section only, so a sysop
+  // who enabled auto_add for EchoMail subs does not get file areas created
+  // unexpectedly or inherit message-sub conference keys from [backbone].
   const IniFile tic_ini(ini_path, "tic");
   if (!tic_ini.IsOpen() || !tic_ini.value<bool>("auto_add", false)) {
     return s;
   }
   s.enabled = true;
 
-  // Other keys: [tic] first, then [backbone], then the defaults above.
-  const IniFile ini(ini_path, {"tic", "backbone"});
-  if (auto path = StringTrim(ini.value<std::string>("path", "")); !path.empty()) {
+  if (auto path = StringTrim(tic_ini.value<std::string>("path", "")); !path.empty()) {
     std::filesystem::path p(path);
     if (p.is_relative()) {
       p = config.root_directory() / p;
     }
     s.base_path = p.lexically_normal();
   }
-  if (auto acs = StringTrim(ini.value<std::string>("acs", "")); !acs.empty()) {
+  if (auto acs = StringTrim(tic_ini.value<std::string>("acs", "")); !acs.empty()) {
     s.acs = acs;
   }
-  if (const auto maxfiles = ini.value<int>("maxfiles", s.maxfiles);
+  if (const auto maxfiles = tic_ini.value<int>("maxfiles", s.maxfiles);
       maxfiles > 0 && maxfiles <= 65535) {
     s.maxfiles = static_cast<uint16_t>(maxfiles);
   }
-  s.conf = StringTrim(ini.value<std::string>("conf", ""));
+  const auto configured_conf = StringTrim(tic_ini.value<std::string>("conf", ""));
+  s.conf = resolve_dir_conferences(configured_conf, config.datadir());
 
   // Optional FILEBONE.NA with friendly area descriptions. The key is read from
   // [tic] only; it defaults to filebone.na in the network directory.
@@ -190,6 +243,36 @@ std::string TicAreaTagToDirFilename(const std::string& tag) {
     fn.resize(kMaxDirFilenameLength);
   }
   return fn;
+}
+
+// Picks a unique 8-character .dir base filename starting from base, appending
+// a numeric suffix if base is already used by a directory or leftover .dir/.ext
+// database file.
+static std::optional<std::string> unique_filename(const Dirs& dirs,
+                                                  const std::filesystem::path& datadir,
+                                                  const std::string& base) {
+  const auto in_use = [&](const std::string& fn) {
+    if (dirs.exists(fn)) {
+      return true;
+    }
+    // Leftover database files from a deleted directory must not be reused.
+    return File::Exists(FilePath(datadir, StrCat(fn, ".dir"))) ||
+           File::Exists(FilePath(datadir, StrCat(fn, ".ext")));
+  };
+  if (!in_use(base)) {
+    return base;
+  }
+  for (auto i = 1; i < 10000; i++) {
+    const auto suffix = std::to_string(i);
+    if (suffix.size() >= kMaxDirFilenameLength) {
+      break;
+    }
+    auto candidate = base.substr(0, kMaxDirFilenameLength - suffix.size()) + suffix;
+    if (!in_use(candidate)) {
+      return candidate;
+    }
+  }
+  return std::nullopt;
 }
 
 std::map<std::string, std::string> ParseFileboneNa(const std::vector<std::string>& lines) {
@@ -312,7 +395,7 @@ static bool ensure_directory(const std::filesystem::path& path, const std::strin
 
 std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
                                                  const Network& net,
-                                                 [[maybe_unused]] const std::filesystem::path& datadir,
+                                                 const std::filesystem::path& datadir,
                                                  const tic_auto_add_settings_t& settings) {
   if (!settings.enabled) {
     return std::nullopt;
@@ -322,17 +405,45 @@ std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
     LOG(ERROR) << "Not auto adding file area: unsafe or empty AREA_TAG: '" << tic.area << "'";
     return std::nullopt;
   }
-  const auto filename = TicAreaTagToDirFilename(tag);
-  if (filename.empty()) {
+  const auto base_filename = TicAreaTagToDirFilename(tag);
+  if (base_filename.empty()) {
     LOG(ERROR) << "Not auto adding file area: AREA_TAG '" << tag
                << "' does not make a usable directory filename.";
     return std::nullopt;
   }
 
-  // If a directory with this filename already exists, reuse it: attach the
-  // AREA_TAG, keep its name and path, and toss the file into it.
-  if (dirs.exists(filename)) {
-    auto& d = dirs.dir(filename);
+  // Acquire a lock in datadir shared across all networks, then reload dirs.json
+  // under it so concurrent networkt runs do not clobber each other's additions.
+  // Construct the SemaphoreFile directly (no move) so its fd is closed once.
+  const auto lock_path = FilePath(datadir, "dirs.lck");
+  try {
+    const auto lock = SemaphoreFile::try_acquire(lock_path, "networkt", settings.lock_timeout);
+    (void)lock;
+
+  // Reload dirs.json via LoadFromJSON (never falling back to legacy dirs.dat)
+  // so a transient read failure cannot overwrite dirs.json with legacy data.
+  std::vector<directory_t> fresh;
+  if (!Dirs::LoadFromJSON(datadir, DIRS_JSON, fresh)) {
+    LOG(ERROR) << "Not auto adding file area for AREA_TAG '" << tag
+               << "': unable to reload " << DIRS_JSON << ".";
+    return std::nullopt;
+  }
+  dirs.set_dirs(fresh);
+
+  // Another networkt process may have added this AREA_TAG while we waited.
+  if (auto existing = FindFileAreaForTic(dirs, tic, net)) {
+    return existing;
+  }
+
+  // Reuse an existing directory only when the filename was not altered from
+  // the AREA_TAG (neither truncated to 8 characters nor stripped of dots).
+  if (iequals(base_filename, tag) && dirs.exists(base_filename)) {
+    auto& d = dirs.dir(base_filename);
+    // Verify or create the directory path before attaching the tag and saving,
+    // so dirs.json is left unchanged if the path cannot be created.
+    if (!d.path.empty() && !ensure_directory(d.path, tag)) {
+      return std::nullopt;
+    }
     const auto had_tag = std::any_of(d.area_tags.begin(), d.area_tags.end(), [&](const auto& a) {
       return iequals(a.area_tag, tag) && a.net_uuid == net.uuid;
     });
@@ -350,9 +461,6 @@ std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
       LOG(INFO) << "Attached AREA_TAG " << tag << " to existing file area '" << d.name << "' ("
                 << d.filename << ")";
     }
-    if (!d.path.empty() && !ensure_directory(d.path, tag)) {
-      return std::nullopt;
-    }
     return d;
   }
 
@@ -363,6 +471,12 @@ std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
     return std::nullopt;
   }
 
+  const auto filename = unique_filename(dirs, datadir, base_filename);
+  if (!filename) {
+    LOG(ERROR) << "Not auto adding file area for AREA_TAG '" << tag
+               << "': unable to find an unused directory filename.";
+    return std::nullopt;
+  }
   const auto path = unique_path(dirs, settings.base_path, tag);
   if (!path) {
     LOG(ERROR) << "Not auto adding file area for AREA_TAG '" << tag
@@ -375,7 +489,7 @@ std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
 
   directory_t d{};
   d.name = directory_name_for(tic, tag, settings);
-  d.filename = filename;
+  d.filename = filename.value();
   d.path = File::EnsureTrailingSlash(path.value());
   d.acs = settings.acs;
   d.maxfiles = settings.maxfiles;
@@ -402,6 +516,11 @@ std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
   LOG(INFO) << "Auto added file area '" << d.name << "' (" << d.filename << ") at " << d.path
             << " for AREA_TAG: " << tag;
   return d;
+  } catch (const semaphore_not_acquired& e) {
+    LOG(ERROR) << "Not auto adding file area for AREA_TAG '" << tag
+               << "': unable to acquire lock " << e.what();
+    return std::nullopt;
+  }
 }
 
 } // namespace wwiv::sdk::files

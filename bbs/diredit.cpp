@@ -454,6 +454,9 @@ void dlboardedit() {
   if (!ValidateSysopPassword()) {
     return;
   }
+  // Reload dirs.json before editing so areas auto-added by networkt while
+  // this instance was idle (such as at the WFC screen) are not overwritten.
+  a()->reload_dirs();
   showdirs();
   auto done = false;
   do {

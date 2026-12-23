@@ -19,10 +19,15 @@
 #include "sdk/files/tic_auto_add.h"
 
 #include "core/file.h"
+#include "core/jsonfile.h"
+#include "core/semaphore_file.h"
 #include "core/strings.h"
 #include "core/test/file_helper.h"
 #include "gtest/gtest.h"
+#include "sdk/conf/conf.h"
+#include "sdk/conf/conf_cereal.h"
 #include "sdk/config.h"
+#include "sdk/filenames.h"
 #include "sdk/files/tic.h"
 #include "sdk/net/net.h"
 #include <filesystem>
@@ -65,6 +70,15 @@ protected:
 
   void WriteIni(const std::string& contents) {
     helper_.CreateTempFile("net/backbone.ini", contents);
+  }
+
+  void WriteDirConfs(const std::vector<char>& keys) {
+    conference_file_t cf{};
+    for (const auto k : keys) {
+      cf.dirs.insert(conference_t{wwiv::sdk::key_t(k), std::string("Conf ") + k, ""});
+    }
+    JsonFile f(FilePath(data_, "conference.json"), "conf", cf, 1);
+    ASSERT_TRUE(f.Save());
   }
 
   Tic MakeTic(const std::string& area, const std::string& areadesc = "") {
@@ -121,9 +135,29 @@ TEST_F(TicAutoAddTest, Settings_EnabledWithDefaults) {
   EXPECT_EQ(s.base_path, (dloads_ / "tic").lexically_normal());
   EXPECT_EQ(s.acs, "user.sl >= 10");
   EXPECT_EQ(s.maxfiles, 500);
-  // conf falls back to the [backbone] section.
-  EXPECT_EQ(s.conf, "A");
+  // conf is read from [tic] only and never inherited from [backbone].
+  EXPECT_TRUE(s.conf.empty());
   EXPECT_EQ(s.max_dirs, 64);
+}
+
+TEST_F(TicAutoAddTest, Settings_ConfValidatedAgainstDirsConf) {
+  WriteDirConfs({'B', 'F'});
+
+  // Missing [tic] conf falls back to the first directory conference, not [backbone].
+  WriteIni("[backbone]\nconf = A\n[tic]\nauto_add = true\n");
+  EXPECT_EQ(LoadTicAutoAddSettings(config_, net_).conf, "B");
+
+  // Valid [tic] conf key is kept.
+  WriteIni("[tic]\nauto_add = true\nconf = f\n");
+  EXPECT_EQ(LoadTicAutoAddSettings(config_, net_).conf, "F");
+
+  // Invalid keys are dropped while valid keys are kept.
+  WriteIni("[tic]\nauto_add = true\nconf = ZF\n");
+  EXPECT_EQ(LoadTicAutoAddSettings(config_, net_).conf, "F");
+
+  // All-invalid conf falls back to the first directory conference.
+  WriteIni("[tic]\nauto_add = true\nconf = Z\n");
+  EXPECT_EQ(LoadTicAutoAddSettings(config_, net_).conf, "B");
 }
 
 TEST_F(TicAutoAddTest, Settings_TicOverrides) {
@@ -262,6 +296,7 @@ TEST_F(TicAutoAddTest, AutoAdd_ReusesExistingDirKeepsOtherAreaTags) {
   other.net_uuid = net_.uuid;
   existing.area_tags.push_back(other);
   dirs_->insert(0, existing);
+  ASSERT_TRUE(dirs_->Save());
 
   const auto o =
       AutoAddFileAreaForTic(*dirs_, MakeTic("FIDONEWS"), net_, data_, EnabledSettings());
@@ -277,6 +312,7 @@ TEST_F(TicAutoAddTest, AutoAdd_PathCollision) {
   existing.filename = "other";
   existing.path = File::EnsureTrailingSlash(dloads_ / "tic" / "doors");
   dirs_->insert(0, existing);
+  ASSERT_TRUE(dirs_->Save());
 
   const auto o = AutoAddFileAreaForTic(*dirs_, MakeTic("DOORS"), net_, data_, EnabledSettings());
   ASSERT_TRUE(o.has_value());
@@ -397,4 +433,100 @@ TEST_F(TicAutoAddTest, AutoAdd_MultipleTicsSameTagCreateOnce) {
   Dirs reloaded(data_, 0);
   ASSERT_TRUE(reloaded.Load());
   EXPECT_EQ(reloaded.size(), 2);
+}
+
+TEST_F(TicAutoAddTest, AutoAdd_TruncatedTagsDoNotCollide) {
+  const auto s = EnabledSettings();
+  const auto o1 = AutoAddFileAreaForTic(*dirs_, MakeTic("FSX_MYSTIC", "Mystic"), net_, data_, s);
+  ASSERT_TRUE(o1.has_value());
+  EXPECT_EQ(o1.value().filename, "fsx_myst");
+
+  // Shares the first 8 characters with FSX_MYSTIC, so it must NOT reuse fsx_myst.
+  const auto o2 = AutoAddFileAreaForTic(*dirs_, MakeTic("FSX_MYSTERY", "Mystery"), net_, data_, s);
+  ASSERT_TRUE(o2.has_value());
+  EXPECT_EQ(o2.value().filename, "fsx_mys1");
+  EXPECT_EQ(o2.value().name, "Mystery");
+  EXPECT_EQ(dirs_->size(), 2);
+
+  // Dot-stripped tag also does not reuse an existing directory with that filename.
+  directory_t existing{};
+  existing.name = "Manual WWIV5";
+  existing.filename = "wwiv5";
+  existing.path = File::EnsureTrailingSlash(dloads_ / "manual_wwiv5");
+  dirs_->insert(dirs_->size(), existing);
+  ASSERT_TRUE(dirs_->Save());
+
+  const auto o3 = AutoAddFileAreaForTic(*dirs_, MakeTic("WWIV.5", "WWIV 5 Files"), net_, data_, s);
+  ASSERT_TRUE(o3.has_value());
+  EXPECT_EQ(o3.value().filename, "wwiv51");
+  EXPECT_EQ(dirs_->size(), 4);
+}
+
+TEST_F(TicAutoAddTest, AutoAdd_ReuseFailureLeavesDirsUnchanged) {
+  helper_.Mkdir("dloads");
+  // Place a regular file where the existing directory's path points so ensure_directory fails.
+  const auto bad_path = helper_.CreateTempFile("dloads/blocked", "not a dir");
+  directory_t existing{};
+  existing.name = "Blocked Doors";
+  existing.filename = "doors";
+  existing.path = bad_path.string();
+  dirs_->insert(0, existing);
+  ASSERT_TRUE(dirs_->Save());
+
+  const auto o = AutoAddFileAreaForTic(*dirs_, MakeTic("DOORS"), net_, data_, EnabledSettings());
+  EXPECT_FALSE(o.has_value());
+  ASSERT_EQ(dirs_->size(), 1);
+  EXPECT_TRUE(dirs_->dir(0).area_tags.empty());
+
+  Dirs reloaded(data_, 0);
+  ASSERT_TRUE(reloaded.Load());
+  ASSERT_EQ(reloaded.size(), 1);
+  EXPECT_TRUE(reloaded.dir(0).area_tags.empty());
+}
+
+TEST_F(TicAutoAddTest, AutoAdd_ReloadsDirsUnderLockPreservingConcurrentAdd) {
+  const auto s = EnabledSettings();
+  // Simulate another networkt process adding a directory to dirs.json on disk
+  // after this process loaded dirs_.
+  {
+    Dirs other(data_, 0);
+    ASSERT_TRUE(other.Load());
+    directory_t d{};
+    d.name = "Other Net Dir";
+    d.filename = "othernet";
+    d.path = File::EnsureTrailingSlash(dloads_ / "othernet");
+    other.insert(0, d);
+    ASSERT_TRUE(other.Save());
+  }
+  ASSERT_EQ(dirs_->size(), 0);
+
+  const auto o = AutoAddFileAreaForTic(*dirs_, MakeTic("DOORS"), net_, data_, s);
+  ASSERT_TRUE(o.has_value());
+  EXPECT_EQ(dirs_->size(), 2);
+
+  Dirs reloaded(data_, 0);
+  ASSERT_TRUE(reloaded.Load());
+  ASSERT_EQ(reloaded.size(), 2);
+  EXPECT_EQ(reloaded.dir(0).filename, "othernet");
+  EXPECT_EQ(reloaded.dir(1).filename, "doors");
+}
+
+TEST_F(TicAutoAddTest, AutoAdd_FailsWhenDirsJsonCorruptWithoutOverwriting) {
+  const auto dirs_json = FilePath(data_, DIRS_JSON);
+  helper_.CreateTempFile("data/dirs.json", "{corrupt");
+
+  const auto o = AutoAddFileAreaForTic(*dirs_, MakeTic("DOORS"), net_, data_, EnabledSettings());
+  EXPECT_FALSE(o.has_value());
+  EXPECT_EQ(helper_.ReadFile(dirs_json), "{corrupt");
+}
+
+TEST_F(TicAutoAddTest, AutoAdd_FailsWhenDirsLockHeld) {
+  const auto lock = SemaphoreFile::try_acquire(FilePath(data_, "dirs.lck"), "other",
+                                               std::chrono::seconds(1));
+  auto s = EnabledSettings();
+  s.lock_timeout = std::chrono::milliseconds(50);
+
+  const auto o = AutoAddFileAreaForTic(*dirs_, MakeTic("DOORS"), net_, data_, s);
+  EXPECT_FALSE(o.has_value());
+  EXPECT_EQ(dirs_->size(), 0);
 }

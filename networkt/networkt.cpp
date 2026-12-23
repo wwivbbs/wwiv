@@ -32,6 +32,7 @@
 #include "sdk/config.h"
 #include "sdk/status.h"
 #include "sdk/fido/fido_directories.h"
+#include "sdk/filenames.h"
 #include "sdk/files/dirs.h"
 #include "sdk/files/files.h"
 #include "sdk/files/tic.h"
@@ -63,11 +64,16 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
     return false;
   }
   const FtnDirectories ftn_directories(config.root_directory(), net);
-  files::Dirs dirs(config.datadir(), 0);
-  if (!dirs.Load()) {
-    LOG(ERROR) << "Unable to load directories.";
+  files::Dirs dirs(config.datadir(), config.max_backups());
+  // Load dirs.json directly instead of Dirs::Load(), which falls back to the
+  // legacy dirs.dat (without ACS, conferences, or AREA_TAGs) and would risk
+  // overwriting dirs.json if auto-add saved it.
+  std::vector<files::directory_t> json_dirs;
+  if (!files::Dirs::LoadFromJSON(config.datadir(), DIRS_JSON, json_dirs)) {
+    LOG(ERROR) << "Unable to load " << DIRS_JSON << ".";
     return false;
   }
+  dirs.set_dirs(json_dirs);
   files::FileApi api(config.datadir());
   // Settings for creating file areas for AREA_TAGs that are not mapped yet.
   const auto auto_add = files::LoadTicAutoAddSettings(config, net);
