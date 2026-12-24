@@ -44,45 +44,39 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 using namespace wwiv::os;
 
-static bool LoadLinesIntoSet(std::unordered_set<std::string>& s, const std::vector<std::string>& lines) {
-  for (auto line : lines) {
-    const auto space = line.find(' ');
-    if (space != std::string::npos) {
-      line = line.substr(0, space);
+std::optional<ip_line_t> ParseIpLine(const std::string& line) {
+  const auto hash = line.find('#');
+  const auto address = StringTrim(line.substr(0, hash));
+  if (address.empty()) {
+    return std::nullopt;
+  }
+  return ip_line_t{address.substr(0, address.find_first_of(" \t")),
+                   hash == std::string::npos ? "" : StringTrim(line.substr(hash + 1))};
+}
+
+static std::unordered_set<std::string> ParseIps(const std::vector<std::string>& lines) {
+  std::unordered_set<std::string> ips;
+  for (const auto& line : lines) {
+    if (auto l = ParseIpLine(line)) {
+      ips.insert(std::move(l->ip));
     }
-    s.emplace(StringTrim(line));
   }
-  return true;
+  return ips;
 }
 
-GoodIp::GoodIp(const std::vector<std::string>& lines) { (void)LoadLines(lines); }
-
-bool GoodIp::LoadLines(const std::vector<std::string>& lines) {
-  return LoadLinesIntoSet(ips_, lines);
-}
-
-GoodIp::GoodIp(const std::filesystem::path& fn) {
+static std::unordered_set<std::string> LoadIps(const std::filesystem::path& fn) {
   TextFile f(fn, "r");
-  if (f) {
-    const auto lines = f.ReadFileIntoVector();
-    (void)LoadLines(lines);
-  }
+  return f ? ParseIps(f.ReadFileIntoVector()) : std::unordered_set<std::string>{};
 }
 
-bool GoodIp::IsAlwaysAllowed(const std::string& ip) {
-  if (ips_.empty()) {
-    return false;
-  }
-  return ips_.find(ip) != ips_.end();
-}
+GoodIp::GoodIp(const std::vector<std::string>& lines) : ips_(ParseIps(lines)) {}
 
-BadIp::BadIp(const std::filesystem::path& fn, Clock& clock) : fn_(fn), clock_(clock) {
-  TextFile f(fn, "r");
-  if (f) {
-    const auto lines = f.ReadFileIntoVector();
-    LoadLinesIntoSet(ips_, lines);
-  }
-}
+GoodIp::GoodIp(const std::filesystem::path& fn) : ips_(LoadIps(fn)) {}
+
+bool GoodIp::IsAlwaysAllowed(const std::string& ip) const { return ips_.contains(ip); }
+
+BadIp::BadIp(const std::filesystem::path& fn, Clock& clock)
+    : fn_(fn), ips_(LoadIps(fn)), clock_(clock) {}
 
 bool BadIp::IsBlocked(const std::string& ip) const {
   std::shared_lock lock(mu_);
@@ -117,15 +111,14 @@ AutoBlocker::AutoBlocker(std::shared_ptr<BadIp> bip, wwivd_blocking_t b, std::fi
 
   // Cleanup the autoblock list.
   const auto now = clock_.Now().to_time_t();
-  for (auto iter = std::begin(auto_blocked_); iter != std::end(auto_blocked_); ) {
-    if (iter->second.expiration != 0 && iter->second.expiration < now) {
-      LOG(INFO) << "Removing Entry from autoblock list: " << iter->first;
-      iter = auto_blocked_.erase(iter);
-      modified = true;
-    } else {
-      ++iter;
+  const auto removed = std::erase_if(auto_blocked_, [now](const auto& e) {
+    const auto expired = e.second.expiration != 0 && e.second.expiration < now;
+    if (expired) {
+      LOG(INFO) << "Removing Entry from autoblock list: " << e.first;
     }
-  }
+    return expired;
+  });
+  modified = modified || removed > 0;
   if (modified) {
     save_locked();
   }

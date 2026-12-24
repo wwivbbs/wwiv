@@ -272,8 +272,8 @@ File::size_type File::Read(void* buffer, File::size_type size) {
 #ifdef _WIN32
     LOG(ERROR) << "Error String (DOS):  " << strerror(_doserrno);
 #endif 
-    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: " << std::endl;
-    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues" << std::endl;
+    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: ";
+    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues";
   }
   return ret;
 }
@@ -288,8 +288,8 @@ File::size_type File::Write(const void* buffer, File::size_type size) {
 #ifdef _WIN32
     LOG(ERROR) << "Error String (DOS):  " << strerror(_doserrno);
 #endif 
-    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: " << std::endl;
-    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues" << std::endl;
+    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: ";
+    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues";
   }
   return r;
 }

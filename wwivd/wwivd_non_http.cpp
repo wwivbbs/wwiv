@@ -176,35 +176,16 @@ static bool telnet_to(const std::string& host_port, int /*node_number*/, SOCKET 
   }
   SetBlockingMode(out->socket());
   SetNoDelayMode(out->socket(), false);
-  const auto max_fd = std::max<int>(sock, out->socket());
-  struct timeval ts {};
-  VLOG(4) << "telnet_to: outside loop";
+  const SOCKET socks[]{sock, out->socket()};
   char data[1024];
   while (out->is_open()) {
-    VLOG(4) << "telnet_to: loop";
-    // If we had more than 2 here, should move this out of the loop.
-    fd_set sock_set;
-    FD_ZERO(&sock_set);
-    FD_SET(sock, &sock_set);
-    FD_SET(out->socket(), &sock_set);
-    // Some OSes change this to be the time remaining per call, so reset it
-    // each time. ick
-    ts.tv_sec = 5;
-    ts.tv_usec = 0;
-    VLOG(3) << "  ** max_fd: " << max_fd << "; out: " << out->socket() << "; in: " << sock;
-    auto rc = select(max_fd + 1, &sock_set, nullptr, nullptr, &ts);
-    if (rc < 0) {
-      LOG(ERROR) << "select failed:" << max_fd;
+    const auto ready = WaitForInput(socks, 5s);
+    if (!ready) {
       break;
-    } else if (rc == 0) {
-      // loop.
-      VLOG(3) << "telnet_to: select timed out";
-      continue;
-    } 
+    }
 
     // We got one!
-    if (FD_ISSET(out->socket(), &sock_set)) {
-      VLOG(4) << "FD_ISSET: out";
+    if (contains(*ready, out->socket())) {
       if (auto num_read = recv(out->socket(), data, sizeof(data), 0); num_read > 0) {
         if (!send_all(sock, data, static_cast<int>(num_read))) {
           VLOG(1) << "telnet_to: write to in failed";
@@ -216,8 +197,7 @@ static bool telnet_to(const std::string& host_port, int /*node_number*/, SOCKET 
       }
     }
 
-    if (FD_ISSET(sock, &sock_set)) {
-      VLOG(4) << "FD_ISSET: in";
+    if (contains(*ready, sock)) {
       if (auto num_read = recv(sock, data, sizeof(data), 0); num_read > 0) {
         if (!send_all(out->socket(), data, static_cast<int>(num_read))) {
           VLOG(1) << "telnet_to: write to out failed";
@@ -260,6 +240,7 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
     LOG(WARNING) << "Failed to connect bbs end of control pipe: " << control_pipe.name();
   }
 
+  const SOCKET socks[]{sock};
   char data[1024];
   while (true) {
     if (!data_pipe.IsOpen()) {
@@ -281,18 +262,11 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
 
     // Caller -> BBS: wait briefly for input from the caller. This short
     // timeout is also how often output from the BBS is picked up.
-    fd_set sock_set;
-    FD_ZERO(&sock_set);
-    FD_SET(sock, &sock_set);
-    struct timeval ts {};
-    ts.tv_sec = 0;
-    ts.tv_usec = 20000; // 20ms
-    const auto rc = select(static_cast<int>(sock) + 1, &sock_set, nullptr, nullptr, &ts);
-    if (rc < 0) {
-      LOG(ERROR) << "select failed; socket: " << sock << "; errno: " << errno;
+    const auto ready = WaitForInput(socks, 20ms);
+    if (!ready) {
       return;
     }
-    if (rc > 0 && FD_ISSET(sock, &sock_set)) {
+    if (!ready->empty()) {
       const auto num_read = recv(sock, data, sizeof(data), 0);
       if (num_read <= 0) {
         LOG(INFO) << "Caller closed the connection; read returned " << num_read;
@@ -820,7 +794,7 @@ void ConnectionHandler::HandleBinkPConnection() {
       conn.send_line("BUSY (Blocked)\r\n", 10s);
       return;
     }
-    if (!data.concurrent_connections_->aquire(result.remote_peer)) {
+    if (!data.concurrent_connections_->acquire(result.remote_peer)) {
       LOG(INFO) << " BINKP BUSY (Concurrent Limit Reached): " << result.remote_peer;
       conn.send_line("BUSY (Concurrent Limit Reached)\r\n", 10s);
       return;
@@ -828,8 +802,7 @@ void ConnectionHandler::HandleBinkPConnection() {
     auto at_exit = finally([&] { data.concurrent_connections_->release(result.remote_peer); });
 
     auto& nodemgr = data.nodes->at("BINKP");
-    auto node = -1;
-    if (!nodemgr->AcquireNode(node, result.remote_peer)) {
+    if (!nodemgr->AcquireNode(result.remote_peer)) {
       LOG(INFO) << " BINKP BUSY (No Available Nodes): " << result.remote_peer;
       conn.send_line("BUSY (No Available Nodes)\r\n", 10s);
       return;
@@ -869,7 +842,7 @@ void ConnectionHandler::HandleConnection() {
       return;
     }
     VLOG(4) << "After block check";
-    if (!data.concurrent_connections_->aquire(result.remote_peer)) {
+    if (!data.concurrent_connections_->acquire(result.remote_peer)) {
       LOG(INFO) << " BUSY (Concurrent Limit Reached): " << result.remote_peer;
       conn.send_line("BUSY (Concurrent Limit Reached)\r\n", 10s);
       return;
@@ -918,9 +891,8 @@ void ConnectionHandler::HandleConnection() {
     auto& nodemgr = data.nodes->at(bbs->name);
 
     // Telnet or SSH connection.  Find open node number and launch the child.
-    auto node = -1;
-    if (nodemgr->AcquireNode(node, result.remote_peer)) {
-      launch_node(*data.config, *data.c, *bbs, nodemgr, node, std::move(sock_), connection_type,
+    if (const auto node = nodemgr->AcquireNode(result.remote_peer)) {
+      launch_node(*data.config, *data.c, *bbs, nodemgr, *node, std::move(sock_), connection_type,
                   result.remote_peer, data.sessions);
       VLOG(1) << "Exiting HandleConnection (launch_node)";
     } else {

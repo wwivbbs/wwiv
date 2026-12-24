@@ -31,6 +31,7 @@
 #include <cereal/types/vector.hpp>
 #include <nlohmann/json.hpp>
 
+#include "core/cp437.h"
 #include "core/datetime.h"
 #include "core/file.h"
 #include "core/jsonfile.h"
@@ -64,9 +65,17 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 using namespace wwiv::os;
 
+/**
+ * Text from the BBS (names, or a file the sysop edits) for JSON, which must
+ * be UTF-8. It's CP437 unless it already is valid UTF-8.
+ */
+static std::string JsonText(const std::string& s) {
+  return is_valid_utf8(s) ? s : cp437_to_utf8(s);
+}
+
 struct status_reponse_v0_t {
-  int num_instances;
-  int used_instances;
+  int num_instances{0};
+  int used_instances{0};
   std::vector<std::string> lines;
 };
 
@@ -74,9 +83,9 @@ struct status_line_t {
   // Name of BBS or binkp
   std::string name;
   // BBS node number 
-  int node;
+  int node{0};
   // PID of bbs binary
-  int pid;
+  int pid{0};
   // is this node connected
   bool connected{ false };
   // Textual status of node.
@@ -84,7 +93,7 @@ struct status_line_t {
   // Remote address.
   std::string remote;
   // Connection time in ISO8601
-  time_t connect_time;
+  time_t connect_time{0};
   // User number on this node
   int user_number{ 0 };
   // User handle/name
@@ -92,8 +101,8 @@ struct status_line_t {
 };
 
 struct status_reponse_t {
-  int num_instances;
-  int used_instances;
+  int num_instances{0};
+  int used_instances{0};
   std::vector<status_line_t> lines;
 };
 
@@ -111,15 +120,15 @@ void from_json(const nlohmann::json& j, status_reponse_v0_t& v) {
 
 // v1
 void to_json(nlohmann::json& j, const status_line_t& v) {
-  j = nlohmann::json{{"name", v.name},
+  j = nlohmann::json{{"name", JsonText(v.name)},
                      {"node", v.node},
                      {"pid", v.pid},
                      {"remote", v.remote},
                      {"connected", v.connected},
-                     {"status", v.status},
+                     {"status", JsonText(v.status)},
                      {"connect_time", v.connect_time},
                      {"user_number", v.user_number},
-                     {"user_handle", v.user_handle}};
+                     {"user_handle", JsonText(v.user_handle)}};
 }
 
 void from_json(const nlohmann::json& j, status_line_t& v) {
@@ -224,7 +233,7 @@ void StatusHandler(std::map<const std::string, std::shared_ptr<NodeManager>>* no
       r.num_instances += n.second->total_nodes();
       r.used_instances += n.second->nodes_used();
       for (const auto& l : v) {
-        r.lines.push_back(l);
+        r.lines.push_back(JsonText(l));
       }
     }
     const auto source = ToJson(r);
@@ -246,8 +255,8 @@ struct ip_entry_t {
 
 void to_json(nlohmann::json& j, const ip_entry_t& e) {
   j = nlohmann::json{
-      {"ip", e.ip},
-      {"added_date", e.added_date},
+      {"ip", JsonText(e.ip)},
+      {"added_date", JsonText(e.added_date)},
       {"added_timestamp", e.added_timestamp},
       {"expire_date", e.expire_date},
       {"expire_timestamp", e.expire_timestamp},
@@ -255,12 +264,31 @@ void to_json(nlohmann::json& j, const ip_entry_t& e) {
       {"permanent", e.permanent}};
 }
 
+// The first date and time (YYYY-MM-DDTHH:MM:SS) in a comment, as AutoBlocker
+// writes them.
+static std::optional<std::string> FindDate(const std::string& comment) {
+  static const std::regex date_regex(R"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})");
+  std::smatch match;
+  if (!std::regex_search(comment, match, date_regex)) {
+    return std::nullopt;
+  }
+  return match.str();
+}
+
+static time_t DateToTimeT(const std::string& date) {
+  struct tm tm = {};
+  if (sscanf(date.c_str(), "%d-%d-%dT%d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour,
+             &tm.tm_min, &tm.tm_sec) != 6) {
+    return 0;
+  }
+  tm.tm_year -= 1900;
+  tm.tm_mon -= 1;
+  tm.tm_isdst = -1;
+  return mktime(&tm);
+}
+
 static std::vector<ip_entry_t> ParseIpFile(const std::filesystem::path& filename) {
   std::vector<ip_entry_t> entries;
-  if (!File::Exists(filename)) {
-    return entries;
-  }
-
   TextFile file(filename, "rt");
   if (!file.IsOpen()) {
     return entries;
@@ -268,55 +296,21 @@ static std::vector<ip_entry_t> ParseIpFile(const std::filesystem::path& filename
 
   std::string line;
   while (file.ReadLine(&line)) {
-    StringTrim(&line);
-    if (line.empty() || line.front() == '#') {
+    const auto l = ParseIpLine(line);
+    if (!l) {
       continue;
     }
-
     ip_entry_t entry;
-    // Extract IP (everything before space or #)
-    const auto space_pos = line.find(' ');
-    const auto hash_pos = line.find('#');
-    const auto end_pos = (space_pos != std::string::npos && hash_pos != std::string::npos)
-                             ? std::min(space_pos, hash_pos)
-                             : (space_pos != std::string::npos ? space_pos : hash_pos);
-    
-    if (end_pos != std::string::npos) {
-      entry.ip = StringTrim(line.substr(0, end_pos));
-      // Try to parse timestamp from comment
-      if (hash_pos != std::string::npos) {
-        const auto comment = StringTrim(line.substr(hash_pos + 1));
-        // Look for ISO8601 date format: YYYY-MM-DDTHH:MM:SS
-        std::regex date_regex(R"((\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}))");
-        std::smatch match;
-        if (std::regex_search(comment, match, date_regex)) {
-          entry.added_date = match.str(1);
-          // Try to parse timestamp manually (YYYY-MM-DDTHH:MM:SS)
-          try {
-            struct tm tm = {};
-            if (sscanf(entry.added_date.c_str(), "%d-%d-%dT%d:%d:%d",
-                       &tm.tm_year, &tm.tm_mon, &tm.tm_mday,
-                       &tm.tm_hour, &tm.tm_min, &tm.tm_sec) == 6) {
-              tm.tm_year -= 1900;
-              tm.tm_mon -= 1;
-              tm.tm_isdst = -1;
-              entry.added_timestamp = mktime(&tm);
-            }
-          } catch (...) {
-            // Ignore parse errors
-          }
-        } else {
-          entry.added_date = comment;
-        }
-      }
+    entry.ip = l->ip;
+    if (const auto date = FindDate(l->comment)) {
+      entry.added_date = *date;
+      entry.added_timestamp = DateToTimeT(*date);
     } else {
-      entry.ip = StringTrim(line);
+      entry.added_date = l->comment;
     }
-
-    if (!entry.ip.empty()) {
-      entry.permanent = true; // IPs in files are permanent unless in auto-blocker
-      entries.push_back(entry);
-    }
+    // IPs in files are permanent unless in auto-blocker
+    entry.permanent = true;
+    entries.push_back(std::move(entry));
   }
 
   return entries;
@@ -463,7 +457,7 @@ void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Respon
   response["total_calls"] = status->caller_num();
   response["call_day_ratio"] = call_day_ratio;
   response["chat_status"] = chat_status;
-  response["last_user"] = last_user;
+  response["last_user"] = JsonText(last_user);
   response["os"] = os::os_version_string();
   response["date"] = date_str;
   response["time"] = time_str;
@@ -474,24 +468,24 @@ void SysopHandler(ConnectionData* data, const httplib::Request&, httplib::Respon
 void to_json(nlohmann::json& j, const laston_entry_t& e) {
   j = nlohmann::json{
       {"caller_num", e.caller_num},
-      {"username", e.username},
-      {"time", e.time},
-      {"date", e.date},
-      {"speed", e.speed},
+      {"username", JsonText(e.username)},
+      {"time", JsonText(e.time)},
+      {"date", JsonText(e.date)},
+      {"speed", JsonText(e.speed)},
       {"ontoday", e.ontoday}};
   
   // Add optional fields only if they're not empty
   if (!e.city.empty()) {
-    j["city"] = e.city;
+    j["city"] = JsonText(e.city);
   }
   if (!e.state.empty()) {
-    j["state"] = e.state;
+    j["state"] = JsonText(e.state);
   }
   if (!e.country.empty()) {
-    j["country"] = e.country;
+    j["country"] = JsonText(e.country);
   }
   if (!e.language.empty()) {
-    j["language"] = e.language;
+    j["language"] = JsonText(e.language);
   }
 }
 

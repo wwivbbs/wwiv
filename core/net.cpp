@@ -49,7 +49,9 @@
 
 #else
 
+#include <cerrno>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 
 #endif // _WIN32
@@ -57,6 +59,11 @@
 #ifdef __OS2__
 #include <libcx/net.h>
 #endif  // __OS2__
+
+#include <algorithm>
+#include <optional>
+#include <span>
+#include <vector>
 
 using namespace wwiv::strings;
 
@@ -120,10 +127,12 @@ SOCKET CreateListenSocket(int port) {
   struct sockaddr_in my_addr{};
   memset(&my_addr, 0, sizeof(sockaddr_in));
 
-  const auto sock = socket(AF_INET, SOCK_STREAM, 0);
-  if (sock == INVALID_SOCKET) {
+  // Closes it if one of the steps below throws.
+  SocketHandle handle(socket(AF_INET, SOCK_STREAM, 0));
+  if (!handle) {
     throw socket_error("Unable to create socket [socket]");
   }
+  const auto sock = handle.get();
   int optval = 1;
   if (setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<char*>(&optval),
                  sizeof(optval)) == -1) {
@@ -156,7 +165,7 @@ SOCKET CreateListenSocket(int port) {
     throw socket_error(StrCat("Error listening. errno: ", errno));
   }
 
-  return sock;
+  return handle.release();
 }
 
 bool is_rfc1918_private_address(const std::string& ip) {
@@ -218,17 +227,6 @@ static std::string dns_rbl_name(const std::string& address, const std::string& r
   }
   out.append(rbl_address);
   return out;
-}
-
-bool on_dns_dbl(const std::string& address, const std::string& rbl_address) {
-  const auto s = dns_rbl_name(address, rbl_address);
-  struct addrinfo* res = nullptr;
-  const auto result = getaddrinfo(s.c_str(), nullptr, nullptr, &res);
-  if (result != 0) {
-    return false;
-  }
-  freeaddrinfo(res);
-  return true;
 }
 
 int get_dns_cc(const std::string& address, const std::string& rbl_address) {
@@ -296,6 +294,74 @@ bool SetBlockingMode(SOCKET sock) {
 #endif // _WIN32
 }
 
+std::optional<std::vector<SOCKET>> WaitForInput(std::span<const SOCKET> socks,
+                                                std::chrono::milliseconds timeout) {
+  std::vector<SOCKET> ready;
+#if defined(_WIN32) || defined(__OS2__)
+  // An fd_set here is a list of sockets, so only their number is limited.
+  if (socks.size() > FD_SETSIZE) {
+    LOG(ERROR) << "WaitForInput: too many sockets: " << socks.size();
+    return std::nullopt;
+  }
+  fd_set fds;
+  FD_ZERO(&fds);
+  SOCKET max_fd = 0;
+  for (const auto sock : socks) {
+    FD_SET(sock, &fds);
+    if (sock > max_fd) {
+      max_fd = sock;
+    }
+  }
+  timeval tv{};
+  tv.tv_sec = static_cast<long>(timeout.count() / 1000);
+  tv.tv_usec = static_cast<long>((timeout.count() % 1000) * 1000);
+  const auto status = select(static_cast<int>(max_fd) + 1, &fds, nullptr, nullptr,
+                             timeout.count() < 0 ? nullptr : &tv);
+  if (status < 0) {
+#ifdef _WIN32
+    LOG(ERROR) << "Error calling select; error: " << WSAGetLastError();
+#else
+    if (errno == EINTR) {
+      return ready;
+    }
+    LOG(ERROR) << "Error calling select; errno: " << errno;
+#endif
+    return std::nullopt;
+  }
+  for (const auto sock : socks) {
+    if (status > 0 && FD_ISSET(sock, &fds)) {
+      ready.push_back(sock);
+    }
+  }
+#else
+  // Not select: an fd of FD_SETSIZE (1024) or more doesn't fit in an fd_set.
+  std::vector<pollfd> fds;
+  fds.reserve(socks.size());
+  for (const auto sock : socks) {
+    fds.push_back({sock, POLLIN, 0});
+  }
+  const auto status = poll(fds.data(), static_cast<nfds_t>(fds.size()),
+                           timeout.count() < 0 ? -1 : static_cast<int>(timeout.count()));
+  if (status < 0) {
+    if (errno == EINTR) {
+      return ready;
+    }
+    LOG(ERROR) << "Error calling poll; errno: " << errno;
+    return std::nullopt;
+  }
+  for (const auto& fd : fds) {
+    if (fd.revents & POLLNVAL) {
+      LOG(ERROR) << "WaitForInput: not an open socket: " << fd.fd;
+      return std::nullopt;
+    }
+    if (fd.revents != 0) {
+      ready.push_back(fd.fd);
+    }
+  }
+#endif
+  return ready;
+}
+
 SocketSet::SocketSet()
   : SocketSet(2) {
 };
@@ -333,55 +399,22 @@ bool SocketSet::Run(std::atomic<bool>& exit_signal) {
 }
 
 bool SocketSet::RunOnce() {
-  SOCKET max_fd = 0;
-  fd_set fds{};
-  FD_ZERO(&fds);
-  for (const auto& e : socket_fn_map_) {
-    if (e.first > max_fd) {
-      max_fd = e.first;
-    }
-    FD_SET(e.first, &fds);
+  std::vector<SOCKET> socks;
+  socks.reserve(socket_fn_map_.size());
+  for (const auto& [sock, fn] : socket_fn_map_) {
+    socks.push_back(sock);
   }
 
-  if (max_fd == INVALID_SOCKET) {
-    LOG(ERROR) << "Nothing to do!";
+  // A signal ends the wait early with nothing ready, so Run can check for the
+  // exit signal.
+  const auto ready =
+      WaitForInput(socks, timeout_.count() > 0 ? timeout_ : std::chrono::milliseconds(-1));
+  if (!ready) {
     return false;
   }
-
-  VLOG(3) << "About to call select. (" << max_fd << "); timeout: "
-	  << timeout_.count() << "ms";
-  int status;
-  if (timeout_.count() > 0) {
-    timeval timeout{};
-    timeout.tv_sec = static_cast<long>(timeout_.count() / 1000);
-    timeout.tv_usec = static_cast<long>((timeout_.count() % 1000) * 1000);
-    status = select(max_fd + 1, &fds, nullptr, nullptr, &timeout);
-  } else {
-    status = select(max_fd + 1, &fds, nullptr, nullptr, nullptr);
-  }
-
-  VLOG(3) << "After select; status: " << status << "; errno: " << errno;
-  if (status < 0 && errno == EINTR) {
-    LOG(ERROR) << "Caught signal calling select";
-    // return true so we can check for exit signal.
-    return true;
-  }
-  if (status < 0) {
-    LOG(ERROR) << "Error calling select; errno: [" << errno << "]";
-    // return false here since we know this wasn't a signal.
-    return false;
-  }
-  if (status == 0) {
-    // Timeout expired.  Keep on trucking.
-    VLOG(4) << "timeout expired on select";
-    return true;
-  }
-  VLOG(4) << "After status checks for: " << status;
-
   for (const auto& e : socket_fn_map_) {
-    VLOG(4) << "Checking Socket map for: " << e.first;
-    if (FD_ISSET(e.first, &fds)) {
-      VLOG(4) << "FD Set: " << e.first;
+    if (std::ranges::contains(*ready, e.first)) {
+      VLOG(4) << "Ready: " << e.first;
       const auto client_sock = AcceptClient(e.first);
       if (client_sock == INVALID_SOCKET) {
         LOG(ERROR) << "accept failed on port " << socket_port_map_.at(e.first)
