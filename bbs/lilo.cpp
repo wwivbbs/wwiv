@@ -40,6 +40,7 @@
 #include "bbs/trashcan.h"
 #include "bbs/utility.h"
 #include "bbs/wqscn.h"
+#include "bbs/xfer.h"
 #include "bbs/basic/basic.h"
 #include "bbs/menus/menusupp.h"
 #include "common/datetime.h"
@@ -864,11 +865,7 @@ void logon() {
 
   LoginCheckForNewMail();
 
-  if (a()->user()->nscan_daten()) {
-    a()->sess().nscandate(a()->user()->nscan_daten());
-  } else {
-    a()->sess().nscandate(a()->user()->last_daten());
-  }
+  a()->sess().nscandate(nscandate_for_logon(a()->user()->nscan_daten(), daten_t_now()));
   a()->batch().clear();
 
   CheckUserForVotingBooth();
@@ -956,9 +953,8 @@ void logoff() {
     s.active_today_minutes(active_today + minutes_used_now);
   });
 
-  if (a()->sess().scanned_files()) {
-    a()->user()->nscan_daten(a()->user()->last_daten());
-  }
+  a()->user()->nscan_daten(nscan_daten_for_logoff(
+      a()->user()->nscan_daten(), a()->sess().scanned_files(), a()->sess().nscan_scanned_daten()));
   a()->user()->last_daten(daten_t_now());
   const auto used_this_session = (std::chrono::system_clock::now() - a()->sess().system_logon_time());
   const auto min_used = std::chrono::duration_cast<std::chrono::minutes>(used_this_session);
