@@ -113,8 +113,8 @@ static bool NotifyOnlineInstances(const Config& config, int user_number,
     if (inst.node_number() < 1 || !inst.online() || inst.user_number() != user_number) {
       continue;
     }
-    // Type user is displayed as "[SYSTEM ANNOUNCEMENT]", without a local sender name.
-    if (send_instance_string(config, instance_message_type_t::user, inst.node_number(), 0, 0,
+    // There's no local sender whose name could be shown.
+    if (send_instance_string(config, instance_message_type_t::system, inst.node_number(), 0, 0,
                              notification)) {
       sent = true;
     }
