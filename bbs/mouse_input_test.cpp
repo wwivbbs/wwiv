@@ -1,4 +1,5 @@
 /**************************************************************************/
+#include <chrono>
 /*                                                                        */
 /*                              WWIV Version 5.x                          */
 /*                Copyright (C)2026, WWIV Software Services               */
@@ -310,4 +311,118 @@ TEST_F(MouseInputTest, Pause_Nested) {
   }
   EXPECT_TRUE(bin.mouse_reporting());
   EXPECT_EQ(std::string(kMouseReportingOn), helper.io()->rcaptured());
+}
+
+// Review: ESC followed by a click.  The second ESC is kept for the next
+// read, so the click is parsed whole instead of leaking as text.
+TEST_F(MouseInputTest, Bgetch_EscThenSgrClick) {
+  ScopedMouseReporting mouse(bout, bin);
+  helper.io()->push_remote_keys("\x1b\x1b[<0;10;8Ma");
+  EXPECT_EQ(GET_OUT, bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ(COMMAND_MOUSE, bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ(10, bin.last_mouse_event().x);
+  EXPECT_EQ(8, bin.last_mouse_event().y);
+  EXPECT_EQ('a', bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+}
+
+TEST_F(MouseInputTest, Bgetch_EscThenLegacyClick) {
+  ScopedMouseReporting mouse(bout, bin);
+  std::string keys("\x1b\x1b[M");
+  keys.push_back(static_cast<char>(32));
+  keys.push_back(static_cast<char>(42));
+  keys.push_back(static_cast<char>(37));
+  keys += "b";
+  helper.io()->push_remote_keys(keys);
+  EXPECT_EQ(GET_OUT, bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ(COMMAND_MOUSE, bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ(10, bin.last_mouse_event().x);
+  EXPECT_EQ(5, bin.last_mouse_event().y);
+  EXPECT_EQ('b', bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+}
+
+// ESC followed by an arrow key: the first ESC is returned, and the arrow
+// key sequence after it is parsed whole.
+TEST_F(MouseInputTest, Bgetch_EscThenArrowKey) {
+  helper.io()->push_remote_keys("\x1b\x1b[Ax");
+  EXPECT_EQ(GET_OUT, bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ(COMMAND_UP, bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ('x', bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+}
+
+// Review: while reporting is on, ESC [ M with nothing after it is a
+// function key (SCO-style F1), not the start of a legacy mouse report.
+TEST_F(MouseInputTest, Bgetch_ScoF1WhileReportingOn) {
+  ScopedMouseReporting mouse(bout, bin);
+  helper.io()->push_remote_keys("\x1b[M");
+  const auto start = std::chrono::steady_clock::now();
+  const auto k = bin.bgetch_event(Input::numlock_status_t::NUMBERS);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  EXPECT_NE(COMMAND_MOUSE, k);
+  EXPECT_LT(elapsed, std::chrono::milliseconds(900));
+  helper.io()->push_remote_keys("abc");
+  EXPECT_EQ('a', bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ('b', bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  EXPECT_EQ('c', bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+}
+
+// Review: a legacy report missing a coordinate byte (a NUL dropped by the
+// remote input) does not swallow the next key the caller types.
+TEST_F(MouseInputTest, Bgetch_LegacyShortReportDoesNotEatNextKey) {
+  ScopedMouseReporting mouse(bout, bin);
+  std::string keys("\x1b[M");
+  keys.push_back(static_cast<char>(32));
+  keys.push_back(static_cast<char>(42));
+  helper.io()->push_remote_keys(keys);
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_EQ(0, bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  EXPECT_LT(elapsed, std::chrono::milliseconds(900));
+  helper.io()->push_remote_keys("q");
+  EXPECT_EQ('q', bin.bgetch_event(Input::numlock_status_t::NUMBERS));
+}
+
+// Review: prompts that read raw keys with bgetch() drop a late SGR report.
+TEST_F(MouseInputTest, RawBgetch_LateSgrReportDropped) {
+  {
+    ScopedMouseReporting mouse(bout, bin);
+  }
+  helper.io()->push_remote_keys("\x1b[<0;12;7Mz");
+  // The report is dropped; bgetch() returns 0 (no key), like other ignored input.
+  EXPECT_EQ(0, bin.bgetch());
+  EXPECT_EQ('z', bin.bgetch());
+}
+
+// A late legacy report is dropped by raw bgetch() too.
+TEST_F(MouseInputTest, RawBgetch_LateLegacyReportDropped) {
+  {
+    ScopedMouseReporting mouse(bout, bin);
+  }
+  std::string late("\x1b[M");
+  late.push_back(static_cast<char>(32));
+  late.push_back('Y');
+  late.push_back('1');
+  helper.io()->push_remote_keys(late + "Z");
+  EXPECT_EQ(0, bin.bgetch());
+  EXPECT_EQ('Z', bin.bgetch());
+}
+
+// Raw bgetch() leaves ordinary escape sequences and a bare ESC alone.
+TEST_F(MouseInputTest, RawBgetch_NonMouseSequencesKept) {
+  {
+    ScopedMouseReporting mouse(bout, bin);
+  }
+  helper.io()->push_remote_keys("\x1b[A\x1bx");
+  EXPECT_EQ(ESC, bin.bgetch());
+  EXPECT_EQ('[', bin.bgetch());
+  EXPECT_EQ('A', bin.bgetch());
+  EXPECT_EQ(ESC, bin.bgetch());
+  EXPECT_EQ('x', bin.bgetch());
+}
+
+// Before mouse reporting was ever used, raw bgetch() does not look ahead.
+TEST_F(MouseInputTest, RawBgetch_UntouchedWhenMouseNeverUsed) {
+  ASSERT_FALSE(bin.mouse_reporting_used());
+  helper.io()->push_remote_keys("\x1b[<0;12;7M");
+  EXPECT_EQ(ESC, bin.bgetch());
+  EXPECT_EQ('[', bin.bgetch());
 }

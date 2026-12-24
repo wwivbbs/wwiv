@@ -26,9 +26,11 @@
 #include "common/remote_io.h"
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace wwiv::common {
   class Input;
@@ -289,6 +291,20 @@ public:
     mouse_reporting_used_ = on;
   }
   [[nodiscard]] const mouse_event_t& last_mouse_event() const noexcept { return last_mouse_event_; }
+  // True if bytes that were read while looking ahead (see
+  // drop_mouse_report_after_escape) are waiting to be read again.
+  [[nodiscard]] bool has_pushed_back_input() const noexcept { return !pushed_back_input_.empty(); }
+  // Puts bytes back so they are read next, before anything from the remote,
+  // in the order given.  NULs cannot be put back.
+  void push_back_input(const std::vector<int>& bytes);
+  // While disabled, bgetch() does not drop mouse reports (bgetch_event()
+  // parses them itself).  Disabling nests.
+  void set_mouse_filter_enabled(bool enabled) noexcept {
+    mouse_filter_depth_ += enabled ? -1 : 1;
+    if (mouse_filter_depth_ < 0) {
+      mouse_filter_depth_ = 0;
+    }
+  }
 
   // Used for macros.  TODO: Make this private
   int charbufferpointer_{0};
@@ -305,6 +321,14 @@ private:
   int bgetch_handle_key_translation(int key, numlock_status_t numlock_mode);
   // used by bgetch_event
   int bgetch_handle_escape(int key);
+  // Reads the next byte from the push-back queue or the remote, as 0..255.
+  int read_remote_byte();
+  // True if a pushed-back byte or a remote (or local) byte is waiting.
+  bool remote_byte_waiting();
+  // Called by bgetch() after it read an ESC from the remote.  If a whole
+  // mouse report follows right away, drops it and returns true.  Anything
+  // else that was read while looking is pushed back.
+  bool drop_mouse_report_after_escape();
 
 
 private:
@@ -325,6 +349,10 @@ private:
   // The most recent mouse report, valid after bgetch_event returns
   // COMMAND_MOUSE.
   mouse_event_t last_mouse_event_{};
+  // Bytes read ahead and put back, read before anything new from the remote.
+  std::deque<unsigned char> pushed_back_input_;
+  // Non-zero while bgetch_event() is reading keys.
+  int mouse_filter_depth_{0};
 
   std::chrono::duration<double> non_sysop_key_timeout_ = std::chrono::minutes(3);
   std::chrono::duration<double> default_key_timeout_ = std::chrono::minutes(3);

@@ -35,9 +35,11 @@
 //   3. Wrap prompts that read raw keys (input_text, pausescr, and the like)
 //      in a ScopedMousePause so clicks cannot turn into typed text there.
 //
-// Mouse reports only arrive while reporting is on, and a stray SGR mouse
-// report that arrives at any other time is consumed silently by
-// bgetch_event(), so nothing leaks into menus or prompts.
+// Mouse reports only arrive while reporting is on.  A stray mouse report
+// that arrives at any other time (a click still on its way when reporting
+// was turned off, for example) is consumed silently by bgetch_event(), and
+// bgetch() drops it for prompts that read raw keys, so nothing leaks into
+// menus or prompts.
 
 namespace wwiv::common {
 

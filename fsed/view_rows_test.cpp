@@ -288,3 +288,53 @@ TEST(ViewRows, ClickBelowDocumentLandsOnLastLine) {
   ASSERT_TRUE(empty.has_value());
   EXPECT_EQ(0, empty->line);
 }
+
+namespace {
+struct test_cell_t {
+  char ch;
+};
+std::vector<test_cell_t> cells_of(const std::string& s) {
+  std::vector<test_cell_t> v;
+  for (const auto c : s) {
+    v.push_back(test_cell_t{c});
+  }
+  return v;
+}
+} // namespace
+
+// Review: tabs are one cell but are drawn to the next 8-column stop.
+TEST(ViewRows, ScreenColumnForCellExpandsTabs) {
+  const auto cells = cells_of("\tname=value");
+  EXPECT_EQ(0, screen_column_for_cell(cells, 0));
+  EXPECT_EQ(8, screen_column_for_cell(cells, 1));  // 'n' is drawn at column 9 (1-based)
+  EXPECT_EQ(9, screen_column_for_cell(cells, 2));
+  const auto two = cells_of("a\tb\t");
+  EXPECT_EQ(0, screen_column_for_cell(two, 0));
+  EXPECT_EQ(1, screen_column_for_cell(two, 1));
+  EXPECT_EQ(8, screen_column_for_cell(two, 2));
+  EXPECT_EQ(9, screen_column_for_cell(two, 3));
+  EXPECT_EQ(16, screen_column_for_cell(two, 4));
+  // Past the end of the line.
+  EXPECT_EQ(18, screen_column_for_cell(two, 6));
+  const auto plain = cells_of("hello");
+  EXPECT_EQ(3, screen_column_for_cell(plain, 3));
+}
+
+TEST(ViewRows, CellForScreenColumnExpandsTabs) {
+  const auto cells = cells_of("\tname=value");
+  // Clicking anywhere in the tab's spaces lands on the tab.
+  for (auto col = 0; col < 8; ++col) {
+    EXPECT_EQ(0, cell_for_screen_column(cells, col)) << col;
+  }
+  EXPECT_EQ(1, cell_for_screen_column(cells, 8));  // 'n' at 1-based column 9
+  EXPECT_EQ(8, cell_for_screen_column(cells, 15)); // 'l'
+  // Round trip: the column a cell is drawn at maps back to that cell.
+  for (auto i = 0; i < static_cast<int>(cells.size()); ++i) {
+    EXPECT_EQ(i, cell_for_screen_column(cells, screen_column_for_cell(cells, i))) << i;
+  }
+  // Past the end of the line.
+  EXPECT_EQ(11, cell_for_screen_column(cells, 18));
+  const auto plain = cells_of("hello");
+  EXPECT_EQ(3, cell_for_screen_column(plain, 3));
+  EXPECT_EQ(0, cell_for_screen_column(plain, -1));
+}

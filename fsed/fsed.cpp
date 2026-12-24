@@ -184,7 +184,13 @@ bool fsed(Context& ctx, FsedModel& ed, MessageEditorData& data, bool file) {
       if (const auto& e = bin.last_mouse_event(); is_left_button_press(e)) {
         if (const auto pos = editor_pos_for_click(e.x, e.y, view->top_line(), fs.lines_start(),
                                                   fs.lines_end(), size_int(ed))) {
-          ed.cursor_to(pos->line, pos->x);
+          // pos->x is a screen column; on a line with tabs that is not
+          // the same as the cell index.
+          auto x = pos->x;
+          if (pos->line >= 0 && pos->line < size_int(ed)) {
+            x = cell_for_screen_column(ed.line(pos->line).cells(), pos->x);
+          }
+          ed.cursor_to(pos->line, x);
         }
       }
       continue;
