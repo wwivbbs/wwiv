@@ -28,6 +28,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -409,6 +410,45 @@ public:
    */
   bool printfile_path(const std::filesystem::path& file_path, bool abortable = true,
                       bool force_pause = true);
+
+  /**
+   * Sends the Sixel image in file_path to the caller, raw: only the part from
+   * the first ESC P through the matching ESC \, with no MCI and no pause
+   * counting. Nothing is added before the image, and a newline follows it so
+   * the next output starts on a fresh line. The local console gets a one line
+   * placeholder.
+   *
+   * Returns false (and sends nothing) if the caller's terminal can't draw
+   * Sixel, or the file has no Sixel image in it, so callers can fall back.
+   */
+  bool print_sixel(const std::filesystem::path& file_path, bool abortable = true);
+
+private:
+  // True if the caller asked to stop. Other keys are kept for later input.
+  bool SixelAbortRequested();
+
+public:
+
+  /**
+   * Sends the Sixel image in data to the caller, like print_sixel() does for a
+   * file: only the part from the first ESC P through the matching ESC \, with
+   * no MCI and no pause counting, followed by a newline. The local console
+   * gets a one line placeholder that names display_name.
+   *
+   * Returns false (and sends nothing) if the caller's terminal can't draw
+   * Sixel, or data has no Sixel image in it.
+   */
+  bool print_sixel_data(std::string_view data, std::string_view display_name,
+                        bool abortable = true);
+
+  /**
+   * Shows the Sixel image named in data (a .six file, found like printfile
+   * finds files), to callers whose terminals can draw it. Does nothing for
+   * other callers. The .six extension is optional.
+   *
+   * Example: `LOGO BPS=9600`
+   */
+  bool show_image(const std::string& data);
 
   /**
    * Displays a help file or an error that no help is available. A help file is a normal 

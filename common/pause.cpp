@@ -101,6 +101,11 @@ void Output::pausescr_noansi() {
 }
 
 void Output::pausescr() {
+  if (sess().sixel_pause_pending()) {
+    // A .six display file just paused, and only blank lines followed.
+    sess().sixel_pause_pending(false);
+    return;
+  }
   const auto saved_curatr = curatr();
   bin.clearnsp();
   bus().invoke<PauseProcessingInstanceMessages>();

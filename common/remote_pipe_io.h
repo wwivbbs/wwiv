@@ -50,6 +50,7 @@ class RemotePipeIO final : public RemoteIO {
 
   void set_binary_mode(bool b) override;
   std::optional<ScreenPos> screen_position() override;
+  [[nodiscard]] bool can_probe_terminal() const override { return true; }
 
   // These aren't part of RemoteIO
 

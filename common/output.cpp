@@ -557,6 +557,12 @@ void Output::spin_outstr(const std::string& text, int color) {
 int Output::outchr(char c, bool use_buffer) {
   int displayed = 0;
 
+  if (c != '\r' && c != '\n') {
+    // Something other than a blank line follows a .six pause, so a later
+    // pausescr() is a new pause.
+    sess().sixel_pause_pending(false);
+  }
+
   if (c == SOFTRETURN && needs_color_reset_at_newline_) {
     ansic(0);
     needs_color_reset_at_newline_ = false;

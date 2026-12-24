@@ -22,9 +22,12 @@ set(COMMON_SOURCES
  "pause.cpp"
  "pipe_expr.cpp"
  "printfile.cpp"
+ "image_preview.cpp"
+ "stb_image_impl.cpp"
  "quote.cpp"
  "remote_io.cpp"
  "remote_socket_io.cpp"
+ "terminal_caps.cpp"
  "value/bbsvalueprovider.cpp"
  "value/uservalueprovider.cpp"
  "workspace.cpp"
@@ -35,12 +38,31 @@ add_library(
   ${COMMON_SOURCES} 
 ) 
 
+# libwebp decoder (deps/libwebp, v1.5.0, BSD license), used by
+# image_preview.cpp to decode WebP files. Portable C only for the parts that
+# pick CPU specific code at run time; the SSE2/SSE4.1/NEON files are built in
+# but only used on those CPUs.
+file(GLOB WWIV_LIBWEBP_SOURCES
+  "${CMAKE_SOURCE_DIR}/deps/libwebp/src/dec/*.c"
+  "${CMAKE_SOURCE_DIR}/deps/libwebp/src/dsp/*.c"
+  "${CMAKE_SOURCE_DIR}/deps/libwebp/src/utils/*.c"
+)
+add_library(wwiv_libwebp STATIC ${WWIV_LIBWEBP_SOURCES})
+target_include_directories(wwiv_libwebp PRIVATE ${CMAKE_SOURCE_DIR}/deps/libwebp)
+if (MSVC)
+  target_compile_options(wwiv_libwebp PRIVATE /W0)
+else()
+  target_compile_options(wwiv_libwebp PRIVATE -w)
+endif()
+set_target_properties(wwiv_libwebp PROPERTIES C_STANDARD 99)
+
 target_link_libraries(
   common 
   fmt::fmt-header-only
   local_io 
   core 
   sdk 
+  wwiv_libwebp
 )
 
 if (OS2 OR WIN32)
@@ -64,6 +86,8 @@ if (WWIV_BUILD_TESTS)
     "menu_data_util_test.cpp"
     "pipe_expr_test.cpp"
     "remote_socket_io_test.cpp"
+    "terminal_caps_test.cpp"
+    "image_preview_test.cpp"
   )
 
   set(common_fixture_sources

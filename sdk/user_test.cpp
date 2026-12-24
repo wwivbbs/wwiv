@@ -301,3 +301,86 @@ TEST(UserTest, CopySysopEditableFieldsFrom) {
   EXPECT_EQ(7, session.messages_posted());
   EXPECT_EQ(1, session.uploaded());
 }
+
+TEST(UserTest, SessionScreenSize_NotSaved) {
+  User u{};
+  u.screen_width(80);
+  u.screen_lines(25);
+
+  u.set_session_screen_size(100, 40);
+  EXPECT_EQ(100, u.screen_width());
+  EXPECT_EQ(40, u.screen_lines());
+  // The saved record is unchanged, and that's what gets written.
+  EXPECT_EQ(80, u.saved_screen_width());
+  EXPECT_EQ(25, u.saved_screen_lines());
+  EXPECT_EQ(80, u.data.screenchars);
+  EXPECT_EQ(25, u.data.screenlines);
+
+  // Copies keep the session size.
+  const User copy(u);
+  EXPECT_EQ(100, copy.screen_width());
+  EXPECT_EQ(40, copy.screen_lines());
+
+  // Setting a size (defaults menu, new user) saves it and drops the session size.
+  u.screen_lines(50);
+  EXPECT_EQ(80, u.screen_width());
+  EXPECT_EQ(50, u.screen_lines());
+  EXPECT_EQ(50, u.data.screenlines);
+
+  u.set_session_screen_size(100, 40);
+  u.clear_session_screen_size();
+  EXPECT_EQ(80, u.screen_width());
+  EXPECT_EQ(50, u.screen_lines());
+}
+
+TEST(UserTest, SessionScreenSize_RejectsUnusableSizes) {
+  User u{};
+  u.screen_width(80);
+  u.screen_lines(25);
+
+  u.set_session_screen_size(100, 40);
+  for (const auto& [w, h] :
+       {std::pair{0, 0}, std::pair{-1, 40}, std::pair{100, 0}, std::pair{19, 40}, std::pair{100, 9},
+        std::pair{256, 40}, std::pair{100, 256}}) {
+    u.set_session_screen_size(w, h);
+    EXPECT_EQ(100, u.screen_width()) << w << "x" << h;
+    EXPECT_EQ(40, u.screen_lines()) << w << "x" << h;
+  }
+
+  // The smallest sizes detection accepts are fine.
+  u.set_session_screen_size(20, 10);
+  EXPECT_EQ(20, u.screen_width());
+  EXPECT_EQ(10, u.screen_lines());
+}
+
+TEST(UserTest, ScopedScreenWidth_KeepsSavedAndSessionSize) {
+  User u{};
+  u.screen_width(80);
+  u.screen_lines(25);
+  // A user saved at 80x25 calling from a 132x50 terminal.
+  u.set_session_screen_size(132, 50);
+
+  {
+    const User::ScopedScreenWidth narrow(u, 52);
+    EXPECT_EQ(52, u.screen_width());
+    // The session height and the saved size are unchanged while narrowed.
+    EXPECT_EQ(50, u.screen_lines());
+    EXPECT_EQ(80, u.saved_screen_width());
+    EXPECT_EQ(25, u.saved_screen_lines());
+  }
+  EXPECT_EQ(132, u.screen_width());
+  EXPECT_EQ(50, u.screen_lines());
+  EXPECT_EQ(80, u.data.screenchars);
+  EXPECT_EQ(25, u.data.screenlines);
+
+  // Without a session size, the saved width comes back.
+  u.clear_session_screen_size();
+  {
+    const User::ScopedScreenWidth narrow(u, 52);
+    EXPECT_EQ(52, u.screen_width());
+    EXPECT_EQ(25, u.screen_lines());
+  }
+  EXPECT_EQ(80, u.screen_width());
+  EXPECT_EQ(25, u.screen_lines());
+  EXPECT_EQ(80, u.data.screenchars);
+}
