@@ -32,9 +32,9 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 
 ### 2. Thin test coverage in `bbs/`
 
-- [ ] Add characterization tests around each module before refactoring it.
+- [ ] Add characterization tests around each module before refactoring it. `readmail`, `multmail` and `attach` have them, on the shared `email_fixture.h`.
 
-`bbs/` has 21 test files for about 95 source files, compared with 40 in `sdk/` and 26 in `core/`. The code most in need of change is the least tested: `readmail`, `email`, `msgbase1`, `chat`, `listplus` and `netsup`. `todo.md` already says "redo readmail(...) It's a friggin mess." Tests are what make #1 and the C-ism rewrites safe.
+`bbs/` has 21 test files for about 95 source files, compared with 40 in `sdk/` and 26 in `core/`. The code most in need of change is the least tested: `email`, `msgbase1`, `chat`, `listplus` and `netsup`. `todo.md` already says "redo readmail(...) It's a friggin mess." Tests are what make #1 and the C-ism rewrites safe.
 
 ### 3. Global service locator: `a()`, `bout`, `bin`
 
