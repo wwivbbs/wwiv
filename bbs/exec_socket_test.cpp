@@ -762,3 +762,25 @@ TEST(ExecSocketTest, Binary_SetWhilePumping) {
     EXPECT_FALSE(io.binary_mode());
   }
 }
+
+// The door is a local process, so the listening port must not be reachable on
+// any other address (#1874). All of 127/8 is local on Linux, so 127.0.0.2 is
+// refused only when the listener is bound to 127.0.0.1 rather than to any.
+TEST(ExecSocketTest, Port_ListensOnLoopbackOnly) {
+  ExecSocket es(0);
+  ASSERT_TRUE(es.listening());
+
+  const auto can_connect = [&es](uint32_t host) {
+    const auto sock = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<uint16_t>(es.port()));
+    addr.sin_addr.s_addr = htonl(host);
+    const auto res = connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    ::close(sock);
+    return res == 0;
+  };
+
+  EXPECT_FALSE(can_connect(INADDR_LOOPBACK + 1));
+  EXPECT_TRUE(can_connect(INADDR_LOOPBACK));
+}

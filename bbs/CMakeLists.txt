@@ -241,6 +241,7 @@ if (WWIV_BUILD_TESTS)
       message_file_test.cpp
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
+      msgscan_test.cpp
       netsup_test.cpp
       subedit_test.cpp
       nscan_daten_test.cpp

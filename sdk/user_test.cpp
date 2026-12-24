@@ -21,6 +21,7 @@
 #include "sdk/user.h"
 
 #include "gtest/gtest.h"
+#include <string>
 
 using namespace wwiv::sdk;
 
@@ -29,6 +30,27 @@ TEST(UserTest, Birthday) {
   u.birthday_mdy(2, 15, 1980);
 
   EXPECT_EQ("02/15/80", u.birthday_mmddyy());
+}
+
+// These used to be strcpy'd into the record, so long text overwrote the
+// fields after them.
+TEST(UserTest, LongTextIsTruncated) {
+  const std::string s(200, 'x');
+  User u{};
+  u.set_name(s);
+  EXPECT_EQ(s.substr(0, 30), u.name());
+  u.real_name(s);
+  EXPECT_EQ(s.substr(0, 20), u.real_name());
+  u.callsign(s);
+  EXPECT_EQ(s.substr(0, 6), u.callsign());
+  u.note(s);
+  EXPECT_EQ(s.substr(0, 60), u.note());
+  u.email_address(s);
+  EXPECT_EQ(s.substr(0, 64), u.email_address());
+  for (auto i = 0; i < 3; i++) {
+    u.macro(i, s.c_str());
+    EXPECT_EQ(s.substr(0, 80), u.macro(i));
+  }
 }
 
 TEST(UserTest, YearsOld) {
