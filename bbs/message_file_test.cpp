@@ -200,3 +200,22 @@ TEST_F(MessageFileTest, SaveFile_OpenFailure_ReturnsFalse) {
   EXPECT_EQ(0xffffffffu, m.stored_as);
   EXPECT_TRUE(std::filesystem::is_directory(path));
 }
+
+// The largest message, including the ^Z that savefile adds, fills a section.
+TEST_F(MessageFileTest, SaveFile_LargestMessage) {
+  const std::string text((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE - 1, 'x');
+  EXPECT_EQ(text, read(save(text)));
+}
+
+// This used to add every section to the file, about 1 GB, looking for room.
+TEST_F(MessageFileTest, SaveFile_TooLarge_ReturnsFalse) {
+  save("Hello\r\n");
+  const auto size = std::filesystem::file_size(path());
+  messagerec m{};
+  m.storage_type = 2;
+  m.stored_as = 1;
+  const std::string text((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE, 'x');
+  EXPECT_FALSE(savefile(text, &m, kFileName));
+  EXPECT_EQ(0xffffffffu, m.stored_as);
+  EXPECT_EQ(size, std::filesystem::file_size(path()));
+}

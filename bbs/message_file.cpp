@@ -163,6 +163,14 @@ bool savefile(const std::string& text, messagerec* msg, const std::string& fileN
     if (!contents.ends_with(wwiv::local::io::CZ)) {
       contents.push_back(wwiv::local::io::CZ);
     }
+    // All of a message's blocks must be in one section, and block 0 isn't used.
+    constexpr size_t max_text_size = (GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE;
+    if (contents.size() > max_text_size) {
+      LOG(ERROR) << "Message is too large to save to " << fileName << ": " << contents.size()
+                 << " bytes; the limit is " << max_text_size;
+      msg->stored_as = 0xffffffff;
+      return false;
+    }
     gati_t gati[GAT_NUMBER_ELEMENTS];
     memset(&gati, 0, sizeof(gati));
     auto saved = false;
