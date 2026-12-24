@@ -1,0 +1,248 @@
+/**************************************************************************/
+/*                                                                        */
+/*                              WWIV Version 5.x                          */
+/*                Copyright (C)2026, WWIV Software Services               */
+/*                                                                        */
+/*    Licensed  under the  Apache License, Version  2.0 (the "License");  */
+/*    you may not use this  file  except in compliance with the License.  */
+/*    You may obtain a copy of the License at                             */
+/*                                                                        */
+/*                http://www.apache.org/licenses/LICENSE-2.0              */
+/*                                                                        */
+/*    Unless  required  by  applicable  law  or agreed to  in  writing,   */
+/*    software  distributed  under  the  License  is  distributed on an   */
+/*    "AS IS"  BASIS, WITHOUT  WARRANTIES  OR  CONDITIONS OF ANY  KIND,   */
+/*    either  express  or implied.  See  the  License for  the specific   */
+/*    language governing permissions and limitations under the License.   */
+/*                                                                        */
+/**************************************************************************/
+#include "gtest/gtest.h"
+
+#include "bbs/sixel_logon_ui.h"
+#include "common/image_preview.h"
+
+#include <string>
+#include <vector>
+
+using namespace wwiv::bbs;
+using namespace wwiv::common;
+using namespace wwiv::sdk;
+
+namespace {
+
+newuser_config_t MakeAllUnusedConfig() {
+  newuser_config_t nc{};
+  nc.use_real_name = newuser_item_type_t::unused;
+  nc.use_voice_phone = newuser_item_type_t::unused;
+  nc.use_data_phone = newuser_item_type_t::unused;
+  nc.use_address_street = newuser_item_type_t::unused;
+  nc.use_address_city_state = newuser_item_type_t::unused;
+  nc.use_address_zipcode = newuser_item_type_t::unused;
+  nc.use_address_country = newuser_item_type_t::unused;
+  nc.use_callsign = newuser_item_type_t::unused;
+  nc.use_gender = newuser_item_type_t::unused;
+  nc.use_birthday = newuser_item_type_t::unused;
+  nc.use_computer_type = newuser_item_type_t::unused;
+  nc.use_email_address = newuser_item_type_t::unused;
+  nc.first_last_name_required = newuser_item_type_t::unused;
+  return nc;
+}
+
+newuser_config_t MakeFranksSixFieldConfig() {
+  auto nc = MakeAllUnusedConfig();
+  nc.use_real_name = newuser_item_type_t::required;
+  nc.use_email_address = newuser_item_type_t::required;
+  nc.use_address_city_state = newuser_item_type_t::optional;
+  nc.first_last_name_required = newuser_item_type_t::required;
+  return nc;
+}
+
+} // namespace
+
+TEST(SixelLogonUiTest, ThemeParsingAndPalettes) {
+  EXPECT_EQ(ParseSixelLogonTheme("slate"), SixelLogonTheme::slate);
+  EXPECT_EQ(ParseSixelLogonTheme("AMBER"), SixelLogonTheme::amber);
+  EXPECT_EQ(ParseSixelLogonTheme(" Green "), SixelLogonTheme::green);
+  EXPECT_EQ(ParseSixelLogonTheme("midnight"), SixelLogonTheme::midnight);
+  EXPECT_EQ(ParseSixelLogonTheme("ReTrO"), SixelLogonTheme::retro);
+  EXPECT_EQ(ParseSixelLogonTheme("unknown_theme"), SixelLogonTheme::slate);
+  EXPECT_EQ(ParseSixelLogonTheme(""), SixelLogonTheme::slate);
+
+  EXPECT_STREQ(GetSixelLogonPalette(SixelLogonTheme::slate).name, "slate");
+  EXPECT_STREQ(GetSixelLogonPalette(SixelLogonTheme::amber).name, "amber");
+  EXPECT_STREQ(GetSixelLogonPalette(SixelLogonTheme::green).name, "green");
+  EXPECT_STREQ(GetSixelLogonPalette(SixelLogonTheme::midnight).name, "midnight");
+  EXPECT_STREQ(GetSixelLogonPalette(SixelLogonTheme::retro).name, "retro");
+}
+
+TEST(SixelLogonUiTest, ProceduralLogonCardSixelAndCache) {
+  ClearSixelLogonCardCache();
+  EXPECT_EQ(SixelLogonCardCacheSize(), 0u);
+
+  const auto layout = BuildLogonCardLayout(false);
+  const auto sixel1 = RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                           "WWIV 5.9  -  Node 1", layout, 10, 20);
+  ASSERT_FALSE(sixel1.empty());
+  EXPECT_TRUE(ValidateSixelStream(sixel1));
+  EXPECT_EQ(sixel1.substr(0, 2), "\x1bP");
+  EXPECT_EQ(sixel1.substr(sixel1.size() - 2), "\x1b\\");
+  EXPECT_EQ(SixelLogonCardCacheSize(), 1u);
+
+  // Repeat call hits the cache cleanly.
+  const auto sixel2 = RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                           "WWIV 5.9  -  Node 1", layout, 10, 20);
+  EXPECT_EQ(sixel1, sixel2);
+  EXPECT_EQ(SixelLogonCardCacheSize(), 1u);
+
+  // Different theme or SY: reveal produces a distinct cached card.
+  const auto sy_layout = BuildLogonCardLayout(true);
+  const auto sixel_sy = RenderLogonCardSixel(SixelLogonTheme::amber, "Eagle's Dare BBS",
+                                             "WWIV 5.9  -  Node 1", sy_layout, 10, 20);
+  ASSERT_FALSE(sixel_sy.empty());
+  EXPECT_TRUE(ValidateSixelStream(sixel_sy));
+  EXPECT_NE(sixel1, sixel_sy);
+  EXPECT_EQ(SixelLogonCardCacheSize(), 2u);
+}
+
+TEST(SixelLogonUiTest, ProceduralNewUserCardSixel) {
+  ClearSixelLogonCardCache();
+  const auto nc = MakeFranksSixFieldConfig();
+  const auto fields = BuildNewUserFields(nc, 32);
+  const auto pages = PaginateNewUserFields(fields);
+  ASSERT_EQ(pages.size(), 1u);
+
+  const auto sixel = RenderNewUserCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                            "New User Registration", pages[0], 10, 20);
+  ASSERT_FALSE(sixel.empty());
+  EXPECT_TRUE(ValidateSixelStream(sixel));
+  EXPECT_EQ(SixelLogonCardCacheSize(), 1u);
+}
+
+TEST(SixelLogonUiTest, DynamicNewUserFieldsAndPagination) {
+  // 1) All unused -> 3 core fields on 1 page.
+  const auto unused_fields = BuildNewUserFields(MakeAllUnusedConfig(), 8);
+  ASSERT_EQ(unused_fields.size(), 3u);
+  EXPECT_EQ(unused_fields[0].id, NewUserFieldId::handle);
+  EXPECT_EQ(unused_fields[1].id, NewUserFieldId::password);
+  EXPECT_EQ(unused_fields[2].id, NewUserFieldId::confirm_password);
+  const auto unused_pages = PaginateNewUserFields(unused_fields);
+  EXPECT_EQ(unused_pages.size(), 1u);
+
+  // 2) Frank's 6-field config -> 6 fields on 1 single page.
+  const auto frank_fields = BuildNewUserFields(MakeFranksSixFieldConfig(), 32);
+  ASSERT_EQ(frank_fields.size(), 6u);
+  EXPECT_TRUE(frank_fields[0].required);  // handle
+  EXPECT_TRUE(frank_fields[1].required);  // real_name
+  EXPECT_TRUE(frank_fields[2].required);  // password
+  EXPECT_TRUE(frank_fields[3].required);  // confirm_password
+  EXPECT_TRUE(frank_fields[4].required);  // email
+  EXPECT_FALSE(frank_fields[5].required); // city_state (optional)
+  const auto frank_pages = PaginateNewUserFields(frank_fields);
+  ASSERT_EQ(frank_pages.size(), 1u);
+  EXPECT_EQ(frank_pages[0].fields.size(), 6u);
+
+  // 3) 10-field config -> 2 pages (6 on page 1, 4 on page 2).
+  auto ten_nc = MakeFranksSixFieldConfig();
+  ten_nc.use_address_street = newuser_item_type_t::optional;
+  ten_nc.use_address_zipcode = newuser_item_type_t::required;
+  ten_nc.use_voice_phone = newuser_item_type_t::optional;
+  ten_nc.use_birthday = newuser_item_type_t::required;
+  const auto ten_fields = BuildNewUserFields(ten_nc, 16);
+  ASSERT_EQ(ten_fields.size(), 10u);
+  const auto ten_pages = PaginateNewUserFields(ten_fields);
+  ASSERT_EQ(ten_pages.size(), 2u);
+  EXPECT_EQ(ten_pages[0].fields.size(), 6u);
+  EXPECT_EQ(ten_pages[0].page_index, 0);
+  EXPECT_EQ(ten_pages[0].total_pages, 2);
+  EXPECT_EQ(ten_pages[1].fields.size(), 4u);
+  EXPECT_EQ(ten_pages[1].page_index, 1);
+  EXPECT_EQ(ten_pages[1].total_pages, 2);
+}
+
+TEST(SixelLogonUiTest, LogonCardHotspotHitTesting) {
+  const auto layout = BuildLogonCardLayout(false);
+  EXPECT_EQ(HitTestLogonCard(layout, layout.handle_field.col, layout.handle_field.row),
+            LogonControlId::handle);
+  EXPECT_EQ(HitTestLogonCard(layout, layout.password_field.col + 5, layout.password_field.row),
+            LogonControlId::password);
+  EXPECT_EQ(HitTestLogonCard(layout, layout.btn_logon.col + 2, layout.btn_logon.row),
+            LogonControlId::btn_logon);
+  EXPECT_EQ(HitTestLogonCard(layout, layout.btn_newuser.col + 2, layout.btn_newuser.row),
+            LogonControlId::btn_newuser);
+  EXPECT_EQ(HitTestLogonCard(layout, 1, 1), std::nullopt);
+
+  const auto sy_layout = BuildLogonCardLayout(true);
+  ASSERT_TRUE(sy_layout.sysop_password_field.has_value());
+  EXPECT_EQ(HitTestLogonCard(sy_layout, sy_layout.sysop_password_field->col + 1,
+                             sy_layout.sysop_password_field->row),
+            LogonControlId::sysop_password);
+}
+
+TEST(SixelLogonUiTest, NewUserPageHotspotHitTesting) {
+  const auto fields = BuildNewUserFields(MakeFranksSixFieldConfig(), 16);
+  const auto pages = PaginateNewUserFields(fields);
+  ASSERT_EQ(pages.size(), 1u);
+  const auto& p = pages[0];
+
+  const auto hit_f0 = HitTestNewUserPage(p, p.fields[0].rect.col + 2, p.fields[0].rect.row);
+  EXPECT_EQ(hit_f0.kind, NewUserHitKind::field);
+  EXPECT_EQ(hit_f0.field_index, 0);
+
+  const auto hit_f5 = HitTestNewUserPage(p, p.fields[5].rect.col + 2, p.fields[5].rect.row);
+  EXPECT_EQ(hit_f5.kind, NewUserHitKind::field);
+  EXPECT_EQ(hit_f5.field_index, 5);
+
+  const auto hit_pri = HitTestNewUserPage(p, p.btn_primary.col + 3, p.btn_primary.row);
+  EXPECT_EQ(hit_pri.kind, NewUserHitKind::btn_primary);
+
+  const auto hit_sec = HitTestNewUserPage(p, p.btn_secondary.col + 3, p.btn_secondary.row);
+  EXPECT_EQ(hit_sec.kind, NewUserHitKind::btn_secondary);
+
+  const auto hit_none = HitTestNewUserPage(p, 1, 1);
+  EXPECT_EQ(hit_none.kind, NewUserHitKind::none);
+}
+
+TEST(SixelLogonUiTest, InlineFieldValidation) {
+  const auto nc = MakeFranksSixFieldConfig();
+  const auto specs = BuildNewUserFields(nc, 16);
+
+  // Valid submission (optional city_state left blank).
+  std::vector<std::string> vals = {"FRANK", "Frank Reid", "secret12", "secret12",
+                                   "frank@wwiv.net", ""};
+  EXPECT_EQ(ValidateNewUserFields(specs, vals, nc, 3, 16), std::nullopt);
+
+  // Missing required handle.
+  vals[0] = "   ";
+  auto err = ValidateNewUserFields(specs, vals, nc, 3, 16);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_EQ(err->field, NewUserFieldId::handle);
+  vals[0] = "FRANK";
+
+  // Real name missing last name when first_last_name_required is required.
+  vals[1] = "Frank";
+  err = ValidateNewUserFields(specs, vals, nc, 3, 16);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_EQ(err->field, NewUserFieldId::real_name);
+  vals[1] = "Frank Reid";
+
+  // Password too short.
+  vals[2] = "ab";
+  vals[3] = "ab";
+  err = ValidateNewUserFields(specs, vals, nc, 3, 16);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_EQ(err->field, NewUserFieldId::password);
+  vals[2] = "secret12";
+
+  // Password confirmation mismatch.
+  vals[3] = "different";
+  err = ValidateNewUserFields(specs, vals, nc, 3, 16);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_EQ(err->field, NewUserFieldId::confirm_password);
+  vals[3] = "secret12";
+
+  // Invalid email format.
+  vals[4] = "not-an-email";
+  err = ValidateNewUserFields(specs, vals, nc, 3, 16);
+  ASSERT_TRUE(err.has_value());
+  EXPECT_EQ(err->field, NewUserFieldId::email);
+}

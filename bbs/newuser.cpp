@@ -1483,3 +1483,38 @@ void new_mail() {
   }
   a()->user()->default_editor(save_ed);
 }
+
+int FinalizeSixelNewUserAccount() {
+  sysoplog(false, "");
+  const auto t = times();
+  const auto f = fulldate();
+  sysoplog(false, fmt::format("*** NEW USER {}   {}    {} ({})", f, t, a()->GetCurrentSpeed(),
+                              a()->sess().instance_number()));
+
+  const auto usernum = find_new_usernum(a()->user(), a()->sess().qsc);
+  if (usernum <= 0) {
+    return -1;
+  }
+  if (usernum == 1) {
+    ssm(1) << "Thank you for installing WWIV! - The WWIV Development Team.";
+    auto* user = a()->user();
+    user->sl(255);
+    user->dsl(255);
+    user->restriction(0);
+  }
+  a()->sess().user_num(static_cast<uint16_t>(usernum));
+  a()->user()->user_number_ = usernum;
+
+  WriteNewUserInfoToSysopLog();
+  ssm(1) << "You have a new user: " << a()->user()->name() << " #" << a()->sess().user_num();
+  LOG(INFO) << "New User Created (Sixel UI): '" << a()->user()->name() << "' "
+            << "IP Address: "
+            << (bout.remoteIO() != nullptr ? bout.remoteIO()->remote_info().address : std::string());
+
+  a()->UpdateTopScreen();
+  ExecNewUserCommand();
+  a()->reset_effective_sl();
+  changedsl();
+  new_mail();
+  return usernum;
+}

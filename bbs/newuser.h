@@ -57,6 +57,7 @@ void input_pw(wwiv::sdk::User* u);
 void input_ansistat();
 void input_callsign();
 void newuser();
+int FinalizeSixelNewUserAccount();
 
 
 

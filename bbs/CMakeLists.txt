@@ -65,6 +65,7 @@ add_library(
   received_files.cpp
   shortmsg.cpp
   showfiles.cpp
+  sixel_logon_ui.cpp
   sr.cpp
   srrcv.cpp
   srsend.cpp
@@ -253,6 +254,7 @@ if (WWIV_BUILD_TESTS)
       qwk_test.cpp
       received_files_test.cpp
       reload_subs_test.cpp
+      sixel_logon_ui_test.cpp
       sr_test.cpp
       stuffin_test.cpp
       trashcan_test.cpp
