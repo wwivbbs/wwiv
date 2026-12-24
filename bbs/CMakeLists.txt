@@ -246,6 +246,7 @@ if (WWIV_BUILD_TESTS)
       msgscan_test.cpp
       netsup_test.cpp
       subedit_test.cpp
+      nscan_daten_test.cpp
       pause_test.cpp
       personal_info_test.cpp
       printfile_test.cpp
