@@ -86,13 +86,13 @@ P0 (memory-safety bugs) is finished; see `docs/done/todo-c-isms.md`.
 ### P1
 
 - [x] **`core/os_win.cpp:98`:** `calloc`/`free` for `SYMBOL_INFO`. Done in `todo-cpp-modernization.md` Phase 3 (`SYMBOL_INFO_PACKAGE` on the stack).
-- [x] **`bbs/chat.cpp`:** rewritten as a `ChatRoom` class, with no statics or fixed buffers (which covered its P2 and P3 items too). `chat_test.cpp` drives it with typed lines. (#PRNUM)
-- [x] **`BbsAllocA` in `voteedit.cpp` and `diredit.cpp`** → `std::vector`. (#PRNUM)
+- [x] **`bbs/chat.cpp`:** rewritten as a `ChatRoom` class, with no statics or fixed buffers (which covered its P2 and P3 items too). `chat_test.cpp` drives it with typed lines. (#1913)
+- [x] **`BbsAllocA` in `voteedit.cpp` and `diredit.cpp`** → `std::vector`. (#1913)
 
 ### P2
 
 - [x] **`strtok` in `xferovl.cpp` and `dropfile.cpp`** (with their P0 fixes).
-- [x] **`strtok` in `bbsutl1.cpp`, `newuser.cpp` and `subreq.cpp`.** `subreq.cpp` also overflowed a 100-byte buffer on the stack when a description in `subs.lst` was longer than that. (#PRNUM)
+- [x] **`strtok` in `bbsutl1.cpp`, `newuser.cpp` and `subreq.cpp`.** `subreq.cpp` also overflowed a 100-byte buffer on the stack when a description in `subs.lst` was longer than that. (#1913)
 - [x] **`core/datetime.cpp`:** `localtime`/`asctime` were not thread-safe, and the code wrote through the pointer `localtime` returned. Now `localtime_r`/`localtime_s` and `asctime_r`/`asctime_s`.
 - [x] **`atoi`:** down from 8 sites to 2 (see Open).
 
