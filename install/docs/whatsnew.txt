@@ -210,6 +210,10 @@ What's New in WWIV 5.10.0 (2026)
   text but kept the new list of posts, so posts showed the text of other
   posts, or none. If you packed a sub with an earlier version, its
   .sub.backup and .dat.backup files have the sub from before that.
+* Carbon copies and private mail in QWK reply packets now follow the same
+  limits as other mail: network and e-mail restrictions, the daily limit,
+  and full or closed mailboxes. Carbon copies now follow mail forwarding
+  too.
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

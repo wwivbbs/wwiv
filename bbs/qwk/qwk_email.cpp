@@ -230,6 +230,10 @@ void qwk_email_text(const char* text, char* title, char* to) {
     if (!un && !sy) {
       return;
     }
+    if (!ok_to_mail(un, sy, false)) {
+      bout.pausescr();
+      return;
+    }
 
     if (sy) {
       csne = next_system(sy);

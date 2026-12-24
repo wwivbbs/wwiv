@@ -55,7 +55,10 @@ bool ForwardMessage(uint16_t* user_number, uint16_t* system_number);
 // was sent uses the text in data.msg afterwards. Otherwise the caller must free it with
 // remove_link(), once no other mail needs it.
 bool sendout_email(::EmailData& data);
-[[nodiscard]] bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool force_it);
+// Returns false, after telling the user, when they may not send this mail. pending is how many
+// mails that count against the same daily limit are accepted but not sent yet.
+[[nodiscard]] bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool force_it,
+                              int pending = 0);
 void email(const std::string& title, uint16_t user_number, uint16_t system_number, bool force_it,
            int anony, bool allow_fsed = true);
 void imail(const std::string& title, uint16_t user_number, uint16_t system_number);
