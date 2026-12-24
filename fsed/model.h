@@ -143,6 +143,9 @@ public:
   bool cursor_word_right();
   bool cursor_bof();
   bool cursor_doc_end();
+  // Moves the cursor to line/x (e.g. a mouse click), clamping the line to
+  // the document and x to the end of that line like cursor_up/cursor_down.
+  bool cursor_to(int line, int x);
 
   // Toggles the internal state if the editor is in INSERT or OVERWRITE mode. This
   // matters on add, bs, and del

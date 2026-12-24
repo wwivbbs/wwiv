@@ -95,7 +95,8 @@ void FsedView::gotoxy(const FsedModel& ed) {
   if (y < fs_.lines_start()) {
     y = fs_.lines_start();
   }
-  auto x = ed.cx + 1;
+  // ed.cx is a cell index; tabs before it are drawn wider than one column.
+  auto x = screen_column_for_cell(ed.curline().cells(), ed.cx) + 1;
   if (x < 1) {
     x = 1;
   }

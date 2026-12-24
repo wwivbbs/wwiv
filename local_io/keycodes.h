@@ -213,6 +213,12 @@ constexpr int AX = 45;
 constexpr int AY = 21;
 constexpr int AZ = 44;
 
+// Returned by Input::bgetch_event for a mouse report while mouse reporting
+// is on.  Read the event from Input::last_mouse_event().  Well above every
+// other COMMAND_* code, and (COMMAND_MOUSE & 0xff) is 0 so callers that mask
+// to a byte see nothing.
+constexpr int COMMAND_MOUSE = 0x1000;
+
 constexpr int GET_OUT = (ESC);
 constexpr int EXECUTE = (RETURN);
 

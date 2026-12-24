@@ -19,6 +19,7 @@
 
 
 #include "common/input.h"
+#include "common/mouse.h"
 #include "common/output.h"
 #include "common/quote.h"
 #include "core/stl.h"
@@ -291,6 +292,9 @@ bool FsedCommands::AddAll() {
       [](FsedModel& ed, FsedView&, FsedState&) -> bool { return ed.delete_line_left(); }));
   add(FsedCommand(fsed_command_id::menu, "menu",
                   [&](FsedModel& ed, FsedView& view, FsedState& state) -> bool {
+                    // The menu's prompts (title, quote, help, spell check)
+                    // read raw keys, so keep clicks from being typed there.
+                    ScopedMousePause mouse_pause(view.fs().out(), view.fs().in());
                     show_fsed_menu(ctx_, ed, view, data_, state.done, state.save);
                     return true;
                   }));

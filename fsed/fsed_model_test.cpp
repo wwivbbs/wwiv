@@ -1847,6 +1847,48 @@ TEST_F(FsedModelWithViewTest, DeleteEol_EmptyContinuationAfterCtrlK_DoesNotMerge
   EXPECT_FALSE(ed.line(0).wrapped()) << dump_lines(ed);
 }
 
+TEST_F(FsedModelWithViewTest, CursorTo_ClampsToLineEnd) {
+  add("Hello\nWorld wide\nX");
+  EXPECT_TRUE(ed.cursor_to(0, 3));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(3, ed.cx);
+  EXPECT_EQ(0, ed.cy);
+
+  // Past the end of a short line: lands at its end, like cursor_down.
+  EXPECT_TRUE(ed.cursor_to(0, 40));
+  EXPECT_EQ(5, ed.cx);
+
+  EXPECT_TRUE(ed.cursor_to(1, 6));
+  EXPECT_EQ(1, ed.curli);
+  EXPECT_EQ(6, ed.cx);
+  EXPECT_EQ(1, ed.cy);
+
+  // Typing goes where the click put the cursor.
+  ed.add('!');
+  EXPECT_EQ("World !wide", line_text(ed.line(1))) << dump_lines(ed);
+}
+
+TEST_F(FsedModelWithViewTest, CursorTo_ClampsLineToDocument) {
+  add("One\nTwo");
+  EXPECT_TRUE(ed.cursor_to(99, 1));
+  EXPECT_EQ(1, ed.curli);
+  EXPECT_EQ(1, ed.cx);
+  EXPECT_TRUE(ed.cursor_to(-5, -5));
+  EXPECT_EQ(0, ed.curli);
+  EXPECT_EQ(0, ed.cx);
+}
+
+TEST_F(FsedModelWithViewTest, CursorTo_KeepsScrolledViewport) {
+  add_test_lines(30);
+  // Scroll so line 15 is at the top of the 11-row FakeView.
+  view->set_top_line(15);
+  EXPECT_TRUE(ed.cursor_to(18, 2));
+  EXPECT_EQ(18, ed.curli);
+  EXPECT_EQ(15, view->top_line());
+  EXPECT_EQ(3, ed.cy);
+  EXPECT_EQ(2, ed.cx);
+}
+
 // Hyphen wrap: a hyphenated word that does not fit breaks after the in-word
 // hyphen instead of moving the whole word down or splitting it mid-word.
 TEST_F(FsedModelWithViewTest, HyphenWrap_BreaksAfterInWordHyphen) {
