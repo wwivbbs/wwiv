@@ -31,6 +31,7 @@
 #include "local_io/local_io.h"
 #include "sdk/config.h"
 #include <algorithm>
+#include <cstring>
 #include <chrono>
 #include <iterator>
 #include <string>
@@ -330,7 +331,7 @@ bool Output::printfile_path(const std::filesystem::path& file_path, bool abortab
   }
   if (iequals(file_path.extension().string(), ".six")) {
     // Sixel images are sent raw, never as text.
-    return print_sixel(file_path);
+    return print_sixel(file_path, abortable);
   }
 
   const auto save_mci = bout.mci_enabled();
@@ -377,9 +378,20 @@ bool Output::printfile(const std::string& data, bool abortable, bool force_pause
   const std::vector<std::filesystem::path> dirs{sess().dirs().current_menu_gfiles_directory(), 
     sess().dirs().gfiles_directory()};
 
-  const auto full_path_name = CreateFullPathToPrint(dirs, context().u(), context().config(),
-                                                    opts.data(), sess().sixel_enabled());
-  const auto shown = printfile_path(full_path_name, abortable, force_pause);
+  auto full_path_name = CreateFullPathToPrint(dirs, context().u(), context().config(),
+                                              opts.data(), sess().sixel_enabled());
+  auto shown = printfile_path(full_path_name, abortable, force_pause);
+  if (!shown && sess().sixel_enabled() &&
+      iequals(full_path_name.extension().string(), ".six")) {
+    // The .six file that was picked is empty, truncated, or invalid. Show the
+    // file that would have been picked without Sixel, if there is one.
+    const auto fallback = CreateFullPathToPrint(dirs, context().u(), context().config(),
+                                                opts.data(), false);
+    if (fallback != full_path_name && File::Exists(fallback)) {
+      full_path_name = fallback;
+      shown = printfile_path(full_path_name, abortable, force_pause);
+    }
+  }
   if (shown && iequals(full_path_name.extension().string(), ".six") && !opts.pause_at_end &&
       user().pause() && !sess().disable_pause() && !sess().hangup() && bin.nsp() != -1) {
     // Let the caller look at the image before the next text scrolls it away.
@@ -392,7 +404,54 @@ bool Output::printfile(const std::string& data, bool abortable, bool force_pause
   return shown;
 }
 
-bool Output::print_sixel(const std::filesystem::path& file_path) {
+// Like bin.checka(), but keys that don't abort (Enter, for example) are put
+// back, so they still answer the pause that follows the image.
+bool Output::SixelAbortRequested() {
+  if (bin.nsp() == -1) {
+    bout.clear_lines_listed();
+    bin.clearnsp();
+    return true;
+  }
+  std::string kept;
+  auto aborted = false;
+  while (bin.bkbhit() && !aborted && !sess().hangup()) {
+    const auto ch = bin.bgetch();
+    switch (ch) {
+    case wwiv::local::io::CC:
+    case wwiv::local::io::SPACE:
+    case wwiv::local::io::CX:
+    case 'Q':
+    case 'q':
+      bout.clear_lines_listed();
+      aborted = true;
+      break;
+    case 'P':
+    case 'p':
+    case wwiv::local::io::CS:
+      bout.clear_lines_listed();
+      (void)bin.getkey();
+      break;
+    default:
+      kept.push_back(ch);
+      break;
+    }
+  }
+  // Put the other keys back in front of anything already in the macro buffer.
+  if (!kept.empty()) {
+    std::string rest;
+    if (bin.charbufferpointer_) {
+      rest = &bin.charbuffer[bin.charbufferpointer_];
+    }
+    kept += rest;
+    if (kept.size() < sizeof(bin.charbuffer) - 1) {
+std::memcpy(bin.charbuffer + 1, kept.c_str(), kept.size() + 1);
+      bin.charbufferpointer_ = 1;
+    }
+  }
+  return aborted;
+}
+
+bool Output::print_sixel(const std::filesystem::path& file_path, bool abortable) {
   if (!sess().sixel_enabled()) {
     return false;
   }
@@ -401,14 +460,15 @@ bool Output::print_sixel(const std::filesystem::path& file_path) {
   }
   TextFile tf(file_path, "rb");
   const auto contents = tf.ReadFileIntoString();
-  if (!print_sixel_data(contents, file_path.filename().string())) {
+  if (!print_sixel_data(contents, file_path.filename().string(), abortable)) {
     LOG(WARNING) << "print_sixel: No Sixel image (ESC P ... ESC \\) in: " << file_path.string();
     return false;
   }
   return true;
 }
 
-bool Output::print_sixel_data(std::string_view data, std::string_view display_name) {
+bool Output::print_sixel_data(std::string_view data, std::string_view display_name,
+                             bool abortable) {
   auto at_exit = finally([this]() { sess().set_file_bps(0); });
   if (!sess().sixel_enabled()) {
     return false;
@@ -417,6 +477,10 @@ bool Output::print_sixel_data(std::string_view data, std::string_view display_na
   if (sixel.empty()) {
     return false;
   }
+
+  // This image is new output, so a pause after an earlier .six doesn't skip
+  // the pause after this one.
+  sess().sixel_pause_pending(false);
 
   // Anything buffered has to go out before the image.
   flush();
@@ -430,6 +494,11 @@ bool Output::print_sixel_data(std::string_view data, std::string_view display_na
     auto stopped = false;
     while (num_written < sixel.size() && !stopped) {
       if (sess().hangup() || !remoteIO()->connected()) {
+        stopped = true;
+        break;
+      }
+      // Let the caller stop a large or throttled image, as with text.
+      if (abortable && SixelAbortRequested()) {
         stopped = true;
         break;
       }
@@ -449,6 +518,13 @@ bool Output::print_sixel_data(std::string_view data, std::string_view display_na
         break;
       }
       num_written += chunk.size();
+    }
+    if (stopped && !sess().hangup() && remoteIO()->connected() &&
+        num_written < sixel.size()) {
+      // The image was cut short, so end it with ST (ESC \) to take the
+      // terminal out of Sixel mode.
+      constexpr std::string_view st = "\x1b\\";
+      remoteIO()->write(st.data(), static_cast<unsigned int>(st.size()));
     }
   }
 

@@ -4264,6 +4264,8 @@ typedef struct
    char *zout_start;
    char *zout_end;
    int   z_expandable;
+   // WWIV: largest output buffer allowed when expanding, or 0 for no limit.
+   unsigned int zout_max;
 
    stbi__zhuffman z_length, z_distance;
 } stbi__zbuf;
@@ -4359,9 +4361,12 @@ static int stbi__zexpand(stbi__zbuf *z, char *zout, int n)  // need to make room
    limit = old_limit = (unsigned) (z->zout_end - z->zout_start);
    if (limit == 0) limit = 1;
    if (UINT_MAX - cur < (unsigned) n) return stbi__err("outofmem", "Out of memory");
+   // WWIV: don't let a crafted stream inflate far past the size the header implies.
+   if (z->zout_max && cur + (unsigned) n > z->zout_max) return stbi__err("output buffer limit","Corrupt PNG");
    while (cur + n > limit) {
       if(limit > UINT_MAX / 2) return stbi__err("outofmem", "Out of memory");
       limit *= 2;
+      if (z->zout_max && limit > z->zout_max) limit = z->zout_max;
    }
    q = (char *) STBI_REALLOC_SIZED(z->zout_start, old_limit, limit);
    STBI_NOTUSED(old_limit);
@@ -4593,9 +4598,34 @@ static int stbi__do_zlib(stbi__zbuf *a, char *obuf, int olen, int exp, int parse
    a->zout       = obuf;
    a->zout_end   = obuf + olen;
    a->z_expandable = exp;
+   a->zout_max = 0;
 
    return stbi__parse_zlib(a, parse_header);
 }
+
+// WWIV: like stbi_zlib_decode_malloc_guesssize_headerflag(), but the output
+// buffer never grows past max_out bytes.
+static char *stbi__zlib_decode_malloc_limited(const char *buffer, int len, int initial_size, int *outlen, int parse_header, unsigned int max_out)
+{
+   stbi__zbuf a;
+   char *p = (char *) stbi__malloc(initial_size);
+   if (p == NULL) return NULL;
+   a.zbuffer = (stbi_uc *) buffer;
+   a.zbuffer_end = (stbi_uc *) buffer + len;
+   a.zout_start = p;
+   a.zout       = p;
+   a.zout_end   = p + initial_size;
+   a.z_expandable = 1;
+   a.zout_max = max_out;
+   if (stbi__parse_zlib(&a, parse_header)) {
+      if (outlen) *outlen = (int) (a.zout - a.zout_start);
+      return a.zout_start;
+   } else {
+      STBI_FREE(a.zout_start);
+      return NULL;
+   }
+}
+
 
 STBIDEF char *stbi_zlib_decode_malloc_guesssize(const char *buffer, int len, int initial_size, int *outlen)
 {
@@ -5156,6 +5186,33 @@ static void stbi__de_iphone(stbi__png *z)
 
 #define STBI__PNG_TYPE(a,b,c,d)  (((unsigned) (a) << 24) + ((unsigned) (b) << 16) + ((unsigned) (c) << 8) + (unsigned) (d))
 
+// WWIV: the number of decompressed bytes a PNG of this size needs: one filter
+// byte per row plus the packed pixels, summed over the Adam7 passes when
+// interlaced.
+static stbi__uint32 stbi__png_raw_len(const stbi__png *z, int interlace)
+{
+   const stbi__context *s = z->s;
+   if (!interlace) {
+      stbi__uint32 row = (((stbi__uint32) s->img_n * s->img_x * z->depth) + 7) >> 3;
+      return (row + 1) * s->img_y;
+   } else {
+      static const int xorig[7] = { 0,4,0,2,0,1,0 };
+      static const int yorig[7] = { 0,0,4,0,2,0,1 };
+      static const int xspc[7]  = { 8,8,4,4,2,2,1 };
+      static const int yspc[7]  = { 8,8,8,4,4,2,2 };
+      stbi__uint32 total = 0;
+      int pass;
+      for (pass = 0; pass < 7; ++pass) {
+         int x = ((int) s->img_x - xorig[pass] + xspc[pass] - 1) / xspc[pass];
+         int y = ((int) s->img_y - yorig[pass] + yspc[pass] - 1) / yspc[pass];
+         if (x > 0 && y > 0) {
+            total += ((((stbi__uint32) s->img_n * (stbi__uint32) x * z->depth) + 7) >> 3) * (stbi__uint32) y + (stbi__uint32) y;
+         }
+      }
+      return total;
+   }
+}
+
 static int stbi__parse_png_file(stbi__png *z, int scan, int req_comp)
 {
    stbi_uc palette[1024], pal_img_n=0;
@@ -5290,7 +5347,16 @@ static int stbi__parse_png_file(stbi__png *z, int scan, int req_comp)
             // initial guess for decoded data size to avoid unnecessary reallocs
             bpl = (s->img_x * z->depth + 7) / 8; // bytes per line, per component
             raw_len = bpl * s->img_y * s->img_n /* pixels */ + s->img_y /* filter mode per row */;
-            z->expanded = (stbi_uc *) stbi_zlib_decode_malloc_guesssize_headerflag((char *) z->idata, ioff, raw_len, (int *) &raw_len, !z->is_iphone);
+            // WWIV: limit the inflated size to what the header implies, plus
+            // some room for extra data at the end, so a small crafted PNG
+            // can't make the decoder allocate gigabytes.
+            {
+               stbi__uint32 expected = stbi__png_raw_len(z, interlace);
+               stbi__uint32 max_out = expected + expected / 8 + 65536;
+               if (raw_len > max_out) raw_len = max_out;
+               if (raw_len < 1) raw_len = 1;
+               z->expanded = (stbi_uc *) stbi__zlib_decode_malloc_limited((char *) z->idata, ioff, (int) raw_len, (int *) &raw_len, !z->is_iphone, max_out);
+            }
             if (z->expanded == NULL) return 0; // zlib should set error
             STBI_FREE(z->idata); z->idata = NULL;
             if ((req_comp == s->img_n+1 && req_comp != 3 && !pal_img_n) || has_trans)

@@ -607,6 +607,27 @@ class User final {
     session_screen_lines_.reset();
   }
 
+  /**
+   * Temporarily changes the width returned by screen_width(), for as long as
+   * this object exists, without changing the saved width, the session size, or
+   * screen_lines(). Use this instead of screen_width(n) to narrow the screen
+   * for a while, since screen_width(n) saves n and drops the session size.
+   */
+  class ScopedScreenWidth final {
+  public:
+    ScopedScreenWidth(User& user, int width)
+        : user_(user), session_screen_width_(user.session_screen_width_) {
+      user_.session_screen_width_ = width;
+    }
+    ~ScopedScreenWidth() { user_.session_screen_width_ = session_screen_width_; }
+    ScopedScreenWidth(const ScopedScreenWidth&) = delete;
+    ScopedScreenWidth& operator=(const ScopedScreenWidth&) = delete;
+
+  private:
+    User& user_;
+    std::optional<int> session_screen_width_;
+  };
+
   [[nodiscard]] int GetNumExtended() const {
     return data.num_extended;
   }

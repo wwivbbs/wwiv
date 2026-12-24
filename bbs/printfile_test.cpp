@@ -620,3 +620,76 @@ TEST_F(PrintFileTest, ShowImage_MissingSixDoesNotFallBackToAns) {
   EXPECT_FALSE(bout.show_image("two.six"));
   EXPECT_EQ("", helper.io()->rcaptured());
 }
+
+TEST_F(PrintFileTest, Printfile_InvalidSixFallsBackToAns) {
+  helper.files().CreateTempFile("gfiles/one.ans", "ansi");
+  SetSixel(true);
+  helper.sess().incom(true);
+  for (const auto& bad : {std::string(), std::string("not sixel"), kSixel.substr(0, 10)}) {
+    helper.files().CreateTempFile("gfiles/one.six", bad);
+    helper.io()->Clear();
+    EXPECT_TRUE(bout.printfile("one")) << bad;
+    EXPECT_EQ("ansi" + kNewLine, helper.io()->rcaptured()) << bad;
+  }
+}
+
+TEST_F(PrintFileTest, Printfile_InvalidSixFallsBackToMsg) {
+  helper.files().CreateTempFile("gfiles/three.six", "truncated");
+  helper.files().CreateTempFile("gfiles/three.msg", "msg");
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("three"));
+  EXPECT_EQ("msg" + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, Printfile_InvalidSixWithNoFallback) {
+  helper.files().CreateTempFile("gfiles/four.six", "truncated");
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  EXPECT_FALSE(bout.printfile("four"));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_SecondImageStillPauses) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  helper.files().CreateTempFile("gfiles/two.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->push_remote_keys("\r");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  EXPECT_EQ(kSixel + kNewLine + kPause, helper.io()->rcaptured());
+  // pausescr() clears type-ahead, so queue the key for the second pause now.
+  helper.io()->push_remote_keys("\r");
+  EXPECT_TRUE(bout.printfile("two"));
+  // rcaptured() clears what it returns, so this is only the second image.
+  EXPECT_EQ(kSixel + kNewLine + kPause, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, PrintSixel_AbortStopsImage) {
+  // Several chunks long, so an abort stops it before the end.
+  std::string big = "\x1bPq\"1;1;12;12#0;2;100;0;0";
+  for (int i = 0; i < 100; ++i) {
+    big += "#0!12~-";
+  }
+  big += "\x1b\\";
+  SetSixel(true);
+  helper.sess().incom(true);
+
+  helper.io()->push_remote_keys(" ");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.print_sixel_data(big, "big.six"));
+  const auto stopped = helper.io()->rcaptured();
+  EXPECT_LT(stopped.size(), big.size());
+  // Ended with ST (ESC \) so the terminal leaves Sixel mode.
+  EXPECT_NE(stopped.find("\x1b\\"), std::string::npos) << stopped;
+  EXPECT_EQ(stopped.find("\x1b\\"), stopped.rfind("\x1b\\")) << stopped;
+
+  // Without abortable, the key doesn't stop it.
+  helper.io()->push_remote_keys(" ");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.print_sixel_data(big, "big.six", false));
+  EXPECT_EQ(big + kNewLine, helper.io()->rcaptured());
+}

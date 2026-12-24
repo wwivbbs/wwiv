@@ -107,14 +107,15 @@ void modify_extended_description(std::string* sss, const std::string& dest) {
         File::Remove(FilePath(a()->sess().dirs().temp_directory(), "extended.dsc"));
       }
 
-      const auto saved_screen_chars = a()->user()->screen_width();
+      // Narrow the screen for the editor only, keeping the saved and session sizes.
+      std::optional<User::ScopedScreenWidth> narrow_screen;
       if (a()->user()->screen_width() > (76 - INDENTION)) {
-        a()->user()->screen_width(76 - INDENTION);
+        narrow_screen.emplace(*a()->user(), 76 - INDENTION);
       }
 
       const auto edit_ok = fsed_text_edit("extended.dsc", a()->sess().dirs().temp_directory(),
                                               a()->max_extend_lines, MSGED_FLAG_NO_TAGLINE);
-      a()->user()->screen_width(saved_screen_chars);
+      narrow_screen.reset();
       if (edit_ok) {
         TextFile file(FilePath(a()->sess().dirs().temp_directory(), "extended.dsc"), "r");
         *sss = file.ReadFileIntoString();
@@ -133,9 +134,10 @@ void modify_extended_description(std::string* sss, const std::string& dest) {
                  78 - INDENTION);
       bout.nl();
       s[0] = '\0';
-      const int nSavedScreenSize = a()->user()->screen_width();
+      // Narrow the screen for line input only, keeping the saved and session sizes.
+      std::optional<User::ScopedScreenWidth> narrow_screen;
       if (a()->user()->screen_width() > (76 - INDENTION)) {
-        a()->user()->screen_width(76 - INDENTION);
+        narrow_screen.emplace(*a()->user(), 76 - INDENTION);
       }
       do {
         bout.print("|#2{}: |#0", i);
@@ -176,7 +178,7 @@ void modify_extended_description(std::string* sss, const std::string& dest) {
         }
       }
       while (i++ < a()->max_extend_lines && s1[0]);
-      a()->user()->screen_width(nSavedScreenSize);
+      narrow_screen.reset();
     }
     bout.outstr("|#5Is this what you want? ");
     i = !bin.yesno();

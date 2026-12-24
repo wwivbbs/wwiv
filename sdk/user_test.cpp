@@ -330,3 +330,35 @@ TEST(UserTest, SessionScreenSize_RejectsUnusableSizes) {
   EXPECT_EQ(20, u.screen_width());
   EXPECT_EQ(10, u.screen_lines());
 }
+
+TEST(UserTest, ScopedScreenWidth_KeepsSavedAndSessionSize) {
+  User u{};
+  u.screen_width(80);
+  u.screen_lines(25);
+  // A user saved at 80x25 calling from a 132x50 terminal.
+  u.set_session_screen_size(132, 50);
+
+  {
+    const User::ScopedScreenWidth narrow(u, 52);
+    EXPECT_EQ(52, u.screen_width());
+    // The session height and the saved size are unchanged while narrowed.
+    EXPECT_EQ(50, u.screen_lines());
+    EXPECT_EQ(80, u.saved_screen_width());
+    EXPECT_EQ(25, u.saved_screen_lines());
+  }
+  EXPECT_EQ(132, u.screen_width());
+  EXPECT_EQ(50, u.screen_lines());
+  EXPECT_EQ(80, u.data.screenchars);
+  EXPECT_EQ(25, u.data.screenlines);
+
+  // Without a session size, the saved width comes back.
+  u.clear_session_screen_size();
+  {
+    const User::ScopedScreenWidth narrow(u, 52);
+    EXPECT_EQ(52, u.screen_width());
+    EXPECT_EQ(25, u.screen_lines());
+  }
+  EXPECT_EQ(80, u.screen_width());
+  EXPECT_EQ(25, u.screen_lines());
+  EXPECT_EQ(80, u.data.screenchars);
+}

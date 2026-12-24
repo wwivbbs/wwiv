@@ -421,7 +421,13 @@ public:
    * Returns false (and sends nothing) if the caller's terminal can't draw
    * Sixel, or the file has no Sixel image in it, so callers can fall back.
    */
-  bool print_sixel(const std::filesystem::path& file_path);
+  bool print_sixel(const std::filesystem::path& file_path, bool abortable = true);
+
+private:
+  // True if the caller asked to stop. Other keys are kept for later input.
+  bool SixelAbortRequested();
+
+public:
 
   /**
    * Sends the Sixel image in data to the caller, like print_sixel() does for a
@@ -432,7 +438,8 @@ public:
    * Returns false (and sends nothing) if the caller's terminal can't draw
    * Sixel, or data has no Sixel image in it.
    */
-  bool print_sixel_data(std::string_view data, std::string_view display_name);
+  bool print_sixel_data(std::string_view data, std::string_view display_name,
+                        bool abortable = true);
 
   /**
    * Shows the Sixel image named in data (a .six file, found like printfile
