@@ -242,6 +242,7 @@ if (WWIV_BUILD_TESTS)
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
       msgscan_test.cpp
+      net_log_recent_test.cpp
       netsup_test.cpp
       subedit_test.cpp
       pause_test.cpp
