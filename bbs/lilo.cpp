@@ -37,6 +37,7 @@
 #include "bbs/newuser.h"
 #include "bbs/readmail.h"
 #include "bbs/shortmsg.h"
+#include "bbs/sixel_logon_ui.h"
 #include "bbs/stuffin.h"
 #include "bbs/sysoplog.h"
 #include "bbs/trashcan.h"
@@ -130,6 +131,9 @@ static int GetAnsiStatusAndShowWelcomeScreen() {
   if (ans > 0) {
     a()->user()->set_flag(User::flag_ansi);
     a()->user()->set_flag(User::status_color);
+  }
+  if (ans > 0 && wwiv::bbs::ShouldUseSixelLogonUi()) {
+    return ans;
   }
   bout.nl();
   // printfile picks among welcome.ans, welcome.1.ans, ... and size variants.  Old
@@ -364,6 +368,17 @@ void getuser() {
   bool ok = false;
 
   const auto ans = GetAnsiStatusAndShowWelcomeScreen();
+  if (ans > 0 && wwiv::bbs::ShouldUseSixelLogonUi()) {
+    const auto ui_res = wwiv::bbs::RunSixelLogonUi(ans);
+    if (ui_res == wwiv::bbs::SixelLogonResult::logged_in) {
+      CheckCallRestrictions();
+      return;
+    }
+    if (ui_res == wwiv::bbs::SixelLogonResult::hangup) {
+      a()->Hangup();
+      return;
+    }
+  }
   auto first_time = true;
   do {
     std::string remote_username;
