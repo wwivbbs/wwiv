@@ -26,7 +26,6 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [ ] Check for no conferences.
 - [ ] Check for subs not part of any conference (dirs done in `wwivutil fix`).
 - [ ] Sub storage type != 2.
-- [ ] Free text in `msgs/email.dat` that no mail uses. Until #1908 was fixed, every mail sent to a network left its text there.
 
 ### config.json
 
@@ -104,6 +103,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#PRNUM)
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
 

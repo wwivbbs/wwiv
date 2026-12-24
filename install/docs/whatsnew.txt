@@ -202,6 +202,14 @@ What's New in WWIV 5.10.0 (2026)
 * The text of mail sent to a network, including QWK replies, is now freed
   from msgs/email.dat once it's sent. It used to stay there, so the file
   grew with each one (#1908).
++ wwivutil email pack removes the text that no mail uses from
+  msgs/email.dat, such as what's left of network mail sent before this
+  version. It makes a backup first, unless you add --backup=N. Take the
+  BBS down before you run it. The backup still has the removed text.
+! wwivutil messages pack mixed up the sub's text: it threw away the packed
+  text but kept the new list of posts, so posts showed the text of other
+  posts, or none. If you packed a sub with an earlier version, its
+  .sub.backup and .dat.backup files have the sub from before that.
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
