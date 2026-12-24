@@ -18,6 +18,28 @@
 #ifndef INCLUDED_BBS_SUBREQ_H
 #define INCLUDED_BBS_SUBREQ_H
 
+#include <cstdint>
+#include <optional>
+#include <string>
+
+constexpr int OPTION_AUTO = 0x0001;
+constexpr int OPTION_NO_TAG = 0x0002;
+constexpr int OPTION_GATED = 0x0004;
+constexpr int OPTION_NETVAL = 0x0008;
+constexpr int OPTION_ANSI = 0x0010;
+
+/** A sub in a network's subs.lst: "type host options description". */
+struct subs_lst_entry_t {
+  std::string stype;
+  int16_t host{0};
+  // OPTION_* flags
+  int options{0};
+  std::string description;
+};
+
+/** Parses a line of subs.lst. Returns nullopt if it isn't a sub. */
+std::optional<subs_lst_entry_t> parse_subs_lst_line(const std::string& line);
+
 void sub_xtr_del(int n, int nn, int f);
 /**
  * Adds a new sub network reference to the network n
