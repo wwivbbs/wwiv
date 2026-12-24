@@ -240,10 +240,6 @@ bool sendout_email(EmailData& data) {
       bout.outstr("\r\n|#6Unable to read the message, so it was not sent.\r\n");
       return false;
     }
-    if (data.forwarded_code == 2) {
-      // Not sure where this is ever set to 2...
-      remove_link(&m.msg, "email");
-    }
     nh.tosys  = static_cast<uint16_t>(data.system_number);
     nh.touser = static_cast<uint16_t>(data.user_number);
     if (data.from_system > 0) {
@@ -668,19 +664,27 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
   email.from_system = a()->current_net().sysnum;
   email.forwarded_code = 0;
 
+  // Carbon copies share the text, and only local mail keeps using it. A network mail has its
+  // text in the packet.
+  auto text_in_use = false;
   if (!cc) {
     email.system_number = system_number;
     email.user_number = user_number;
     email.from_network_number = a()->net_num();
-    sendout_email(email);
-    return;
+    text_in_use = sendout_email(email) && email.system_number == 0;
+  } else {
+    for (int counter = 0; counter < nNumUsers; counter++) {
+      set_net_num(carbon_copy[counter].net_num);
+      email.user_number = carbon_copy[counter].user_number;
+      email.system_number = carbon_copy[counter].system_number;
+      email.from_network_number = carbon_copy[counter].net_num;
+      if (sendout_email(email) && email.system_number == 0) {
+        text_in_use = true;
+      }
+    }
   }
-  for (int counter = 0; counter < nNumUsers; counter++) {
-    set_net_num(carbon_copy[counter].net_num);
-    email.user_number = carbon_copy[counter].user_number;
-    email.system_number = carbon_copy[counter].system_number;
-    email.from_network_number = carbon_copy[counter].net_num;
-    sendout_email(email);
+  if (!text_in_use) {
+    remove_link(&msg, "email");
   }
 }
 

@@ -282,7 +282,10 @@ void qwk_email_text(const char* text, char* title, char* to) {
     email.set_from_system(a()->current_net().sysnum);
     email.forwarded_code = 0;
     email.from_network_number = a()->net_num();
-    sendout_email(email);
+    if (!sendout_email(email) || sy != 0) {
+      // Only local mail keeps using the text. A network mail has its text in the packet.
+      remove_link(&msg, "email");
+    }
   }
 }
 

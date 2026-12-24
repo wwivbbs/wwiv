@@ -199,6 +199,9 @@ What's New in WWIV 5.10.0 (2026)
   lpsearch.ans into your gfiles, delete it (and any lpsearch.ans in a menu
   set's gfiles directory), because an .ans is shown to ANSI callers ahead
   of an .msg.
+* The text of mail sent to a network, including QWK replies, is now freed
+  from msgs/email.dat once it's sent. It used to stay there, so the file
+  grew with each one (#1908).
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
