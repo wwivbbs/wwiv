@@ -145,16 +145,22 @@ std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
     current_section = gat[current_section];
   }
 
-  const long last_cz = out.find_last_of(CZ);
-  const long last_block_start = out.length() - MSG_BLOCK_SIZE;
-  if (last_cz >= 0 && last_block_start >= 0 && last_cz > last_block_start) {
-    // last block has a Control-Z in it.  Make sure we add a 0 after it.
+  const auto last_cz = out.find_last_of(CZ);
+  if (last_cz != std::string::npos && out.size() - last_cz < MSG_BLOCK_SIZE) {
+    // The last block has a Control-Z in it, which ends the text.
     out.resize(last_cz);
   }
   return {out};
 }
 
 std::optional<messagerec> Type2Text::savefile(const std::string& text) {
+  // All of a message's blocks must be in one section, and block 0 isn't used.
+  constexpr size_t max_text_size = (GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE;
+  if (text.size() > max_text_size) {
+    LOG(ERROR) << "Message is too large to save in " << path_ << ": " << text.size()
+               << " bytes; the limit is " << max_text_size;
+    return std::nullopt;
+  }
   std::vector<gati_t> gati;
   auto msgfile(OpenMessageFile());
   if (!msgfile || !msgfile->IsOpen()) {
@@ -189,6 +195,10 @@ std::optional<messagerec> Type2Text::savefile(const std::string& text) {
       save_gat(*msgfile, section, gat);
       break;
     }
+  }
+  if (section == 1024) {
+    LOG(ERROR) << "No room to save message in " << path_;
+    return std::nullopt;
   }
   messagerec m{};
   m.storage_type = STORAGE_TYPE;

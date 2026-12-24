@@ -18,7 +18,6 @@
 #include "gtest/gtest.h"
 
 #include "bbs/bbs_helper.h"
-#include "bbs/message_file.h"
 #include "bbs/read_message.h"
 #include "core/datafile.h"
 #include "core/file.h"
@@ -26,6 +25,7 @@
 #include "sdk/config.h"
 #include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/msgapi/parsed_message.h"
+#include "sdk/msgapi/type2_text.h"
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 
@@ -84,11 +84,17 @@ protected:
     ASSERT_TRUE(api->Create(sub, 0));
   }
 
+  // Saves raw exactly as given; the BBS's savefile would add a missing ^Z.
+  messagerec SaveRaw(const std::string& raw, const std::string& name) {
+    const auto m =
+        Type2Text(FilePath(helper.config().msgsdir(), StrCat(name, ".dat"))).savefile(raw);
+    EXPECT_TRUE(m);
+    return m.value_or(messagerec{});
+  }
+
   // Lines from the BBS's reader (via email, which needs no current sub).
   std::vector<std::string> Legacy(const std::string& raw) {
-    messagerec m{};
-    m.storage_type = 2;
-    EXPECT_TRUE(savefile(raw, &m, "email"));
+    auto m = SaveRaw(raw, "email");
     // anony_sender + readit skips the network origin lookup.
     auto d = read_type2_message(&m, anony_sender, true, "email", 0, 0);
     EXPECT_TRUE(d);
@@ -104,9 +110,7 @@ protected:
       msg.set_text("x");
       EXPECT_TRUE(area->AddMessage(msg, {}));
     }
-    messagerec m{};
-    m.storage_type = 2;
-    EXPECT_TRUE(savefile(raw, &m, "cmp"));
+    const auto m = SaveRaw(raw, "cmp");
     int n;
     {
       auto area = api->Open(sub, 0);
