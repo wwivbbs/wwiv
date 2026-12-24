@@ -27,7 +27,6 @@
 #include "sdk/vardec.h"
 #include "sdk/msgapi/type2_text.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -43,9 +42,6 @@ using namespace wwiv::core;
 using namespace wwiv::strings;
 
 namespace {
-
-constexpr int MAX_SECTIONS = 1024;
-constexpr gati_t LAST_BLOCK = 0xffff;
 
 using Block = std::array<char, MSG_BLOCK_SIZE>;
 using Gat = std::vector<gati_t>;
@@ -65,7 +61,7 @@ public:
   std::vector<Block> Read(uint32_t stored_as) {
     std::vector<Block> blocks;
     const auto section = static_cast<int>(stored_as / GAT_NUMBER_ELEMENTS);
-    if (section >= MAX_SECTIONS) {
+    if (section >= GAT_MAX_SECTIONS) {
       return blocks;
     }
     const auto& gat = LoadGat(section);
@@ -114,7 +110,7 @@ public:
            sections_[section].next + num_blocks > GAT_NUMBER_ELEMENTS) {
       ++section;
     }
-    if (section == MAX_SECTIONS) {
+    if (section == GAT_MAX_SECTIONS) {
       return std::nullopt;
     }
     if (section == static_cast<int>(sections_.size())) {
@@ -130,7 +126,7 @@ public:
       s.gat[s.next] = static_cast<gati_t>(s.next + 1);
       ++s.next;
     }
-    s.gat[s.next - 1] = LAST_BLOCK;
+    s.gat[s.next - 1] = GAT_LAST_BLOCK;
     return static_cast<uint32_t>(section * GAT_NUMBER_ELEMENTS + first);
   }
 
@@ -213,7 +209,9 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
   const FileState text_state(text_path);
   const auto new_data_path = with_suffix(data_path, ".new");
   const auto new_text_path = with_suffix(text_path, ".new");
-  auto cleanup = finally([&] {
+  // Runs whenever this function returns, so no error leaves the new files behind. After a
+  // successful pack they've been moved into place, so there's nothing to remove.
+  auto remove_new_files = finally([&] {
     File::Remove(new_data_path);
     File::Remove(new_text_path);
   });
@@ -253,7 +251,7 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
       if (msg.storage_type != STORAGE_TYPE) {
         continue;
       }
-      const uint32_t old_stored_as = msg.stored_as;
+      const auto old_stored_as = msg.stored_as;
       auto it = moved.find(old_stored_as);
       if (it == moved.end()) {
         // Block 0 is never used, so 0 is a message with no text.
@@ -268,7 +266,11 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
         it = moved.emplace(old_stored_as, new_stored_as).first;
       }
       msg.stored_as = it->second;
-      ++(it->second == 0 ? result.num_missing_text : result.num_messages);
+      if (msg.stored_as == 0) {
+        ++result.num_missing_text;
+      } else {
+        ++result.num_messages;
+      }
     }
     memcpy(data.data(), records.data(), records.size() * sizeof(RECORD));
     if (!writer.Finish()) {
@@ -294,8 +296,35 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
                            "network programs aren't running.");
   }
   if (!replace_files(data_path, new_data_path, text_path, new_text_path)) {
-    return std::unexpected(fmt::format("Unable to replace {} and {}.", data_path.string(),
-                                       text_path.string()));
+    return std::unexpected(
+        fmt::format("Unable to replace {} and {}.", data_path.string(), text_path.string()));
+  }
+  return result;
+}
+
+// The mail that hasn't been deleted. Deleted mail isn't to anyone.
+std::vector<size_t> active_mail(const std::vector<mailrec>& records) {
+  std::vector<size_t> result;
+  for (size_t i = 0; i < records.size(); i++) {
+    if (records[i].tosys != 0 || records[i].touser != 0) {
+      result.push_back(i);
+    }
+  }
+  return result;
+}
+
+// The posts in a sub. The first record is the header, which has the number of posts.
+std::vector<size_t> active_posts(const std::vector<postrec>& records) {
+  static_assert(sizeof(subfile_header_t) == sizeof(postrec));
+  if (records.empty()) {
+    return {};
+  }
+  subfile_header_t header{};
+  memcpy(&header, records.data(), sizeof(header));
+  const size_t num_posts = header.active_message_count;
+  std::vector<size_t> result;
+  for (size_t i = 1; i <= num_posts && i < records.size(); i++) {
+    result.push_back(i);
   }
   return result;
 }
@@ -303,40 +332,16 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
 } // namespace
 
 std::expected<pack_result_t, std::string> pack_email(const Config& config, bool backup) {
-  return pack_type2<mailrec>(FilePath(config.datadir(), EMAIL_DAT),
-                             FilePath(config.msgsdir(), EMAIL_DAT), backup, config.max_backups(),
-                             [](const std::vector<mailrec>& records) {
-                               std::vector<size_t> result;
-                               for (size_t i = 0; i < records.size(); i++) {
-                                 // Deleted mail isn't to anyone.
-                                 if (records[i].tosys != 0 || records[i].touser != 0) {
-                                   result.push_back(i);
-                                 }
-                               }
-                               return result;
-                             });
+  const auto data_path = FilePath(config.datadir(), EMAIL_DAT);
+  const auto text_path = FilePath(config.msgsdir(), EMAIL_DAT);
+  return pack_type2<mailrec>(data_path, text_path, backup, config.max_backups(), active_mail);
 }
 
-std::expected<pack_result_t, std::string> pack_sub(const Config& config,
-                                                   const std::string& filename, bool backup) {
-  static_assert(sizeof(subfile_header_t) == sizeof(postrec));
-  return pack_type2<postrec>(FilePath(config.datadir(), StrCat(filename, ".sub")),
-                             FilePath(config.msgsdir(), StrCat(filename, ".dat")), backup,
-                             config.max_backups(), [](const std::vector<postrec>& records) {
-                               std::vector<size_t> result;
-                               if (records.empty()) {
-                                 return result;
-                               }
-                               // The first record is the header, which has the number of posts.
-                               subfile_header_t header{};
-                               memcpy(&header, records.data(), sizeof(header));
-                               const auto num_posts = std::min<size_t>(header.active_message_count,
-                                                                       records.size() - 1);
-                               for (size_t i = 1; i <= num_posts; i++) {
-                                 result.push_back(i);
-                               }
-                               return result;
-                             });
+std::expected<pack_result_t, std::string>
+pack_sub(const Config& config, const std::string& filename, bool backup) {
+  const auto data_path = FilePath(config.datadir(), StrCat(filename, ".sub"));
+  const auto text_path = FilePath(config.msgsdir(), StrCat(filename, ".dat"));
+  return pack_type2<postrec>(data_path, text_path, backup, config.max_backups(), active_posts);
 }
 
 } // namespace wwiv::sdk::msgapi
