@@ -134,6 +134,8 @@ protected:
     a()->sess().effective_sl(10);
     // Don't ask about attaching a file.
     a()->config()->validated_sl(20);
+    SetEmailsPerDay(20);
+    a()->config()->max_waiting(20);
 
     // This BBS is @1, and can reach @2.
     const auto dir = helper.files().CreateTempFilePath("net/x").parent_path();
@@ -150,6 +152,20 @@ protected:
                                                                        File::modeReadWrite);
     ASSERT_TRUE(file);
     ASSERT_TRUE(file.Write(0, &system));
+  }
+
+  static void SetEmailsPerDay(uint16_t emails) {
+    auto sl = a()->config()->sl(10);
+    sl.emails = emails;
+    a()->config()->sl(10, sl);
+  }
+
+  void QwkReply(const std::string& address) {
+    char title[] = "Hello";
+    char to[81]{};
+    to_char_array(to, address);
+    helper.io()->push_local_keys("Y");
+    wwiv::bbs::qwk::qwk_email_text("Body", title, to);
   }
 
   // Writes "Body" to a user, answering the prompts with keys.
@@ -271,4 +287,96 @@ TEST_F(SendEmailTest, QwkReply) {
   const auto mail = local_mail();
   ASSERT_EQ(1u, mail.size());
   EXPECT_TRUE(readfile(&mail[0].msg, "email").value_or("").contains("Body"));
+}
+
+// Carbon copies have the same limits as the first recipient. The last N is only read if a copy is
+// wrongly accepted, so that the test fails instead of waiting for a key.
+TEST_F(SendEmailTest, CarbonCopy_RestrictNet_NotSent) {
+  a()->SetCarbonCopyEnabled(true);
+  a()->user()->set_restrict(User::restrictNet);
+  Email(2, 0, "Y1@2.NetA\r\rN");
+  EXPECT_TRUE(packets().empty());
+  EXPECT_EQ(1u, local_mail().size());
+}
+
+TEST_F(SendEmailTest, CarbonCopy_RestrictEmail_NotSent) {
+  a()->SetCarbonCopyEnabled(true);
+  a()->user()->set_restrict(User::restrictEmail);
+  // The first mail is forced, but the copy isn't.
+  Email(1, 0, "Y2\r\rN");
+  const auto mail = local_mail();
+  ASSERT_EQ(1u, mail.size());
+  EXPECT_EQ(1, mail[0].touser);
+}
+
+// The copies are sent together, so each one has to count those entered before it.
+TEST_F(SendEmailTest, CarbonCopy_DailyLimit) {
+  a()->SetCarbonCopyEnabled(true);
+  SetEmailsPerDay(2);
+  Email(2, 0, "Y1@2.NetA\r2@2.NetA\r\rN");
+  EXPECT_EQ(1u, local_mail().size());
+  const auto sent = packets();
+  ASSERT_EQ(1u, sent.size());
+  EXPECT_EQ(1, sent[0].nh.touser);
+}
+
+TEST_F(SendEmailTest, CarbonCopy_MailboxClosed_NotSent) {
+  a()->SetCarbonCopyEnabled(true);
+  User user;
+  ASSERT_TRUE(a()->users()->readuser(&user, 2));
+  user.close_mailbox();
+  a()->users()->writeuser(&user, 2);
+  Email(1, 2, "Y2\r\rN");
+  EXPECT_TRUE(local_mail().empty());
+  EXPECT_EQ(1u, packets().size());
+}
+
+TEST_F(SendEmailTest, CarbonCopy_Forwarded) {
+  a()->SetCarbonCopyEnabled(true);
+  User user;
+  ASSERT_TRUE(a()->users()->readuser(&user, 2));
+  user.forward_usernum(1);
+  a()->users()->writeuser(&user, 2);
+  Email(1, 2, "Y2\r\rN");
+  const auto mail = local_mail();
+  ASSERT_EQ(1u, mail.size());
+  EXPECT_EQ(1, mail[0].touser);
+}
+
+// Entering an address changes the current network, which must not redirect the first mail.
+TEST_F(SendEmailTest, CarbonCopy_Refused_FirstMailKeepsItsNetwork) {
+  a()->SetCarbonCopyEnabled(true);
+  const auto dir = helper.files().CreateTempFilePath("netb/x").parent_path();
+  std::filesystem::create_directories(dir);
+  std::filesystem::copy_file(FilePath(a()->nets()[0].dir, BBSDATA_NET),
+                             FilePath(dir, BBSDATA_NET));
+  const std::filesystem::path dir_with_slash = StrCat(dir.string(), File::pathSeparatorChar);
+  ASSERT_TRUE(a()->nets().insert(1, Network(network_type_t::wwivnet, "NetB", dir_with_slash, 1)));
+  SetEmailsPerDay(1);
+  Email(1, 2, "Y2@2.NetB\r\rN");
+  const auto sent = packets();
+  ASSERT_EQ(1u, sent.size());
+  EXPECT_EQ(1, sent[0].nh.touser);
+  EXPECT_FALSE(File::Exists(FilePath(dir, StrCat("p0", a()->network_extension()))));
+}
+
+TEST_F(SendEmailTest, QwkReply_RestrictNet_NotSent) {
+  a()->user()->set_restrict(User::restrictNet);
+  QwkReply("1@2.NetA");
+  EXPECT_TRUE(packets().empty());
+  EXPECT_TRUE(text_file_is_empty());
+}
+
+TEST_F(SendEmailTest, QwkReply_RestrictEmail_NotSent) {
+  a()->user()->set_restrict(User::restrictEmail);
+  QwkReply("2");
+  EXPECT_TRUE(local_mail().empty());
+  EXPECT_TRUE(text_file_is_empty());
+}
+
+TEST_F(SendEmailTest, QwkReply_DailyLimit_NotSent) {
+  SetEmailsPerDay(1);
+  a()->user()->email_today(1);
+  QwkReply("2");
+  EXPECT_TRUE(local_mail().empty());
 }

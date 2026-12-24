@@ -355,7 +355,7 @@ bool sendout_email(EmailData& data) {
   return true;
 }
 
-bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool bForceit) {
+bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool bForceit, int pending) {
   if (system_number != 0 && a()->current_net().sysnum == 0) {
     bout.outstr("\r\nSorry, this system is not a part of WWIVnet.\r\n\n");
     return false;
@@ -393,9 +393,10 @@ bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool bForceit) {
   }
   if (!bForceit) {
     if (((user_number == 1 && system_number == 0 &&
-          (a()->user()->feedback_today() >= 10)) ||
+          (a()->user()->feedback_today() + pending >= 10)) ||
          ((user_number != 1 || system_number != 0) &&
-          (a()->user()->email_today() >= a()->config()->sl(a()->sess().effective_sl()).emails)))
+          (a()->user()->email_today() + pending >=
+           static_cast<int>(a()->config()->sl(a()->sess().effective_sl()).emails))))
         && !cs()) {
       bout.outstr("\r\nToo much mail sent today.\r\n\n");
       return false;
@@ -416,7 +417,7 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
     uint16_t user_number;
     uint16_t system_number;
     int net_num;
-    char net_name[20], net_email_name[40];
+    std::string net_name, net_email_name;
   } carbon_copy[20];
 
   auto cc = false, bcc = false;
@@ -567,10 +568,22 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
       bool done = false;
       carbon_copy[nNumUsers].user_number = user_number;
       carbon_copy[nNumUsers].system_number = system_number;
-      to_char_array(carbon_copy[nNumUsers].net_name, a()->network_name());
-      to_char_array(carbon_copy[nNumUsers].net_email_name, a()->net_email_name);
+      carbon_copy[nNumUsers].net_name = a()->network_name();
+      carbon_copy[nNumUsers].net_email_name = a()->net_email_name;
       carbon_copy[nNumUsers].net_num = a()->net_num();
       nNumUsers++;
+      // None of these are sent until all are entered, so count them against the daily limits.
+      const auto num_pending = [&](uint16_t to_user, uint16_t to_system) {
+        const auto is_feedback = to_user == 1 && to_system == 0;
+        auto count = 0;
+        for (auto j = 0; j < nNumUsers; j++) {
+          const auto& c = carbon_copy[j];
+          if ((c.user_number == 1 && c.system_number == 0) == is_feedback) {
+            ++count;
+          }
+        }
+        return count;
+      };
       do {
         bout.outstr("|#9Enter Address (blank to end) : ");
         std::string emailAddress = bin.input(75);
@@ -578,11 +591,22 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
           done = true;
           break;
         }
-        if (auto [tu, ts] = parse_email_info(emailAddress); tu || ts) {
+        auto [tu, ts] = parse_email_info(emailAddress);
+        if (!tu && !ts) {
+          continue;
+        }
+        if (ForwardMessage(&tu, &ts)) {
+          bout.outstr("\r\nMail Forwarded.\r\n\n");
+          if (!tu && !ts) {
+            bout.outstr("Forwarded to unknown user.\r\n");
+          }
+        }
+        // The limits apply to every copy, even when the first mail is forced.
+        if ((tu || ts) && ok_to_mail(tu, ts, false, num_pending(tu, ts))) {
           carbon_copy[nNumUsers].user_number = tu;
           carbon_copy[nNumUsers].system_number = ts;
-          to_char_array(carbon_copy[nNumUsers].net_name, a()->network_name());
-          to_char_array(carbon_copy[nNumUsers].net_email_name, a()->net_email_name);
+          carbon_copy[nNumUsers].net_name = a()->network_name();
+          carbon_copy[nNumUsers].net_email_name = a()->net_email_name;
           carbon_copy[nNumUsers].net_num = a()->net_num();
           nNumUsers++;
           cc = true;
@@ -592,6 +616,9 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
           done = true;
         }
       } while (!done);
+      // Entering an address changes these, even if it's refused.
+      set_net_num(carbon_copy[0].net_num);
+      a()->net_email_name = carbon_copy[0].net_email_name;
       if (cc) {
         bout.outstr("|#9Show Recipients in message? ");
         bcc = !bin.yesno();
@@ -675,6 +702,8 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
   } else {
     for (int counter = 0; counter < nNumUsers; counter++) {
       set_net_num(carbon_copy[counter].net_num);
+      a()->net_email_name = carbon_copy[counter].net_email_name;
+      email.from_system = a()->current_net().sysnum;
       email.user_number = carbon_copy[counter].user_number;
       email.system_number = carbon_copy[counter].system_number;
       email.from_network_number = carbon_copy[counter].net_num;
