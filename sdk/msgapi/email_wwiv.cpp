@@ -27,6 +27,7 @@
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -59,7 +60,8 @@ static bool modify_email_waiting(const Config& config, uint16_t email_usernum, i
 
   if (UserManager um(config); auto o = um.readuser(email_usernum)) {
     auto u = o.value();
-    const auto n = std::min(0, u.email_waiting() + delta);
+    // The count is stored in a byte.
+    const auto n = std::clamp(u.email_waiting() + delta, 0, 255);
     u.email_waiting(n);
     if (!um.writeuser(&u, email_usernum)) {
       return false;
@@ -206,23 +208,21 @@ bool WWIVEmail::DeleteMessage(int email_number) {
     return true;
   }
 
-  bool rm = true;
-  if (m.status & status_multimail) {
-    bool others_found = false;
-    for (auto i = 0; i < num_records; i++) {
-      if (i != email_number) {
-        mailrec m1{};
-        if (!mail_file_.Read(i, &m1)) { continue; }
-        if ((m.msg.stored_as == m1.msg.stored_as) && (m.msg.storage_type == m1.msg.storage_type) && (m1.daten != 0xffffffff)) {
-          others_found = true;
-        }
-      }
+  // Multi-mail and carbon copies share one copy of the text, and carbon copies aren't
+  // marked as sharing it. So free the text only when no other mail uses it.
+  auto shared = false;
+  for (auto i = 0; i < num_records && !shared; i++) {
+    if (i == email_number) {
+      continue;
     }
-    if (others_found) {
-      rm = false;
+    mailrec m1{};
+    if (!mail_file_.Read(i, &m1)) {
+      continue;
     }
+    shared = m.msg.stored_as == m1.msg.stored_as && m.msg.storage_type == m1.msg.storage_type &&
+             m1.daten != 0xffffffff;
   }
-  if (rm) {
+  if (!shared) {
     (void) remove_link(m.msg);
   }
 

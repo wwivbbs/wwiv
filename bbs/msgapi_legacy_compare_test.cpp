@@ -88,7 +88,7 @@ protected:
   std::vector<std::string> Legacy(const std::string& raw) {
     messagerec m{};
     m.storage_type = 2;
-    savefile(raw, &m, "email");
+    EXPECT_TRUE(savefile(raw, &m, "email"));
     // anony_sender + readit skips the network origin lookup.
     auto d = read_type2_message(&m, anony_sender, true, "email", 0, 0);
     EXPECT_TRUE(d);
@@ -106,7 +106,7 @@ protected:
     }
     messagerec m{};
     m.storage_type = 2;
-    savefile(raw, &m, "cmp");
+    EXPECT_TRUE(savefile(raw, &m, "cmp"));
     int n;
     {
       auto area = api->Open(sub, 0);

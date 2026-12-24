@@ -39,7 +39,7 @@ protected:
   messagerec save(const std::string& text) {
     messagerec m{};
     m.storage_type = 2;
-    savefile(text, &m, kFileName);
+    EXPECT_TRUE(savefile(text, &m, kFileName));
     return m;
   }
 
@@ -117,5 +117,25 @@ TEST_F(MessageFileTest, OpenFailure_NotMissing_LeavesAreaAlone) {
   m.stored_as = GAT_NUMBER_ELEMENTS + 1;
   EXPECT_FALSE(readfile(&m, kFileName).has_value());
   lineadd(&m, "World", kFileName);
+  EXPECT_TRUE(std::filesystem::is_directory(path));
+}
+
+TEST_F(MessageFileTest, SaveFile_InvalidStorageType_ReturnsFalse) {
+  messagerec m{};
+  m.storage_type = 3;
+  m.stored_as = 1;
+  EXPECT_FALSE(savefile("Hello\r\n\x1a", &m, kFileName));
+  EXPECT_EQ(0xffffffffu, m.stored_as);
+}
+
+// A message that can't be saved must say so, and must not point at any blocks.
+TEST_F(MessageFileTest, SaveFile_OpenFailure_ReturnsFalse) {
+  const auto path = a()->config()->msgsdir() / "testsub.dat";
+  ASSERT_TRUE(std::filesystem::create_directories(path));
+  messagerec m{};
+  m.storage_type = 2;
+  m.stored_as = 1;
+  EXPECT_FALSE(savefile("Hello\r\n\x1a", &m, kFileName));
+  EXPECT_EQ(0xffffffffu, m.stored_as);
   EXPECT_TRUE(std::filesystem::is_directory(path));
 }

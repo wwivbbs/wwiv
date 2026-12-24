@@ -348,3 +348,18 @@ void resynch(int* msgnum, postrec* pp) {
     }
   }
 }
+
+bool delete_post(int* msgnum, const postrec& p) {
+  if (!open_sub(true)) {
+    close_sub();
+    return false;
+  }
+  auto post = p;
+  resynch(msgnum, &post);
+  const auto found = IsSamePost(get_post(*msgnum), &post);
+  if (found) {
+    delete_message(*msgnum);
+  }
+  close_sub();
+  return found;
+}
