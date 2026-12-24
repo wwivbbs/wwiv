@@ -680,17 +680,13 @@ void HandleMessageMove(int& msg_num) {
       const auto& b = *text;
       bout.nl();
       bout.outstr("|#5Delete original post? ");
-      if (bin.yesno()) {
-        delete_message(msg_num);
-        if (msg_num > 1) {
-          msg_num--;
-        }
-      }
+      // The original is deleted only once the copy is in the other sub.
+      const auto delete_original = bin.yesno();
+      const auto original_subnum = a()->sess().GetCurrentReadMessageArea();
       close_sub();
-      iscan(temp_sub_num);
-      open_sub(true);
+      const auto opened = iscan(temp_sub_num) && open_sub(true);
       p2.msg.storage_type = static_cast<unsigned char>(a()->current_sub().storage_type);
-      if (!savefile(b, &(p2.msg), (a()->current_sub().filename))) {
+      if (!opened || !savefile(b, &(p2.msg), (a()->current_sub().filename))) {
         bout.outstr("\r\n|#6Unable to save the message to that sub.\r\n\n");
         close_sub();
         tmp_disable_conf(false);
@@ -700,7 +696,10 @@ void HandleMessageMove(int& msg_num) {
         return;
       }
       a()->status_manager()->Run([&](Status& s) { p2.qscan = s.next_qscanptr(); });
-      if (a()->GetNumMessagesInCurrentMessageArea() >= a()->current_sub().maxmsgs) {
+      // Moving a post within its own sub doesn't add one, so nothing needs to make room.
+      const auto same_sub = a()->sess().GetCurrentReadMessageArea() == original_subnum;
+      if (!(delete_original && same_sub) &&
+          a()->GetNumMessagesInCurrentMessageArea() >= a()->current_sub().maxmsgs) {
         auto temp_msg_num = 1;
         auto msg_to_delete = 0;
         while (msg_to_delete == 0 && temp_msg_num <= a()->GetNumMessagesInCurrentMessageArea()) {
@@ -727,6 +726,15 @@ void HandleMessageMove(int& msg_num) {
       tmp_disable_conf(false);
       iscan(a()->current_user_sub_num());
       bout.nl();
+      if (delete_original) {
+        if (delete_post(&msg_num, p1)) {
+          if (msg_num > 1) {
+            msg_num--;
+          }
+        } else {
+          bout.outstr("|#6Unable to delete the original post.\r\n");
+        }
+      }
       bout.outstr("|#9Message moved.\r\n\n");
       resynch(&msg_num, &p1);
     } else {

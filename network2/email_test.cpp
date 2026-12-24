@@ -387,3 +387,12 @@ TEST_F(Network2EmailTest, Email_Online_OneInstanceFails) {
   EXPECT_EQ(1u, instmsgs(2).size());
   EXPECT_TRUE(ssms().empty());
 }
+
+// Each email raises the waiting count by one.
+TEST_F(Network2EmailTest, Email_WaitingCount) {
+  for (const auto expected : {1, 2}) {
+    auto p = Email(kRecipient, "JOE");
+    ASSERT_TRUE(handle_email(*context_, kRecipient, p));
+    EXPECT_EQ(expected, user(kRecipient).email_waiting());
+  }
+}
