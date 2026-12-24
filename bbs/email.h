@@ -51,7 +51,8 @@ public:
 
 bool ForwardMessage(uint16_t* user_number, uint16_t* system_number);
 [[nodiscard]] std::unique_ptr<wwiv::core::File> OpenEmailFile(bool allow_write);
-void sendout_email(::EmailData& data);
+// Returns false, after telling the user, when the mail could not be sent.
+bool sendout_email(::EmailData& data);
 [[nodiscard]] bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool force_it);
 void email(const std::string& title, uint16_t user_number, uint16_t system_number, bool force_it,
            int anony, bool allow_fsed = true);

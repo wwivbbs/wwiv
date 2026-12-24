@@ -81,7 +81,10 @@ void multimail(int *pnUserNumber, int numu) {
   if (!inmsg(data)) {
     return;
   }
-  savefile(data.text, &m.msg, data.aux);
+  if (!savefile(data.text, &m.msg, data.aux)) {
+    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+    return;
+  }
   strcpy(m.title, data.title.c_str());
 
   bout.outstr("Mail sent to:\r\n");

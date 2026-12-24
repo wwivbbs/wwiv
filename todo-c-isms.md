@@ -17,11 +17,6 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 
 ## Open
 
-### P0: Bugs
-
-- [ ] **`bbs/message_file.cpp` `readfile`:** `out.size() - MSG_BLOCK_SIZE` is unsigned, so it wraps around for messages shorter than one block and the trailing `^Z` is never stripped from them. (`message_file_test.cpp` has a TODO and expects the current behavior.) Not an overflow, but a real bug.
-- [ ] **`sdk/user.h` `User::set_name`:** `strcpy` into `name[31]` with no length check. Fix: `to_char_array_trim`, or reject names that are too long.
-
 ### P1: Manual memory management → RAII
 
 - [ ] **Remove `BbsAllocA`** (`bbs/bbsutl.cpp:356`). It is a `calloc` wrapper whose callers all `free()` by hand. Convert each remaining caller:
@@ -99,17 +94,7 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 
 ## Done
 
-### P0: Memory-safety bugs
-
-- [x] **`bbs/xferovl.cpp:434-456`:** `ext` is a fixed 4096-byte `BbsAllocA` buffer. Every extended-description line is `strcat`'d into it with no bounds check, so a long description file overflows the heap. Fix: use a `std::string ext` and `+=`. (Also removed its `BbsAllocA` and `strtok`.)
-- [x] **`bbs/dropfile.cpp:214,224`:**
-  - `sprintf(pcb.openbps, "%-5.5s")` writes 6 bytes into `char[5]`.
-  - `sprintf(pcb.firstname, "%-15.15s")` writes 16 bytes into `char[15]`.
-  - Both only work because the next field happens to be overwritten afterwards.
-  - `strtok` can return `nullptr` for an empty name, which is then passed to `sprintf`.
-  - Fix: add a helper that fills a fixed-width field with no terminator (`std::string` → `memcpy` padded).
-- [x] **`bbs/message_file.cpp:247-255`:** `strcpy(&b[j], line.c_str())` copies into a `calloc`'d block without checking `line.size()`. Fix: use a `std::vector<char>` or `std::array` with an explicit length check.
-- [x] **`bbs/netsup.cpp:300-390`:** `strcpy`/`strcat`/`sprintf` into fixed `newname`/`qn`/`on`/`nm` buffers built from network message text, so remote input reaches the overflow. Fix: rewrite with `std::string` and `fmt::format`.
+P0 (memory-safety bugs) is finished; see `docs/done/todo-c-isms.md`.
 
 ### P1
 

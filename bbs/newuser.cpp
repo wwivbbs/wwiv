@@ -193,7 +193,7 @@ void input_realname() {
     do {
       bout.nl();
       bout.outstr("|#3Enter your FULL real name.\r\n");
-      std::string temp_local_name = bin.input_proper(a()->user()->real_name(), 30);
+      std::string temp_local_name = bin.input_proper(a()->user()->real_name(), 20);
       if (temp_local_name.empty() || ((a()->config()->newuser_config().first_last_name_required == newuser_item_type_t::required) && !containsFirstAndLastName(temp_local_name) )) {
         bout.nl();
         bout.outstr("|#6Sorry, you must enter your FULL real name.\r\n");
@@ -930,7 +930,7 @@ NewUserItemResult DoRealName(NewUserContext& c) {
   bout.SavePosition();
   while (!a()->sess().hangup() && c.first) {
     bout.SavePosition();
-    const auto temp_name = bin.input_proper(c.user.real_name_or_empty(), 30);
+    const auto temp_name = bin.input_proper(c.user.real_name_or_empty(), 20);
     if (!temp_name.empty() || c.item_type != newuser_item_type_t::required) {
       c.user.real_name(temp_name);
       break;
@@ -1447,8 +1447,7 @@ void new_mail() {
   data.silent_mode = true;
   messagerec msg;
   msg.storage_type = 2;
-  if (inmsg(data)) {
-    savefile(data.text, &msg, data.aux);
+  if (inmsg(data) && savefile(data.text, &msg, data.aux)) {
 
     EmailData email(data);
     email.msg = &msg;
@@ -1461,8 +1460,10 @@ void new_mail() {
     email.forwarded_code = 1;
     email.from_network_number = 0;
     email.silent_mode = true;
-    sendout_email(email);
+    if (sendout_email(email)) {
+      // sendout_email updates the user on disk, so match it in memory.
+      a()->user()->email_waiting(a()->user()->email_waiting() + 1);
+    }
   }
-  a()->user()->email_waiting(a()->user()->email_waiting() + 1);
   a()->user()->default_editor(save_ed);
 }

@@ -267,7 +267,7 @@ static void LeaveBadPasswordFeedback(int ans) {
   }
   bout.nl();
   bout.outstr("What is your NAME or HANDLE? ");
-  const auto temp_name = bin.input_proper("", 31);
+  const auto temp_name = bin.input_proper("", 30);
   if (temp_name.empty()) {
     return;
   }
