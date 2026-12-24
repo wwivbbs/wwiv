@@ -32,7 +32,6 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 - [ ] **`bbs/subacc.cpp:265`:** `malloc(BUFSIZE)` → `std::vector<char>` or `std::unique_ptr<char[]>`.
 - [ ] **`bbs/msgbase1.cpp:111`:** `unique_ptr<char[]>(new char[...])` → `std::make_unique<char[]>`, or better a `std::string`.
 - [ ] **`.reset(new X)` → `std::make_unique`:**
-  - `core/log.cpp:210-211`
   - `bbs/xinit.cpp:499`
   - `bbs/xferovl1.cpp:291`
   - `bbs/wqscn.cpp:34`
@@ -59,7 +58,6 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
   - `strupr`, `strrev`, `strcasestr`
   - the `char*` overloads of `IsEquals`/`iequals`/`StringCompare`
 - [ ] **`std::string*` out-params:** `StringTrim(std::string*)`, `StringReplace`, `inli(std::string*, std::string*, …)`, `make_abs_cmd(…, std::string* out)`, `modify_extended_description`. Fix: return by value or use references. For `ReadLine(std::string*)`, consider `std::optional<std::string>`.
-- [ ] **`atoi`** silently returns 0 on bad input. Two sites left: `core/datetime.cpp:63,65`. Fix: use `to_number<T>` or `parse_number<T>`.
 
 ### P3: Global and static mutable state
 
@@ -74,7 +72,6 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
   - `qwk/qwk_mail_packet.cpp:69`
   - `wfc.cpp:79`
   - `conf.cpp:49`
-  - `core/wfndfile_unix.cpp:37` (`static std::string s_path`, so `FindFiles` is not reentrant)
 - [ ] **`extern` globals in headers:**
   - `bbs/crc.h:27` (`extern uint16_t crc`)
   - `bbs/listplus.h:25,79` (`foundany`, `lp_config`)
@@ -85,10 +82,9 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 
 - [ ] **Functions returning `int` 0/1 used as bool:** `check_ansi`, `rip_words`, `f_action`, `wusrinst`, `userinst`, `check_lines_needed`, `prep_search_rec`, `search_criteria`, and many in `listplus.cpp`. Return `bool`, or an `enum class` when there are more than two outcomes. Also `int ok1 = 0` flags → `bool`.
 - [ ] **`goto`:** `lpfunc.cpp` (3), `listplus.cpp`, `dropfile.cpp`. Usually replaceable with an early return or a helper function.
-- [ ] **`typedef` → `using`:** `core/findfiles.h:48-50`, `core/graphs.h:41`, `core/net.h:153`.
 - [ ] **Object-like `#define` constants** in `core/file.h`, `core/net.h` and `bbs/qwk/qwk.h` → `constexpr`.
 - [ ] **`catch (...)` that silently returns `{}`:** `core/strings.h` (`StrCat`), `core/strings.cpp:387`, `core/textfile.cpp:196`, `core/inifile.cpp:185`. At minimum log the error; better, don't mark the function `noexcept` if it can fail.
-- [ ] **`std::endl` (~50 in `core/` and `bbs/`)** → `'\n'` unless a flush is actually wanted.
+- [ ] **`std::endl` in `bbs/`** (done in `core/`, #1915) → `'\n'` unless a flush is actually wanted.
 - [ ] **`listplus.cpp:73`:** `static char _on_[] = "ON!"` should be `constexpr std::string_view`. Identifiers starting with `_` at namespace scope are reserved.
 - [ ] **Header guards (optional):** 158 `#ifndef INCLUDED_…` guards and no `#pragma once`. This is only a consistency choice; skip it unless the churn is wanted.
 
@@ -104,9 +100,14 @@ P0 (memory-safety bugs) is finished; see `docs/done/todo-c-isms.md`.
 
 - [x] **`strtok` in `xferovl.cpp` and `dropfile.cpp`** (with their P0 fixes).
 - [x] **`core/datetime.cpp`:** `localtime`/`asctime` were not thread-safe, and the code wrote through the pointer `localtime` returned. Now `localtime_r`/`localtime_s` and `asctime_r`/`asctime_s`.
-- [x] **`atoi`:** down from 8 sites to 2 (see Open).
+- [x] **`atoi`:** none left in `core/` (#1915).
+
+### P3
+
+- [x] **`core/wfndfile_unix.cpp`** kept the search in statics, so `FindFiles` on two threads could mix them up. (#1915)
 
 ### P4
 
 - [x] **`using namespace std;` in 22 `.cpp` files:** none left in `core/` or `bbs/`.
 - [x] **`core/strings.h` `StrCat`** was O(n²); now a fold expression over one stream (`todo-cpp-modernization.md` Phase 2).
+- [x] **`typedef` → `using`** in `core/findfiles.h`, `core/graphs.h` and `SocketSet`. (#1915)
