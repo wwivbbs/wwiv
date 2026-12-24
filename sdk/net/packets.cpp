@@ -499,8 +499,12 @@ void rename_pend(const std::filesystem::path& directory, const std::string& file
   for (int i = 0; i < 1000; i++) {
     const auto new_basename = fmt::format("p{}-{}-{:03}.net", prefix, network_app_id, i);
     const auto new_filename = FilePath(directory, new_basename);
-    if (File::Rename(pend_filename, new_filename)) {
+    if (File::RenameNoReplace(pend_filename, new_filename)) {
       LOG(INFO) << "renamed file: '" << pend_filename << "' to: '" << new_filename << "'";
+      return;
+    }
+    if (!File::Exists(pend_filename)) {
+      // Another process renamed it first.
       return;
     }
   }
