@@ -311,3 +311,16 @@ TEST_F(FlushBbsInstanceFileTest, PaddedSequenceNumbersSortInWriteOrder) {
     i++;
   }
 }
+
+class RenamePendTest : public FlushBbsInstanceFileTest {};
+
+TEST_F(RenamePendTest, DoesNotOverwriteExistingPendingFile) {
+  Create("p1.001", "first");
+  rename_pend(dir_.TempDir() / "net", "p1.001", 'c');
+  Create("p1.002", "second");
+  rename_pend(dir_.TempDir() / "net", "p1.002", 'c');
+
+  EXPECT_EQ("first", Read("p1-c-000.net"));
+  EXPECT_EQ("second", Read("p1-c-001.net"));
+  EXPECT_FALSE(File::Exists(Path("p1.002")));
+}

@@ -138,8 +138,12 @@ static void rename_wwivnet_pend(const std::filesystem::path& receive_directory,
     const auto new_basename = fmt::format("p{}-0-{:03}.net", prefix, i);
     const auto new_filename = FilePath(net_dir, new_basename);
     VLOG(2) << new_filename;
-    if (File::Rename(pend_filename, new_filename)) {
+    if (File::RenameNoReplace(pend_filename, new_filename)) {
       LOG(INFO) << "renamed file: '" << pend_filename << "' to: '" << new_filename << "'";
+      return;
+    }
+    if (!File::Exists(pend_filename)) {
+      // Another process renamed it first.
       return;
     }
   }
