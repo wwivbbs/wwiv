@@ -24,8 +24,8 @@
 #include "fmt/format.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
-#include "sdk/vardec.h"
 #include "sdk/msgapi/type2_text.h"
+#include "sdk/vardec.h"
 
 #include <array>
 #include <cstddef>
@@ -34,7 +34,13 @@
 #include <map>
 #include <optional>
 #include <system_error>
+#include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace wwiv::sdk::msgapi {
 
@@ -57,14 +63,18 @@ class TextReader {
 public:
   explicit TextReader(File& file) : file_(file) {}
 
-  // The blocks of a message, as the BBS would read them. Empty if there are none.
-  std::vector<Block> Read(uint32_t stored_as) {
+  // The blocks of a message, as the BBS would read them. Empty if there are none, and nullopt if
+  // the file can't be read.
+  std::optional<std::vector<Block>> Read(uint32_t stored_as) {
     std::vector<Block> blocks;
     const auto section = static_cast<int>(stored_as / GAT_NUMBER_ELEMENTS);
     if (section >= GAT_MAX_SECTIONS) {
       return blocks;
     }
-    const auto& gat = LoadGat(section);
+    const auto* gat = LoadGat(section);
+    if (gat == nullptr) {
+      return std::nullopt;
+    }
     // The chain comes from disk, so stop on a cycle.
     std::vector<bool> seen(GAT_NUMBER_ELEMENTS);
     auto current = static_cast<int>(stored_as % GAT_NUMBER_ELEMENTS);
@@ -72,24 +82,32 @@ public:
       seen[current] = true;
       Block b{};
       file_.Seek(block_pos(section, current), File::Whence::begin);
-      if (file_.Read(b.data(), MSG_BLOCK_SIZE) <= 0) {
+      const auto num_read = file_.Read(b.data(), MSG_BLOCK_SIZE);
+      if (num_read < 0) {
+        return std::nullopt;
+      }
+      if (num_read == 0) {
+        // Past the end of the file.
         break;
       }
       blocks.push_back(b);
-      current = gat[current];
+      current = (*gat)[current];
     }
     return blocks;
   }
 
 private:
-  const Gat& LoadGat(int section) {
+  // Returns nullptr if the table can't be read.
+  const Gat* LoadGat(int section) {
     if (const auto it = gats_.find(section); it != gats_.end()) {
-      return it->second;
+      return &it->second;
     }
     Gat gat(GAT_NUMBER_ELEMENTS);
     file_.Seek(gat_pos(section), File::Whence::begin);
-    file_.Read(gat.data(), GAT_SECTION_SIZE);
-    return gats_.emplace(section, std::move(gat)).first->second;
+    if (file_.Read(gat.data(), GAT_SECTION_SIZE) < 0) {
+      return nullptr;
+    }
+    return &gats_.emplace(section, std::move(gat)).first->second;
   }
 
   File& file_;
@@ -172,10 +190,30 @@ std::filesystem::path with_suffix(std::filesystem::path path, const std::string&
   return path;
 }
 
-// Replaces both files, or neither.
+// Gives a new file the owner, group and mode of the one it will replace, so a pack run by another
+// user, such as root, doesn't lock the BBS out of its files or let others read the mail.
+bool copy_owner_and_mode(const std::filesystem::path& from, const std::filesystem::path& to) {
+#ifdef _WIN32
+  // New files get their permissions from the directory.
+  return true;
+#else
+  struct stat from_stat {};
+  struct stat to_stat {};
+  if (stat(from.c_str(), &from_stat) != 0 || stat(to.c_str(), &to_stat) != 0) {
+    return false;
+  }
+  if ((from_stat.st_uid != to_stat.st_uid || from_stat.st_gid != to_stat.st_gid) &&
+      chown(to.c_str(), from_stat.st_uid, from_stat.st_gid) != 0) {
+    return false;
+  }
+  return chmod(to.c_str(), from_stat.st_mode & 07777) == 0;
+#endif
+}
+
+// Replaces both files, or neither. The old text is named old_text until both are replaced.
 bool replace_files(const std::filesystem::path& data_path, const std::filesystem::path& new_data,
-                   const std::filesystem::path& text_path, const std::filesystem::path& new_text) {
-  const auto old_text = with_suffix(text_path, ".old");
+                   const std::filesystem::path& text_path, const std::filesystem::path& new_text,
+                   const std::filesystem::path& old_text) {
   if (!File::Rename(text_path, old_text)) {
     return false;
   }
@@ -197,9 +235,25 @@ bool replace_files(const std::filesystem::path& data_path, const std::filesystem
  * get_records returns the indexes of the records in use.
  */
 template <typename RECORD, typename F>
-std::expected<pack_result_t, std::string>
-pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& text_path,
-           bool backup, int max_backups, F get_records) {
+std::expected<pack_result_t, std::string> pack_type2(const std::filesystem::path& data_path,
+                                                     const std::filesystem::path& text_path,
+                                                     bool backup, int max_backups, F get_records) {
+  const auto new_data_path = with_suffix(data_path, ".new");
+  const auto new_text_path = with_suffix(text_path, ".new");
+  const auto old_text_path = with_suffix(text_path, ".old");
+  if (File::Exists(old_text_path)) {
+    // The last pack was stopped while it replaced the files. Replacing the data file is the last
+    // step, so if the new one is still here, the data file still goes with the old text.
+    if (File::Exists(new_data_path)) {
+      return std::unexpected(fmt::format(
+          "The last pack didn't finish, and {0} is the only copy of the text that goes with {1}. "
+          "Rename {0} to {2}, replacing it if it exists, and then pack again.",
+          old_text_path.string(), data_path.string(), text_path.string()));
+    }
+    return std::unexpected(fmt::format("The last pack finished, but left {0} behind. Delete {0}, "
+                                       "and then pack again.",
+                                       old_text_path.string()));
+  }
   for (const auto& path : {data_path, text_path}) {
     if (!File::Exists(path)) {
       return std::unexpected(fmt::format("{} does not exist.", path.string()));
@@ -207,11 +261,13 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
   }
   const FileState data_state(data_path);
   const FileState text_state(text_path);
-  const auto new_data_path = with_suffix(data_path, ".new");
-  const auto new_text_path = with_suffix(text_path, ".new");
   // Runs whenever this function returns, so no error leaves the new files behind. After a
   // successful pack they've been moved into place, so there's nothing to remove.
   auto remove_new_files = finally([&] {
+    if (File::Exists(old_text_path)) {
+      // The old text couldn't be put back. The next pack needs the new data file to know that.
+      return;
+    }
     File::Remove(new_data_path);
     File::Remove(new_text_path);
   });
@@ -241,6 +297,16 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
         return std::unexpected(fmt::format("Unable to create {}.", f->path().string()));
       }
     }
+    // Do this before there's any mail in them.
+    for (const auto& [from, to] :
+         {std::pair{data_path, new_data_path}, std::pair{text_path, new_text_path}}) {
+      if (!copy_owner_and_mode(from, to)) {
+        return std::unexpected(fmt::format(
+            "Unable to give {} the same owner and permissions as {}. Run this as the user that "
+            "owns the BBS files.",
+            to.string(), from.string()));
+      }
+    }
 
     TextReader reader(text_file);
     TextWriter writer(new_text_file);
@@ -256,8 +322,12 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
       if (it == moved.end()) {
         // Block 0 is never used, so 0 is a message with no text.
         uint32_t new_stored_as = 0;
-        if (const auto blocks = reader.Read(old_stored_as); !blocks.empty()) {
-          const auto o = writer.Write(blocks);
+        const auto blocks = reader.Read(old_stored_as);
+        if (!blocks) {
+          return std::unexpected(fmt::format("Unable to read {}.", text_path.string()));
+        }
+        if (!blocks->empty()) {
+          const auto o = writer.Write(*blocks);
           if (!o) {
             return std::unexpected(fmt::format("Unable to write {}.", new_text_path.string()));
           }
@@ -295,7 +365,7 @@ pack_type2(const std::filesystem::path& data_path, const std::filesystem::path& 
     return std::unexpected("The files changed while they were being packed. Make sure the BBS and "
                            "network programs aren't running.");
   }
-  if (!replace_files(data_path, new_data_path, text_path, new_text_path)) {
+  if (!replace_files(data_path, new_data_path, text_path, new_text_path, old_text_path)) {
     return std::unexpected(
         fmt::format("Unable to replace {} and {}.", data_path.string(), text_path.string()));
   }
@@ -337,8 +407,8 @@ std::expected<pack_result_t, std::string> pack_email(const Config& config, bool 
   return pack_type2<mailrec>(data_path, text_path, backup, config.max_backups(), active_mail);
 }
 
-std::expected<pack_result_t, std::string>
-pack_sub(const Config& config, const std::string& filename, bool backup) {
+std::expected<pack_result_t, std::string> pack_sub(const Config& config,
+                                                   const std::string& filename, bool backup) {
   const auto data_path = FilePath(config.datadir(), StrCat(filename, ".sub"));
   const auto text_path = FilePath(config.msgsdir(), StrCat(filename, ".dat"));
   return pack_type2<postrec>(data_path, text_path, backup, config.max_backups(), active_posts);

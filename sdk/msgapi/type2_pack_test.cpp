@@ -22,15 +22,20 @@
 #include "core/strings.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/type2_text.h"
 #include "sdk/sdk_helper.h"
 #include "sdk/vardec.h"
-#include "sdk/msgapi/type2_text.h"
 #include "gtest/gtest.h"
 
 #include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -62,8 +67,8 @@ protected:
 
   template <typename T> void WriteRecords(const std::string& fn, const std::vector<T>& records) {
     File f(data_path(fn));
-    ASSERT_TRUE(f.Open(File::modeBinary | File::modeCreateFile | File::modeTruncate |
-                       File::modeReadWrite));
+    ASSERT_TRUE(
+        f.Open(File::modeBinary | File::modeCreateFile | File::modeTruncate | File::modeReadWrite));
     f.Write(records.data(), records.size() * sizeof(T));
   }
 
@@ -219,13 +224,12 @@ TEST_F(Type2PackTest, Email_DamagedText) {
   EXPECT_EQ("Good", ReadText("email.dat", after[3].msg));
 }
 
-TEST_F(Type2PackTest, Email_CantReplace_ChangesNothing) {
+TEST_F(Type2PackTest, Email_CantCreate_ChangesNothing) {
   (void)SaveText("email.dat", "UNUSED");
   const auto one = SaveText("email.dat", "One");
   WriteRecords<mailrec>("email.dat", {Mail("one", one)});
   const auto size = File(text_path("email.dat")).length();
-  // The old text can't be moved out of the way.
-  std::filesystem::create_directories(FilePath(text_path("email.dat.old"), "x"));
+  std::filesystem::create_directories(FilePath(text_path("email.dat.new"), "x"));
 
   EXPECT_FALSE(pack_email(helper.config(), false));
   EXPECT_EQ(size, File(text_path("email.dat")).length());
@@ -233,8 +237,94 @@ TEST_F(Type2PackTest, Email_CantReplace_ChangesNothing) {
   ASSERT_EQ(1u, after.size());
   EXPECT_EQ(one.stored_as, after[0].msg.stored_as);
   EXPECT_FALSE(File::Exists(data_path("email.dat.new")));
+}
+
+// The last pack was killed after it replaced the text, and before it replaced the data file.
+TEST_F(Type2PackTest, Email_LastPackDidNotFinish) {
+  const auto old_text = text_path("email.dat.old");
+  (void)SaveText("email.dat", "UNUSED");
+  const auto one = SaveText("email.dat", "One");
+  WriteRecords<mailrec>("email.dat", {Mail("one", one)});
+  ASSERT_TRUE(File::Rename(text_path("email.dat"), old_text));
+  (void)SaveText("email.dat", "One");
+  WriteRecords<mailrec>("email.dat.new", {Mail("one", {2, 1})});
+
+  // It keeps refusing, and says how to get the text back.
+  for (auto i = 0; i < 2; i++) {
+    const auto r = pack_email(helper.config(), false);
+    ASSERT_FALSE(r);
+    EXPECT_TRUE(r.error().contains(StrCat("Rename ", old_text.string()))) << r.error();
+  }
+
+  ASSERT_TRUE(File::Rename(old_text, text_path("email.dat")));
+  const auto r = pack_email(helper.config(), false);
+  ASSERT_TRUE(r) << r.error();
+  const auto after = ReadRecords<mailrec>("email.dat");
+  ASSERT_EQ(1u, after.size());
+  EXPECT_EQ("One", ReadText("email.dat", after[0].msg));
+}
+
+// The last pack was killed after it replaced both files, so the old text isn't needed.
+TEST_F(Type2PackTest, Email_LastPackLeftOldText) {
+  const auto old_text = text_path("email.dat.old");
+  const auto one = SaveText("email.dat", "One");
+  WriteRecords<mailrec>("email.dat", {Mail("one", one)});
+  ASSERT_TRUE(File::Copy(text_path("email.dat"), old_text));
+
+  const auto r = pack_email(helper.config(), false);
+  ASSERT_FALSE(r);
+  EXPECT_TRUE(r.error().contains(StrCat("Delete ", old_text.string()))) << r.error();
+  EXPECT_TRUE(File::Exists(old_text));
+}
+
+#ifndef _WIN32
+TEST_F(Type2PackTest, Email_KeepsOwnerAndMode) {
+  WriteRecords<mailrec>("email.dat", {Mail("one", SaveText("email.dat", "One"))});
+  const auto data = data_path("email.dat");
+  const auto text = text_path("email.dat");
+  ASSERT_EQ(0, chmod(data.c_str(), 0660));
+  ASSERT_EQ(0, chmod(text.c_str(), 0600));
+  const auto is_root = geteuid() == 0;
+  if (is_root) {
+    ASSERT_EQ(0, chown(data.c_str(), 1234, 2345));
+    ASSERT_EQ(0, chown(text.c_str(), 1234, 2345));
+  }
+
+  const auto r = pack_email(helper.config(), false);
+  ASSERT_TRUE(r) << r.error();
+  struct stat data_stat {};
+  struct stat text_stat {};
+  ASSERT_EQ(0, stat(data.c_str(), &data_stat));
+  ASSERT_EQ(0, stat(text.c_str(), &text_stat));
+  EXPECT_EQ(0660u, data_stat.st_mode & 07777);
+  EXPECT_EQ(0600u, text_stat.st_mode & 07777);
+  if (is_root) {
+    for (const auto& s : {data_stat, text_stat}) {
+      EXPECT_EQ(1234u, s.st_uid);
+      EXPECT_EQ(2345u, s.st_gid);
+    }
+  }
+}
+#endif
+
+#ifdef __linux__
+// Reading the start of /proc/self/mem is an error, not the end of the file.
+TEST_F(Type2PackTest, Email_ReadError_ChangesNothing) {
+  const mailrec before = Mail("one", {2, 1});
+  WriteRecords<mailrec>("email.dat", {before});
+  std::filesystem::create_symlink("/proc/self/mem", text_path("email.dat"));
+
+  const auto r = pack_email(helper.config(), false);
+  ASSERT_FALSE(r);
+  EXPECT_TRUE(r.error().starts_with("Unable to read")) << r.error();
+  EXPECT_TRUE(std::filesystem::is_symlink(text_path("email.dat")));
+  const auto after = ReadRecords<mailrec>("email.dat");
+  ASSERT_EQ(1u, after.size());
+  EXPECT_EQ(0, memcmp(&before, &after[0], sizeof(mailrec)));
+  EXPECT_FALSE(File::Exists(data_path("email.dat.new")));
   EXPECT_FALSE(File::Exists(text_path("email.dat.new")));
 }
+#endif
 
 TEST_F(Type2PackTest, Email_NoTextFile_Fails) {
   WriteRecords<mailrec>("email.dat", {Mail("one", {2, 1})});
