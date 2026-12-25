@@ -145,13 +145,13 @@ int Main(CommandLine& cmdline) {
   // console handler without interrupting select) exits within a second.
   SocketSet sockets(std::chrono::seconds(1));
   if (c.telnet_port > 0) {
-    sockets.add(c.telnet_port, telnet_or_ssh_fn, "TELNET");
+    sockets.add(c.telnet_port, telnet_or_ssh_fn, "TELNET", c.ipv6);
   }
   if (c.ssh_port > 0) {
-    sockets.add(c.ssh_port, telnet_or_ssh_fn, "SSH");
+    sockets.add(c.ssh_port, telnet_or_ssh_fn, "SSH", c.ipv6);
   }
   if (c.binkp_port > 0) {
-    sockets.add(c.binkp_port, binkp_fn, "BINKP");
+    sockets.add(c.binkp_port, binkp_fn, "BINKP", c.ipv6);
   }
 
   if (!SwitchToNonRootUser(wwiv_user)) {

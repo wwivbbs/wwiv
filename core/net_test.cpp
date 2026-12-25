@@ -20,7 +20,9 @@
 
 #include "core/net.h"
 #include "core/socket_connection.h"
+#include "core/socket_exceptions.h"
 #include <chrono>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -82,6 +84,20 @@ TEST_F(NetTest, Rfc1918_Malformed) {
   ASSERT_FALSE(is_rfc1918_private_address(""));
   ASSERT_FALSE(is_rfc1918_private_address("1.2.3.4.5"));
   ASSERT_FALSE(is_rfc1918_private_address("Geddy Lee"));
+}
+
+TEST_F(NetTest, PrivateAddress) {
+  EXPECT_TRUE(is_private_address("192.168.1.2"));
+  EXPECT_FALSE(is_private_address("8.8.8.8"));
+  EXPECT_TRUE(is_private_address("fc00::1"));
+  EXPECT_TRUE(is_private_address("fdff:1:2::3"));
+  EXPECT_TRUE(is_private_address("fe80::1"));
+  EXPECT_TRUE(is_private_address("febf::1"));
+  EXPECT_FALSE(is_private_address("fec0::1"));
+  EXPECT_FALSE(is_private_address("fc::1"));
+  EXPECT_FALSE(is_private_address("2001:db8::1"));
+  EXPECT_FALSE(is_private_address("::1"));
+  EXPECT_FALSE(is_private_address(""));
 }
 
 #ifndef _WIN32
@@ -155,6 +171,57 @@ TEST_F(NetTest, CreateListenSocket_IsCloseOnExec) {
   const auto flags = fcntl(h.get(), F_GETFD);
   ASSERT_NE(-1, flags);
   EXPECT_TRUE(flags & FD_CLOEXEC);
+}
+
+namespace {
+
+int port_of(SOCKET sock) {
+  sockaddr_storage a{};
+  socklen_t size = sizeof(a);
+  EXPECT_EQ(0, getsockname(sock, reinterpret_cast<sockaddr*>(&a), &size));
+  return ntohs(a.ss_family == AF_INET6 ? reinterpret_cast<sockaddr_in6*>(&a)->sin6_port
+                                       : reinterpret_cast<sockaddr_in*>(&a)->sin_port);
+}
+
+} // namespace
+
+TEST_F(NetTest, RemotePeer_IPv4) {
+  const SocketHandle listener(CreateListenSocket(0));
+  const auto conn = Connect("127.0.0.1", port_of(listener.get()));
+  const SocketHandle s(accept(listener.get(), nullptr, nullptr));
+  EXPECT_EQ("127.0.0.1", GetRemotePeerAddress(s.get()));
+  EXPECT_TRUE(GetRemotePeerHostname(s.get()));
+}
+
+TEST_F(NetTest, RemotePeer_IPv6) {
+  SocketHandle listener;
+  std::unique_ptr<SocketConnection> conn;
+  try {
+    listener.reset(CreateListenSocket(0, ip_version_t::v6));
+    conn = Connect("::1", port_of(listener.get()));
+  } catch (const socket_error& e) {
+    GTEST_SKIP() << "No IPv6 here: " << e.what();
+  }
+  const SocketHandle s(accept(listener.get(), nullptr, nullptr));
+  EXPECT_EQ("::1", GetRemotePeerAddress(s.get()));
+  EXPECT_TRUE(GetRemotePeerHostname(s.get()));
+}
+
+// So an IPv4 caller's socket is always a plain IPv4 one.
+TEST_F(NetTest, CreateListenSocket_BothOnOnePort) {
+  const SocketHandle v4(CreateListenSocket(0));
+  try {
+    const SocketHandle v6(CreateListenSocket(port_of(v4.get()), ip_version_t::v6));
+    EXPECT_EQ(port_of(v4.get()), port_of(v6.get()));
+  } catch (const socket_error& e) {
+    GTEST_SKIP() << "No IPv6 here: " << e.what();
+  }
+}
+
+TEST_F(NetTest, RemotePeer_NotAnIpSocket) {
+  const auto [a, b] = make_socketpair();
+  const SocketHandle ha(a), hb(b);
+  EXPECT_FALSE(GetRemotePeerAddress(a));
 }
 
 static bool is_nonblocking(int fd) { return (fcntl(fd, F_GETFL) & O_NONBLOCK) != 0; }

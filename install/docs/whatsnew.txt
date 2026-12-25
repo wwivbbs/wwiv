@@ -162,6 +162,20 @@ What's New in WWIV 5.10.0 (2026)
 * wwivd: in goodip.txt and badip.txt, a comment can follow the address
   directly (1.2.3.4#note) or after a tab, and lines starting with # are
   comments. Such addresses used to be ignored.
++ wwivd takes telnet, SSH and BinkP calls over IPv6 too, when the computer
+  has it. Set "Use IPv6?" to No under wwivd in wwivconfig to turn it off.
+  - Check that your firewall's IPv6 rules allow only what you want.
+  - goodip.txt and badip.txt can have IPv6 addresses, and networks written
+    as 2001:db8:1:2::/64. Auto-blocking and the limit on calls at once count
+    a whole /64 as one caller, since a home usually has that many.
+  - Country blocking only knows IPv4 addresses.
++ wwivd: the telnet command of a matrix entry can be @rlogin:HOST[:PORT] to
+  send callers to another system with rlogin, like @telnet: (#1594, #1421).
+  The port is 513 if you leave it out. @rlogin:USER@HOST also sends a user
+  name; without it, the other system asks. It doesn't work as an SSH command.
+* wwivd: @telnet: tells the caller when it can't connect, works with an IPv6
+  address (@telnet:[2001:db8::1]:23), and works when the entry is set to use
+  pipes.
 - wwivd: the use_dns_rbl and dns_rbl_server settings in wwivd.json are
   gone. They never did anything.
 * WWIVnet: connection costs below 1 in connect.net (such as 0.10) are no

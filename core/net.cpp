@@ -19,6 +19,7 @@
 #include "core/net.h"
 
 // Put these before the windows and os/2 includes. This was barfing on Win64
+#include "core/ip_address.h"
 #include "core/log.h"
 #include "core/scope_exit.h"
 #include "core/socket_exceptions.h"
@@ -61,6 +62,10 @@
 #endif  // __OS2__
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <vector>
@@ -81,33 +86,47 @@ bool InitializeSockets() {
   return true;
 }
 
-std::optional<std::string> GetRemotePeerAddress(SOCKET socket) {
-  sockaddr_in addr{};
-  socklen_t nAddrSize = sizeof(sockaddr);
+/** The address in addr, with an IPv4-mapped IPv6 address as plain IPv4. */
+static std::optional<std::string> AddressToString(const sockaddr_storage& addr) {
+  char buf[INET6_ADDRSTRLEN]{};
+  if (addr.ss_family == AF_INET) {
+    const auto* a = reinterpret_cast<const sockaddr_in*>(&addr);
+    if (!inet_ntop(AF_INET, &a->sin_addr, buf, sizeof(buf))) {
+      return std::nullopt;
+    }
+    return buf;
+  }
+#ifndef __OS2__
+  if (addr.ss_family == AF_INET6) {
+    std::array<uint8_t, 16> bytes{};
+    memcpy(bytes.data(), &reinterpret_cast<const sockaddr_in6*>(&addr)->sin6_addr, bytes.size());
+    return ip_address(bytes).to_string();
+  }
+#endif // __OS2__
+  return std::nullopt;
+}
 
-  const auto result = getpeername(socket, reinterpret_cast<sockaddr*>(&addr), &nAddrSize);
-  if (result == -1) {
+std::optional<std::string> GetRemotePeerAddress(SOCKET socket) {
+  sockaddr_storage addr{};
+  socklen_t size = sizeof(addr);
+  if (getpeername(socket, reinterpret_cast<sockaddr*>(&addr), &size) == -1) {
     return std::nullopt;
   }
-
-  char buf[255];
-  std::string ip = inet_ntop(addr.sin_family, &addr.sin_addr, buf, sizeof(buf));
-  return ip;
+  return AddressToString(addr);
 }
 
 std::optional<std::string> GetRemotePeerHostname(SOCKET socket) {
-  sockaddr_in addr{};
-  socklen_t nAddrSize = sizeof(sockaddr);
+  sockaddr_storage addr{};
+  socklen_t size = sizeof(addr);
 
   char host[1024];
   char service[81];
 
-  if (getpeername(socket, reinterpret_cast<sockaddr*>(&addr), &nAddrSize) == -1) {
+  if (getpeername(socket, reinterpret_cast<sockaddr*>(&addr), &size) == -1) {
     return std::nullopt;
   }
 
-  // pretend sa is full of good information about the host and port...
-  if (getnameinfo(reinterpret_cast<sockaddr*>(&addr), sizeof(addr), host, sizeof(host), service,
+  if (getnameinfo(reinterpret_cast<sockaddr*>(&addr), size, host, sizeof(host), service,
                   sizeof(service), 0) != 0) {
     return std::nullopt;
   }
@@ -123,12 +142,18 @@ static void SetCloseOnExec(SOCKET sock) {
 }
 #endif
 
-SOCKET CreateListenSocket(int port) {
-  struct sockaddr_in my_addr{};
-  memset(&my_addr, 0, sizeof(sockaddr_in));
+SOCKET CreateListenSocket(int port, ip_version_t ip_version) {
+#ifdef __OS2__
+  if (ip_version == ip_version_t::v6) {
+    throw socket_error("There is no IPv6 on OS/2");
+  }
+  const auto family = AF_INET;
+#else
+  const auto family = ip_version == ip_version_t::v6 ? AF_INET6 : AF_INET;
+#endif // __OS2__
 
   // Closes it if one of the steps below throws.
-  SocketHandle handle(socket(AF_INET, SOCK_STREAM, 0));
+  SocketHandle handle(socket(family, SOCK_STREAM, 0));
   if (!handle) {
     throw socket_error("Unable to create socket [socket]");
   }
@@ -145,17 +170,35 @@ SOCKET CreateListenSocket(int port) {
   // Try to set nodelay.
   setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&optval), sizeof(optval));
 
-  my_addr.sin_family = AF_INET;
-  my_addr.sin_port = htons(static_cast<decltype(my_addr.sin_port)>(port));
-  memset(&(my_addr.sin_zero), 0, 8);
-  my_addr.sin_addr.s_addr = INADDR_ANY;
+  // The address is left zero, which is every one.
+  sockaddr_storage my_addr{};
+  socklen_t my_addr_size;
+#ifndef __OS2__
+  if (ip_version == ip_version_t::v6) {
+    // Otherwise it would take the port for IPv4 as well on some systems.
+    if (setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char*>(&optval),
+                   sizeof(optval)) == -1) {
+      throw socket_error("Unable to create socket [IPV6_V6ONLY]");
+    }
+    auto* a = reinterpret_cast<sockaddr_in6*>(&my_addr);
+    a->sin6_family = AF_INET6;
+    a->sin6_port = htons(static_cast<uint16_t>(port));
+    my_addr_size = sizeof(sockaddr_in6);
+  } else
+#endif // __OS2__
+  {
+    auto* a = reinterpret_cast<sockaddr_in*>(&my_addr);
+    a->sin_family = AF_INET;
+    a->sin_port = htons(static_cast<uint16_t>(port));
+    my_addr_size = sizeof(sockaddr_in);
+  }
 
 #if defined(__unix__)
   // Listening sockets must never be inherited by the BBS or other children.
   SetCloseOnExec(sock);
 #endif
 
-  if (bind(sock, reinterpret_cast<sockaddr*>(&my_addr), sizeof(my_addr)) == -1) {
+  if (bind(sock, reinterpret_cast<sockaddr*>(&my_addr), my_addr_size) == -1) {
     const auto msg =
         StrCat("Error binding to socket, make sure nothing else is listening on port: ", port,
                "; errno: ", errno);
@@ -213,6 +256,14 @@ bool is_rfc1918_private_address(const std::string& ip) {
   return false;
 }
 
+bool is_private_address(const std::string& ip) {
+  if (ip.find(':') == std::string::npos) {
+    return is_rfc1918_private_address(ip);
+  }
+  const auto first = std::strtoul(ip.c_str(), nullptr, 16);
+  return (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80;
+}
+
 /**
  * DBSRBL uses a special format for the IP addresses, so this function
  * maps the FQDN a.b.c.d to d.c.b.a.rbl_address so it may be used to
@@ -259,8 +310,8 @@ void SocketHandle::reset(SOCKET sock) noexcept {
  * whoever hands it to a child must pass it explicitly.
  */
 static SOCKET AcceptClient(SOCKET listen_sock) {
-  socklen_t addr_size = sizeof(sockaddr_in);
-  sockaddr_in saddr{};
+  sockaddr_storage saddr{};
+  socklen_t addr_size = sizeof(saddr);
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) ||  \
     defined(__DragonFly__)
   // Set close-on-exec atomically, so a child spawned by another thread
@@ -292,6 +343,18 @@ bool SetBlockingMode(SOCKET sock) {
   }
   return fcntl(sock, F_SETFL, flags & ~O_NONBLOCK) != -1;
 #endif // _WIN32
+}
+
+bool SendAll(SOCKET sock, const char* data, int size) {
+  while (size > 0) {
+    const auto n = send(sock, data, size, 0);
+    if (n <= 0) {
+      return false;
+    }
+    data += n;
+    size -= static_cast<int>(n);
+  }
+  return true;
 }
 
 std::optional<std::vector<SOCKET>> WaitForInput(std::span<const SOCKET> socks,
@@ -376,14 +439,27 @@ SocketSet::SocketSet(std::chrono::milliseconds timeout)
 
 SocketSet::~SocketSet() = default;
 
-bool SocketSet::add(int port, const socketset_accept_fn& fn, const std::string& description) {
+void SocketSet::add_socket(SOCKET sock, int port, const socketset_accept_fn& fn) {
+  socket_fn_map_.emplace(sock, fn);
+  socket_port_map_.emplace(sock, port);
+}
+
+bool SocketSet::add(int port, const socketset_accept_fn& fn, const std::string& description,
+                    bool ipv6) {
   auto s = CreateListenSocket(port);
   if (s == INVALID_SOCKET) {
     return false;
   }
   LOG(INFO) << "Listening to " << description << " on port: " << port;
-  socket_fn_map_.emplace(s, fn);
-  socket_port_map_.emplace(s, port);
+  add_socket(s, port, fn);
+  if (ipv6) {
+    try {
+      add_socket(CreateListenSocket(port, ip_version_t::v6), port, fn);
+      LOG(INFO) << "Listening to " << description << " on port: " << port << " (IPv6)";
+    } catch (const socket_error& e) {
+      LOG(INFO) << "Not listening to " << description << " for IPv6: " << e.what();
+    }
+  }
   return true;
 }
 

@@ -105,3 +105,14 @@ TEST(ConcurrentConnectionsTest, ExtraRelease) {
   EXPECT_TRUE(c.acquire("1.1.1.1"));
   EXPECT_FALSE(c.acquire("1.1.1.1"));
 }
+
+#ifndef __OS2__
+TEST(ConcurrentConnectionsTest, IPv6CountsTheNetwork) {
+  ConcurrentConnections c(1);
+  EXPECT_TRUE(c.acquire("2001:db8:1:2::1"));
+  EXPECT_FALSE(c.acquire("2001:db8:1:2::2"));
+  EXPECT_TRUE(c.acquire("2001:db8:1:3::1"));
+  c.release("2001:db8:1:2::1");
+  EXPECT_TRUE(c.acquire("2001:db8:1:2::2"));
+}
+#endif

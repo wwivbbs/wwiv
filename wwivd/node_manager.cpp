@@ -25,6 +25,7 @@
 #include "core/log.h"
 #include "core/stl.h"
 #include "fmt/format.h"
+#include "wwivd/ips.h"
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -116,7 +117,7 @@ bool NodeManager::update_nodes() {
     n.user_number = inst.user_number();
     if (n.connected) {
       n.description = inst.location_description();
-      n.connection_time = inst.started().to_time_t();
+      n.connection_time = inst.started().to_system_clock();
     }
   }
   return true;
@@ -222,7 +223,7 @@ std::optional<int> NodeManager::AcquireNode(const std::string& peer) {
       e.second.type = type_;
       e.second.peer = peer;
       auto const now = std::chrono::system_clock::now();
-      e.second.connection_time = std::chrono::system_clock::to_time_t(now);
+      e.second.connection_time = now;
       e.second.description = "Connecting...";
       return e.second.node;
     }
@@ -250,7 +251,8 @@ bool NodeManager::ReleaseNode(int node) {
 ConcurrentConnections::ConcurrentConnections(int max_num) : max_num_(max_num) {}
 ConcurrentConnections::~ConcurrentConnections() = default;
 
-bool ConcurrentConnections::acquire(const std::string& peer) {
+bool ConcurrentConnections::acquire(const std::string& address) {
+  const auto peer = IpBlockKey(address);
   VLOG(1) << "ConcurrentConnections::acquire: " << peer;
   std::lock_guard<std::mutex> lock(connection_mu_);
   const auto cur = map_[peer];
@@ -263,7 +265,8 @@ bool ConcurrentConnections::acquire(const std::string& peer) {
   return false;
 }
 
-bool ConcurrentConnections::release(const std::string& peer) {
+bool ConcurrentConnections::release(const std::string& address) {
+  const auto peer = IpBlockKey(address);
   std::lock_guard<std::mutex> lock(connection_mu_);
   const auto cur = map_[peer] - 1;
   if (cur > 0) {
