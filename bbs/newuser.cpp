@@ -1368,6 +1368,9 @@ void newuser() {
     a()->Hangup();
     return;
   }
+  // Load the record that was just created, so later writes can tell what a
+  // sysop changed in it.
+  a()->ReadCurrentUser(usernum);
   if (usernum == 1) {
     // This is the #1 sysop record. Tell the sysop thank you and
     // update his user record with: s255/d255/r0
@@ -1377,10 +1380,7 @@ void newuser() {
     user->dsl(255);
     user->restriction(0);
   }
-  // Set the user number on the session and also on this User instance
-  // since it hasn't been loaded nor saved from the UserManager yet.
   a()->sess().user_num(usernum);
-  a()->user()->user_number_ = usernum;
 
   WriteNewUserInfoToSysopLog();
   ssm(1) << "You have a new user: " << a()->user()->name() << " #" << a()->sess().user_num();
