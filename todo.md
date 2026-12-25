@@ -20,6 +20,8 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [ ] Make a SideMenu class so we don't need statics in the `side_menu` method.
 - [ ] Redo `readmail(...)`. It's a friggin mess. (See `todo-claude.md` #1, email.)
 - [ ] Make a nightly event, or fix the check for mail forwarded to a deleted user, and then fix that.
+- [ ] `handle_inst_msg` in `instmsg.cpp` has its two message types swapped: a whisper or page from a user is shown as "[SYSTEM ANNOUNCEMENT]", and system messages are shown as from a user. WWIV 4.30 has them the other way around. `network2/email.cpp` sends its new mail notice as a user message, so change that too.
+- [ ] Inserting or deleting a dir or sub at a position that's a multiple of 32 (including 0) leaves some users' scan flags wrong. The masks in `diredit.cpp` and `subedit.cpp` shift by 32, which is undefined and is no shift at all on x86.
 
 ### `wwivutil fix` checks to add
 

@@ -227,6 +227,7 @@ if (WWIV_BUILD_TESTS)
       bbs_helper.cpp
       bbs_macro_context_test.cpp
       batch_test.cpp
+      chat_test.cpp
       bbslist_test.cpp
       bputs_test.cpp
       bputch_test.cpp
@@ -253,6 +254,7 @@ if (WWIV_BUILD_TESTS)
       received_files_test.cpp
       reload_subs_test.cpp
       sr_test.cpp
+      subreq_test.cpp
       stuffin_test.cpp
       trashcan_test.cpp
       utility_test.cpp
