@@ -59,8 +59,8 @@ Finished phases (1 and 3) are in `docs/done/todo-wwivd.md`.
   - [x] `/instances` (`update_nodes`) overwrote the flag `AcquireNode` used, so polling it could free a node in use. `NodeStatus::acquired` is separate now.
 - [x] **#1656: ANSI before the mailer prompt.** Run `check_ansi()` once before `DoMailerMode`. Show `gfiles/wwivd_mailer.{ans,msg}` if present, with an optional countdown at a sysop-chosen X/Y. (Also per-second frames, an expired screen, and the time to wait, all set in wwivconfig's "Fake Mailer Settings".)
 - [x] `@telnet:` and `SocketSet` use `poll()` except on Windows and OS/2, since fds ≥ `FD_SETSIZE` are undefined behaviour with `select()`. (`WaitForInput` in `core/net`; an `fd_set` on Windows is a list of sockets, so it doesn't have that limit.) (#1915)
-- [x] **#1594 / #1421: proxy targets.** `@telnet:` and `@rlogin:` (`wwivd/proxy.h`). For rlogin, wwivd answers the caller's telnet commands itself, since rlogin is plain 8 bit data. A Unix `rlogind` only takes calls from ports below 1024, which wwivd doesn't use; BBSes don't check. (#PRNUM)
-- [x] **IPv6.** Each port gets a second, IPv6-only listening socket, so IPv4 callers still have plain IPv4 sockets, which doors may expect. An address counts as its /64 for auto-blocking and limits (`IpBlockKey`). Country blocking skips IPv6 callers. (#PRNUM)
+- [x] **#1594 / #1421: proxy targets.** `@telnet:` and `@rlogin:` (`wwivd/proxy.h`). For rlogin, wwivd answers the caller's telnet commands itself, since rlogin is plain 8 bit data. A Unix `rlogind` only takes calls from ports below 1024, which wwivd doesn't use; BBSes don't check. (#1920)
+- [x] **IPv6.** Each port gets a second, IPv6-only listening socket, so IPv4 callers still have plain IPv4 sockets, which doors may expect. An address counts as its /64 for auto-blocking and limits (`IpBlockKey`). Country blocking skips IPv6 callers. (#1920)
 
 ### Phase 6: modern C++ cleanups
 
@@ -69,10 +69,10 @@ Finished phases (1 and 3) are in `docs/done/todo-wwivd.md`.
 - [x] `status_line_t`'s fields are initialised (`NodeStatus`'s already were). (#1915)
 - [x] `std::erase_if` in the AutoBlocker cleanup, and lambdas instead of `std::bind`. (`nodes_used` already used `count_if`, and `char cmdstr[4000]` was already gone.) (#1915)
 - [x] `ParseIpFile` and the good/bad IP lists share `ParseIpLine`, which handles `#` comments and `1.2.3.4#note`. (#1915)
-- [x] `fmt::format` instead of `ostringstream` in `wwivd_non_http.cpp` and `wwivd_unix.cpp`, and `time_point` in `NodeStatus`. (#PRNUM)
+- [x] `fmt::format` instead of `ostringstream` in `wwivd_non_http.cpp` and `wwivd_unix.cpp`, and `time_point` in `NodeStatus`. (#1920)
 
 ### Phase 7: tests and the HTTP endpoints
 
 - [x] `ips_test.cpp` split out of `wwivd_non_http_test.cpp`. Tests for `NodeManager`, `ConcurrentConnections`, `CreateCommandLine`, `ParseIpLine`, `ParseLastOnFile`, and the JSON handlers. The handler tests found that a CP437 name made `/laston` fail, since JSON must be UTF-8 (`JsonText`). (#1915)
 - [x] `http_address` defaults to `127.0.0.1`, also when it's empty. A failed listen is logged, and response bodies aren't. (#1915)
-- [x] A test for the `/sysop` handler. (#PRNUM)
+- [x] A test for the `/sysop` handler. (#1920)
