@@ -233,17 +233,9 @@ function(wwiv_copy_runtime_dlls target)
   if (NOT WIN32)
     return()
   endif()
-  if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.21")
-    set(dlls "$<TARGET_RUNTIME_DLLS:${target}>")
-  elseif (TARGET cryptlib)
-    # Older CMake has no $<TARGET_RUNTIME_DLLS>; cryptlib is the one we need.
-    set(dlls "$<TARGET_FILE:cryptlib>")
-  else()
-    return()
-  endif()
   add_custom_command(
     TARGET ${target} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${dlls} "$<TARGET_FILE_DIR:${target}>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_RUNTIME_DLLS:${target}>" "$<TARGET_FILE_DIR:${target}>"
     COMMAND_EXPAND_LISTS
     COMMENT "Copying runtime DLLs next to ${target}"
   )

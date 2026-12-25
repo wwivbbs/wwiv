@@ -234,6 +234,16 @@ What's New in WWIV 5.10.0 (2026)
   an assertion instead of carrying on with bad data. Release builds and the
   release packages are unchanged. The new linux-asan preset builds with
   AddressSanitizer and UndefinedBehaviorSanitizer.
+* The voting booth now counts votes. It saved who voted for what, but not
+  the number of votes for each answer, so the results always showed 0%.
+  To add the votes from before this version, run wwivutil votes recount
+  once, right after you upgrade and before you bring the BBS back up. You can also pick answers 10 and up now, and
+  deleting a user no longer makes the number of votes jump to 65535.
++ wwivutil votes recount sets the number of votes for each answer from the
+  user records. It makes a backup of voting.dat first, unless you add
+  --backup=N.
+* VotePrint starts gfiles/voting.txt with the date instead of the file's
+  own name, and no longer leaves the end of a longer, older report in it.
 * The ListPlus search help (gfiles/lpsearch) is now lpsearch.msg instead of
   lpsearch.ans. The old .ans drew its box by relying on the terminal
   wrapping at column 80, so it came out garbled in a wider window (#1870).

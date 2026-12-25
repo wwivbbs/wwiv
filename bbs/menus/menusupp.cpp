@@ -402,7 +402,7 @@ void ListUsers() {
 void Vote() {
   if (GuestCheck()) {
     write_inst(INST_LOC_VOTE, 0, INST_FLAGS_NONE);
-    vote();
+    vote(a()->context());
   }
 }
 
@@ -556,7 +556,7 @@ void MemoryStatus() {
 void InitVotes() {
   write_inst(INST_LOC_VOTE, 0, INST_FLAGS_NONE);
   sysoplog("@ Ran Ivotes");
-  ivotes();
+  ivotes(a()->context());
 }
 
 void ReadLog() {
@@ -584,7 +584,7 @@ void TextEdit() {
 
 void VotePrint() {
   write_inst(INST_LOC_VOTEPRINT, 0, INST_FLAGS_NONE);
-  voteprint();
+  voteprint(a()->context());
 }
 
 void YesterdaysLog() {
