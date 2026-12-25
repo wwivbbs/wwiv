@@ -106,6 +106,7 @@ template <class Archive>
 void serialize(Archive & ar, wwivd_config_t &a) {
   SERIALIZE(a, telnet_port);
   SERIALIZE(a, ssh_port);
+  SERIALIZE(a, ipv6);
   SERIALIZE(a, binkp_port);
   SERIALIZE(a, binkp_cmd);
   SERIALIZE(a, do_network_callouts);

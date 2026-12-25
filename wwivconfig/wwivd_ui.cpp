@@ -366,6 +366,8 @@ void wwivd_ui(const Config& config) {
   items.add(new Label("BinkP Port:"),
             new NumberEditItem<int>(&c.binkp_port),
             "BINKP Server Port Number (or -1 to disable).", 1, y);
+  items.add(new Label("Use IPv6?"), new BooleanEditItem(&c.ipv6),
+            "Take calls over IPv6 too, if this computer has it.", 3, y);
   y++;
   items.add(new Label("Fake Mailer?"), new BooleanEditItem(&c.blocking.mailer_mode), 
     "Emulate legacy FTN mailer with a 'Press <ESC> for BBS' prompt as a captcha.", 1, y);
