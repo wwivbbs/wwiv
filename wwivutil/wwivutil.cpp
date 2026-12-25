@@ -37,6 +37,7 @@
 #include "wwivutil/print/print.h"
 #include "wwivutil/status/status.h"
 #include "wwivutil/subs/subs.h"
+#include "wwivutil/votes/votes.h"
 #include <algorithm>
 #include <memory>
 #include <vector>
@@ -82,6 +83,7 @@ public:
       Add(std::make_unique<StatusCommand>());
       Add(std::make_unique<SubsCommand>());
       Add(std::make_unique<UsersCommand>());
+      Add(std::make_unique<VotesCommand>());
       if (!cmdline_.Parse()) {
         return 1;
       }

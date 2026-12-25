@@ -11,6 +11,7 @@ set(WWIVD_SOURCES
 	nets.cpp
     node_manager.cpp
     node_process.cpp
+    proxy.cpp
     sessions.cpp
     signals.cpp
     wwivd_http.cpp
@@ -58,6 +59,7 @@ if (WWIV_BUILD_TESTS)
     nets_test.cpp
     node_manager_test.cpp
     node_process_test.cpp
+    proxy_test.cpp
     sessions_test.cpp
     wwivd_http_test.cpp
     wwivd_non_http_test.cpp

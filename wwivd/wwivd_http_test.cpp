@@ -18,6 +18,7 @@
 #include "wwivd/wwivd_http.h"
 
 #include "core/clock.h"
+#include "core/datafile.h"
 #include "core/file.h"
 #include "core/test/file_helper.h"
 #include "core/textfile.h"
@@ -25,6 +26,8 @@
 #include "gtest/gtest.h"
 #include "httplib.h"
 #include "sdk/config.h"
+#include "sdk/filenames.h"
+#include "sdk/vardec.h"
 #include "sdk/wwivd_config.h"
 #include "wwivd/connection_data.h"
 #include "wwivd/ips.h"
@@ -251,4 +254,28 @@ TEST_F(HttpHandlerTest, LastOnWithHighAscii) {
   const auto j = parse(res_);
   ASSERT_EQ(1, j["count"]);
   EXPECT_EQ("Ren\xC3\xA9 #2", j["entries"][0]["username"]);
+}
+
+TEST_F(HttpHandlerTest, Sysop) {
+  statusrec_t st{};
+  st.callstoday = 5;
+  st.callernum1 = 200;
+  st.days = 100;
+  st.activetoday = 144;
+  {
+    DataFile<statusrec_t> f(FilePath(config_.datadir(), STATUS_DAT),
+                            File::modeBinary | File::modeReadWrite | File::modeCreateFile);
+    ASSERT_TRUE(f.Write(&st));
+  }
+  write(FilePath(config_.gfilesdir(), "laston.txt"),
+        with_city(1, "First #2") + "\r\n" + with_city(2, "Ren\x82 #3") + "\r\n");
+  SysopHandler(&data_, req_, res_);
+  const auto j = parse(res_);
+  EXPECT_EQ(5, j["calls_today"]);
+  EXPECT_EQ(200, j["total_calls"]);
+  EXPECT_EQ("2.00", j["call_day_ratio"]);
+  EXPECT_EQ("10.00", j["mins_used_today_percent"]);
+  EXPECT_EQ("Ren\xC3\xA9 #3", j["last_user"]);
+  EXPECT_EQ("Not Available", j["chat_status"]);
+  EXPECT_EQ(0, j["feedback_waiting"]);
 }

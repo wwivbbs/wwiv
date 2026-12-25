@@ -170,6 +170,21 @@ What's New in WWIV 5.10.0 (2026)
 * wwivd: in goodip.txt and badip.txt, a comment can follow the address
   directly (1.2.3.4#note) or after a tab, and lines starting with # are
   comments. Such addresses used to be ignored.
++ wwivd takes telnet, SSH and BinkP calls over IPv6 too, when the computer
+  has it. Set "Use IPv6?" to No under wwivd in wwivconfig to turn it off.
+  - Check that your firewall's IPv6 rules allow only what you want.
+  - goodip.txt and badip.txt can have IPv6 addresses, and networks written
+    as 2001:db8:1:2::/64. Auto-blocking and the limit on calls at once count
+    a whole /64 as one caller, since a home usually has that many. Computers
+    on your own network still count separately for the limit.
+  - Country blocking only knows IPv4 addresses.
++ wwivd: the telnet command of a matrix entry can be @rlogin:HOST[:PORT] to
+  send callers to another system with rlogin, like @telnet: (#1594, #1421).
+  The port is 513 if you leave it out. @rlogin:USER@HOST also sends a user
+  name; without it, the other system asks. It doesn't work as an SSH command.
+* wwivd: @telnet: tells the caller when it can't connect, works with an IPv6
+  address (@telnet:[2001:db8::1]:23), and works when the entry is set to use
+  pipes.
 - wwivd: the use_dns_rbl and dns_rbl_server settings in wwivd.json are
   gone. They never did anything.
 * WWIVnet: connection costs below 1 in connect.net (such as 0.10) are no
@@ -215,6 +230,16 @@ What's New in WWIV 5.10.0 (2026)
   an assertion instead of carrying on with bad data. Release builds and the
   release packages are unchanged. The new linux-asan preset builds with
   AddressSanitizer and UndefinedBehaviorSanitizer.
+* The voting booth now counts votes. It saved who voted for what, but not
+  the number of votes for each answer, so the results always showed 0%.
+  To add the votes from before this version, run wwivutil votes recount
+  once, right after you upgrade and before you bring the BBS back up. You can also pick answers 10 and up now, and
+  deleting a user no longer makes the number of votes jump to 65535.
++ wwivutil votes recount sets the number of votes for each answer from the
+  user records. It makes a backup of voting.dat first, unless you add
+  --backup=N.
+* VotePrint starts gfiles/voting.txt with the date instead of the file's
+  own name, and no longer leaves the end of a longer, older report in it.
 * The ListPlus search help (gfiles/lpsearch) is now lpsearch.msg instead of
   lpsearch.ans. The old .ans drew its box by relying on the terminal
   wrapping at column 80, so it came out garbled in a wider window (#1870).
@@ -225,10 +250,29 @@ What's New in WWIV 5.10.0 (2026)
 * The text of mail sent to a network, including QWK replies, is now freed
   from msgs/email.dat once it's sent. It used to stay there, so the file
   grew with each one (#1908).
++ wwivutil email pack removes the text that no mail uses from
+  msgs/email.dat, such as what's left of network mail sent before this
+  version. It makes a backup first, unless you add --backup=N. Take the
+  BBS down before you run it. The backup still has the removed text.
+! wwivutil messages pack mixed up the sub's text: it threw away the packed
+  text but kept the new list of posts, so posts showed the text of other
+  posts, or none. If you packed a sub with an earlier version, its
+  .sub.backup and .dat.backup files have the sub from before that.
 * Carbon copies and private mail in QWK reply packets now follow the same
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding
   too.
+* Multi-mail can load mailing lists (*.mml in the data directory) again. It
+  looked for the file without the .mml, so it never found one.
+* Multi-mail with "Show all recipients" lists all of them again. It showed
+  only the last name on each line.
+* Editing a user in wwivconfig, with the ! validator or with wwivutil users
+  asv changes only what the sysop changed. It used to write back the whole
+  record as it was when it was opened, which could undo a password change
+  or lose the count of waiting mail. If the user is online, the change
+  reaches every node they're on, and it's no longer lost when they leave
+  Defaults or change a setting from a menu. A user who is online can no
+  longer be deleted there; logging off brought the record back (#1831).
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

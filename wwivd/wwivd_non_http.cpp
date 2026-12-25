@@ -34,6 +34,7 @@
 #include "wwivd/connection_data.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/node_process.h"
+#include "wwivd/proxy.h"
 #include "wwivd/wwivd.h"
 #include <algorithm>
 #include <cctype>
@@ -61,17 +62,15 @@ using namespace wwiv::strings;
 using namespace wwiv::os;
 
 std::string to_string(const wwivd_matrix_entry_t& e) {
-  std::ostringstream ss;
-  ss << "[" << e.key << "] " << e.name << " (" << e.description << ")";
-  return ss.str();
+  return fmt::format("[{}] {} ({})", e.key, e.name, e.description);
 }
 
 std::string to_string(const std::vector<wwivd_matrix_entry_t>& elements) {
-  std::ostringstream ss;
+  std::string out;
   for (const auto& e : elements) {
-    ss << "{" << to_string(e) << "}" << std::endl;
+    out += fmt::format("{{{}}}\n", to_string(e));
   }
-  return ss.str();
+  return out;
 }
 
 std::string CreateCommandLine(const std::string& tmpl, std::map<char, std::string> params) {
@@ -129,90 +128,6 @@ void CheckNodeSemaphores(const Config& config, NodeManager& nodes) {
   }
 }
 
-// HACK: Copied out of SocketConnection class
-// TODO(rushfan): Make this available in core::net
-bool SetNoDelayMode([[maybe_unused]] SOCKET sock, [[maybe_unused]] bool no_delay) {
-#ifdef _WIN32
-  int one = no_delay ? 1 : 0;
-  return setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&one), sizeof(one)) !=
-         SOCKET_ERROR;
-
-#else // _WIN32
-  // TODO(rushfan): set TCP_NODELAY
-  return true;
-#endif // _WIN32
-}
-
-/** Sends all of data, retrying on short writes. Returns false on error. */
-static bool send_all(SOCKET sock, const char* data, int size) {
-  while (size > 0) {
-    const auto n = send(sock, data, size, 0);
-    if (n <= 0) {
-      return false;
-    }
-    data += n;
-    size -= static_cast<int>(n);
-  }
-  return true;
-}
-
-/**
- * Proxies the caller on sock to host_port until either side closes.
- * sock is owned by the caller of this function and is not closed here.
- */
-static bool telnet_to(const std::string& host_port, int /*node_number*/, SOCKET sock) { 
-  LOG(INFO) << "telnet_to: " << host_port;
-  auto idx = host_port.find(':');
-  std::string host = host_port;
-  int port = 23;
-  if (idx != std::string::npos) {
-    host = host_port.substr(0, idx);
-    port = to_number<int>(host_port.substr(idx + 1));
-  }
-  auto out = Connect(host, port);
-  if (!out || !out->is_open()) {
-    LOG(ERROR) << "Unable to connect to: host: " << host << "; port: " << port;
-    return false;
-  }
-  SetBlockingMode(out->socket());
-  SetNoDelayMode(out->socket(), false);
-  const SOCKET socks[]{sock, out->socket()};
-  char data[1024];
-  while (out->is_open()) {
-    const auto ready = WaitForInput(socks, 5s);
-    if (!ready) {
-      break;
-    }
-
-    // We got one!
-    if (contains(*ready, out->socket())) {
-      if (auto num_read = recv(out->socket(), data, sizeof(data), 0); num_read > 0) {
-        if (!send_all(sock, data, static_cast<int>(num_read))) {
-          VLOG(1) << "telnet_to: write to in failed";
-          break;
-        }
-      } else {
-        LOG(INFO) << "Remote session closed; read returned " << num_read;
-        break;
-      }
-    }
-
-    if (contains(*ready, sock)) {
-      if (auto num_read = recv(sock, data, sizeof(data), 0); num_read > 0) {
-        if (!send_all(out->socket(), data, static_cast<int>(num_read))) {
-          VLOG(1) << "telnet_to: write to out failed";
-          break;
-        }
-      } else {
-        LOG(INFO) << "Caller closed the connection; read returned " << num_read;
-        break;
-      }
-    }
-  }
-  VLOG(1) << "TELNET Loop done;";
-  return true;
-}
-
 #if defined(WWIV_USE_PIPES)
 /**
  * Copies data between the caller's socket and the BBS's named pipes until
@@ -254,7 +169,7 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
       if (!o || o.value() <= 0) {
         break;
       }
-      if (!send_all(sock, data, o.value())) {
+      if (!SendAll(sock, data, o.value())) {
         LOG(INFO) << "socket_pipe_loop: write to caller failed; exiting.";
         return;
       }
@@ -284,7 +199,7 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
 /**
  * Runs raw_cmd for node_number. Takes ownership of sock (which may be
  * empty, e.g. in pipe mode); it is closed once the child has its own copy,
- * or when the @telnet: proxy finishes.
+ * or when the proxy (see proxy.h) finishes.
  */
 static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
                        const std::string& working_dir, const std::shared_ptr<NodeManager>& nodes,
@@ -311,8 +226,8 @@ static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
 
   VLOG(2) << "raw_cmd: " << raw_cmd;
   auto at_exit = finally([=] { nodes->ReleaseNode(node_number); });
-  if (raw_cmd.starts_with("@telnet:")) {
-    return telnet_to(raw_cmd.substr(8), node_number, sock.get());
+  if (IsProxyCommand(raw_cmd)) {
+    return RunProxy(raw_cmd, sock.get(), connection_type == ConnectionType::SSH);
   }
   const auto cmd = CreateCommandLine(raw_cmd, params);
   // From here the child has the socket, and shutdown hangs it up instead.
@@ -348,8 +263,8 @@ static bool launch_node(const Config& config, const wwivd_config_t& wc,
         LOG(WARNING) << "Unable to record node #" << node_number << "'s pid in " << sem_path;
       }
     };
-    if (bbs.data_mode != wwivd_data_mode_t::pipe) {
-      // The child gets the caller's socket directly.
+    if (bbs.data_mode != wwivd_data_mode_t::pipe || IsProxyCommand(raw_cmd)) {
+      // The child (or the proxy) gets the caller's socket directly.
       return launch_cmd(wc, raw_cmd, working_dir, nodes, node_number, std::move(sock),
                         connection_type, remote_peer, sessions, started);
     }
@@ -656,16 +571,19 @@ std::optional<wwivd_matrix_entry_t> RunMatrixMenu(SocketConnection& conn,
       if (b.require_ansi && !ansi) {
         continue;
       }
-      std::ostringstream ss;
-      ss << color(14) << b.key << color(3) << ") " << color(10) << b.name;
+      // One color() at a time: each depends on the one before.
+      auto line = StrCat(color(14), std::string(1, b.key));
+      line += StrCat(color(3), ") ");
+      line += StrCat(color(10), b.name);
       if (!b.description.empty()) {
-        ss << color(11) << "  (" << b.description << ")";
+        line += StrCat(color(11), "  (", b.description, ")");
       }
-      conn.send_line(ss.str(), d);
+      conn.send_line(line, d);
     }
-    std::ostringstream ss;
-    ss << color(14) << '!' << color(3) << ") " << color(11) << " Logoff/Quit.";
-    conn.send_line(ss.str(), d);
+    auto quit = StrCat(color(14), "!");
+    quit += StrCat(color(3), ") ");
+    quit += StrCat(color(11), " Logoff/Quit.");
+    conn.send_line(quit, d);
 
     conn.send_line("\r\n", d);
     conn.send(StrCat(color(3), "Enter Selection: "), d);
@@ -748,14 +666,16 @@ ConnectionHandler::BlockedConnectionResult ConnectionHandler::CheckForBlockedCon
   }
 
   VLOG(4) << "ConnectionHandler::CheckForBlockedConnection; (5a): " << sock;
-  if (is_rfc1918_private_address(remote_peer)) {
-    LOG(INFO) << "Allowing connection for peer from RFC1918 address space: " << remote_peer;
+  if (is_private_address(remote_peer)) {
+    LOG(INFO) << "Allowing connection for peer from private address space: " << remote_peer;
     return BlockedConnectionResult(BlockedConnectionAction::ALLOW, remote_peer);
   }
 
   VLOG(4) << "ConnectionHandler::CheckForBlockedConnection; (5b): " << sock;
-  // Check for country blocking if we have a DNS cc server defined.
-  if (b.use_dns_cc && !b.dns_cc_server.empty() && !b.dns_cc_server.ends_with("nerd.dk")) {
+  // Check for country blocking if we have a DNS cc server defined. These only
+  // know IPv4 addresses.
+  if (b.use_dns_cc && remote_peer.find(':') == std::string::npos && !b.dns_cc_server.empty() &&
+      !b.dns_cc_server.ends_with("nerd.dk")) {
     // TODO(rushfan): HACK to disable using nerd.dk which is down.
     const auto cc = get_dns_cc(remote_peer, b.dns_cc_server);
     LOG(INFO) << "Validating country code for connection on port: " << port_

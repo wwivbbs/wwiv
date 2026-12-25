@@ -1,7 +1,7 @@
 /**************************************************************************/
 /*                                                                        */
 /*                              WWIV Version 5.x                          */
-/*             Copyright (C)1998-2022, WWIV Software Services             */
+/*             Copyright (C)1998-2026, WWIV Software Services             */
 /*                                                                        */
 /*    Licensed  under the  Apache License, Version  2.0 (the "License");  */
 /*    you may not use this  file  except in compliance with the License.  */
@@ -21,90 +21,81 @@
 #include "bbs/application.h"
 #include "bbs/bbs.h"
 #include "bbs/mmkey.h"
+#include "common/context.h"
 #include "common/input.h"
 #include "common/output.h"
-#include "core/file.h"
+#include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
 #include "sdk/config.h"
-#include "sdk/filenames.h"
 #include "sdk/status.h"
-#include <string>
+#include "sdk/user.h"
+#include "sdk/votes.h"
 
-using namespace wwiv::core;
+#include <algorithm>
+#include <set>
+#include <string>
+#include <vector>
+
+using namespace wwiv::common;
+using namespace wwiv::sdk;
+using namespace wwiv::stl;
 using namespace wwiv::strings;
 
-static void print_quest(int mapp, int map[21]) {
-  votingrec v;
+// The keys that can start a two digit number, when picking a number from 1 to max with mmkey.
+static std::set<char> two_digit_keys(int max) {
+  std::set<char> keys;
+  for (auto i = 1; i <= max / 10; i++) {
+    keys.insert(static_cast<char>('0' + i));
+  }
+  return keys;
+}
 
+// Lists the questions. in_use has the number of each one in Votes.
+static void print_questions(Context& ctx, const Votes& votes, const std::vector<int>& in_use) {
   bout.cls();
-  bout.litebar(StrCat(a()->config()->system_name(), " Voting Questions"));
-  bool abort = false;
-  File voteFile(FilePath(a()->config()->datadir(), VOTING_DAT));
-  if (!voteFile.Open(File::modeReadOnly | File::modeBinary)) {
-    return;
+  bout.litebar(StrCat(ctx.config().system_name(), " Voting Questions"));
+  const auto questions = votes.questions();
+  auto abort = false;
+  auto num = 0;
+  for (const auto question_number : in_use) {
+    if (abort) {
+      break;
+    }
+    bout.bpla(fmt::sprintf("|#6%c |#2%2d|#7) |#1%s",
+                           ctx.u().votes(question_number) ? ' ' : '*', ++num,
+                           at(questions, question_number).question),
+              &abort);
   }
-
-  for (int i = 1; i <= mapp && !abort; i++) {
-    voteFile.Seek(map[i] * sizeof(votingrec), File::Whence::begin);
-    voteFile.Read(&v, sizeof(votingrec));
-
-    auto buffer = fmt::sprintf("|#6%c |#2%2d|#7) |#1%s",
-             a()->user()->votes(map[i]) ? ' ' : '*', i, v.question);
-    bout.bpla(buffer, &abort);
-  }
-  voteFile.Close();
   bout.nl();
   if (abort) {
     bout.nl();
   }
 }
 
-static bool print_question(int i, int ii) {
-  votingrec v;
-
-  File voteFile(FilePath(a()->config()->datadir(), VOTING_DAT));
-  if (!voteFile.Open(File::modeReadOnly | File::modeBinary)) {
-    return false;
-  }
-  voteFile.Seek(ii * sizeof(votingrec), File::Whence::begin);
-  voteFile.Read(&v, sizeof(votingrec));
-  voteFile.Close();
-  bool abort = false;
-
-  if (!v.numanswers) {
-    return false;
-  }
-
+// Shows a question and its results. Returns false if the user aborted it.
+static bool print_question(const vote_question_t& q, int num) {
+  auto abort = false;
   bout.cls();
-  bout.bpla(fmt::format("|#5Voting question #{}", i), &abort);
+  bout.bpla(fmt::format("|#5Voting question #{}", num), &abort);
   bout.ansic(1);
-  bout.bpla(v.question, &abort);
+  bout.bpla(q.question, &abort);
   bout.nl();
-  int t = 0;
-  voting_response vr{};
-  for (int i1 = 0; i1 < v.numanswers; i1++) {
-    vr = v.responses[i1];
-    t += vr.numresponses;
-  }
 
+  const auto num_votes = q.num_votes();
   a()->status_manager()->reload_status();
-  const auto b = fmt::sprintf("|#9Users voting: |#2%4.1f%%\r\n",
-                       static_cast<double>(t) /
-                           static_cast<double>(a()->status_manager()->user_count()) * 100.0);
-  bout.bpla(b, &abort);
-  int t1 = (t) ? t : 1;
+  const auto num_users = std::max(1, a()->status_manager()->user_count());
+  bout.bpla(fmt::sprintf("|#9Users voting: |#2%4.1f%%\r\n", num_votes * 100.0 / num_users),
+            &abort);
   bout.bpla(" |#20|#9) |#9No Comment", &abort);
-  std::set<char> odc;
-  for (int i3 = 0; i3 < v.numanswers && !abort; i3++) {
-    vr = v.responses[ i3 ];
-    if (((i3 + 1) % 10) == 0) {
-      odc.insert('0' + static_cast<char>((i3 + 1) / 10));
+  auto answer_num = 0;
+  for (const auto& answer : q.answers) {
+    if (abort) {
+      break;
     }
-    const auto l = fmt::sprintf("|#2%2d|#9) |#9%-60s   |#3%4d  |#1%5.1f%%",
-            i3 + 1, vr.response, vr.numresponses,
-            static_cast<float>(vr.numresponses) / static_cast<float>(t1) * 100.0);
-    bout.bpla(l , &abort);
+    bout.bpla(fmt::sprintf("|#2%2d|#9) |#9%-60s   |#3%4d  |#1%5.1f%%", ++answer_num, answer.text,
+                           answer.num_votes, answer.num_votes * 100.0 / std::max(1, num_votes)),
+              &abort);
   }
   bout.nl();
   if (abort) {
@@ -113,124 +104,72 @@ static bool print_question(int i, int ii) {
   return !abort;
 }
 
-static void vote_question(int i, int ii) {
-  votingrec v;
-
-  bool pqo = print_question(i, ii);
-  if (a()->user()->restrict_vote() || a()->sess().effective_sl() <= 10 || !pqo) {
+// Shows a question, and lets the user vote on it. num is its number in the list.
+static void vote_question(Context& ctx, Votes& votes, int num, int question_number) {
+  const auto q = votes.question(question_number);
+  if (!q || !print_question(*q, num)) {
+    return;
+  }
+  auto& user = ctx.u();
+  if (user.restrict_vote() || ctx.session_context().effective_sl() <= 10) {
     return;
   }
 
-  File file(FilePath(a()->config()->datadir(), VOTING_DAT));
-  if (!file.Open(File::modeReadOnly | File::modeBinary)) {
-    return;
-  }
-  file.Seek(ii * sizeof(votingrec), File::Whence::begin);
-  file.Read(&v, sizeof(votingrec));
-  file.Close();
-
-  if (!v.numanswers) {
-    return;
-  }
-
-  std::string message = "|#9Your vote: |#1";
-  if (a()->user()->votes(ii)) {
-    message.append(v.responses[ a()->user()->votes(ii) - 1 ].response);
-  } else {
-    message +=  "No Comment";
-  }
-  bout.outstr(message);
+  const auto num_answers = size_int(q->answers);
+  const auto current = user.votes(question_number);
+  bout.outstr("|#9Your vote: |#1");
+  bout.outstr(current >= 1 && current <= num_answers ? at(q->answers, current - 1).text
+                                                     : "No Comment");
   bout.nl(2);
   bout.outstr("|#5Change it? ");
   if (!bin.yesno()) {
     return;
   }
 
-  bout.print("|#5Which (0-{})? ", static_cast<int>(v.numanswers));
+  bout.print("|#5Which (0-{})? ", num_answers);
   bout.mpl(2);
-  auto empty_set = std::set<char>();
-  const auto ans = mmkey(empty_set);
-  int i1 = to_number<int>(ans);
-  if (i1 > v.numanswers) {
-    i1 = 0;
-  }
-  if (i1 == 0 && ans != "0") {
+  auto keys = two_digit_keys(num_answers);
+  const auto s = mmkey(keys);
+  const auto answer = to_number<int>(s);
+  if (answer > num_answers || (answer == 0 && s != "0")) {
     return;
   }
-
-  if (!file.Open(File::modeReadOnly | File::modeBinary)) {
-    return;
+  if (votes.vote(user, question_number, answer)) {
+    // The count is already saved. If this waited until logoff, and the user got disconnected in a
+    // crash, they could vote twice.
+    a()->WriteCurrentUser();
+  } else {
+    bout.outstr("|#6Unable to save your vote.\r\n");
   }
-  file.Seek(ii * sizeof(votingrec), File::Whence::begin);
-  file.Read(&v, sizeof(votingrec));
-
-  if (!v.numanswers) {
-    file.Close();
-    return;
-  }
-  if (a()->user()->votes(ii)) {
-    v.responses[ a()->user()->votes(ii) - 1 ].numresponses--;
-  }
-  a()->user()->votes(ii, i1);
-  if (i1) {
-    v.responses[ a()->user()->votes(ii) - 1 ].numresponses++;
-  }
-  file.Seek(ii * sizeof(votingrec), File::Whence::begin);
-  file.Write(&v, sizeof(votingrec));
-  file.Close();
   bout.nl(2);
 }
 
-void vote() {
-  votingrec v;
-
-  File voteFile(FilePath(a()->config()->datadir(), VOTING_DAT));
-  if (!voteFile.Open(File::modeReadOnly | File::modeBinary)) {
-    return;
-  }
-
-  if (const auto n = static_cast<int>(voteFile.length() / sizeof(votingrec)) - 1; n < 20) {
-    v.question[0] = 0;
-    v.numanswers = 0;
-    for (int i = n; i < 20; i++) {
-      voteFile.Write(&v, sizeof(votingrec));
+void vote(Context& ctx) {
+  Votes votes(ctx.config().datadir());
+  std::vector<int> in_use;
+  const auto questions = votes.questions();
+  for (auto i = 0; i < size_int(questions); i++) {
+    if (at(questions, i).in_use()) {
+      in_use.push_back(i);
     }
   }
-
-  std::set<char> odc;
-
-  int map[21], mapp = 0;
-  for (int i1 = 0; i1 < 20; i1++) {
-    voteFile.Seek(i1 * sizeof(votingrec), File::Whence::begin);
-    voteFile.Read(&v, sizeof(votingrec));
-    if (v.numanswers) {
-      map[++mapp] = i1;
-      if ((mapp % 10) == 0) {
-        odc.insert('0' + static_cast<char>(mapp / 10));
-      }
-    }
-  }
-  voteFile.Close();
-
-  if (mapp == 0) {
+  if (in_use.empty()) {
     bout.outstr("\r\n\n|#6No voting questions currently.\r\n\n");
     return;
   }
-  bool done = false;
-  do {
-    print_quest(mapp, &map[0]);
+
+  auto keys = two_digit_keys(size_int(in_use));
+  while (!ctx.session_context().hangup()) {
+    print_questions(ctx, votes, in_use);
     bout.nl();
     bout.outstr("|#9(|#2Q|#9=|#2Quit|#9) Voting: |#2# |#9: ");
-    bout.outstr("|#9(|#2Q|#9=|#2Quit|#9) Voting: |#2# |#9: ");
     bout.mpl(2);
-    std::string answer= mmkey(odc);
-    int nQuestionNum = to_number<int>(answer);
-    if (nQuestionNum > 0 && nQuestionNum <= mapp) {
-      vote_question(nQuestionNum, map[ nQuestionNum ]);
-    } else if (answer == "Q") {
-      done = true;
-    } else if (answer == "?") {
-      print_quest(mapp, &map[0]);
+    const auto s = mmkey(keys);
+    if (s == "Q") {
+      return;
     }
-  } while (!done && !a()->sess().hangup());
+    if (const auto num = to_number<int>(s); num > 0 && num <= size_int(in_use)) {
+      vote_question(ctx, votes, num, at(in_use, num - 1));
+    }
+  }
 }

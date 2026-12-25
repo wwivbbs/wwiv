@@ -11,8 +11,7 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
    - Move the code onto `sdk/msgapi`.
    - Take `Context&` instead of calling `a()`.
 2. [ ] Message text storage: `message_file.cpp`/`subacc.cpp` → `type2_text`.
-3. [ ] Votes: add a small sdk API, then move `vote.cpp`/`voteedit.cpp` onto it.
-4. [ ] Clean up the remaining C-isms in each file as you pass through it, rather than as a separate sweep.
+3. [ ] Clean up the remaining C-isms in each file as you pass through it, rather than as a separate sweep.
 
 ## Open
 
@@ -25,14 +24,12 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
   - `readmail.cpp` (21 raw record reads/writes)
   - `email.cpp` (14)
   - `attach.cpp` (11)
-  - `multmail.cpp` (8)
-- [ ] **Votes:** `vote.cpp` and `voteedit.cpp` read `votingrec` directly. There is no sdk API for votes yet, so one needs to be added.
 
 **Why first:** two implementations of the same file format can drift apart and corrupt data. Moving `bbs/` onto the sdk APIs deletes several P1/P2 items in `todo-c-isms.md` instead of fixing them one by one: the static `gat`, the `subacc.cpp` buffers, and the `multmail.cpp` buffers.
 
 ### 2. Thin test coverage in `bbs/`
 
-- [ ] Add characterization tests around each module before refactoring it. `readmail`, `multmail` and `attach` have them, on the shared `email_fixture.h`.
+- [ ] Add characterization tests around each module before refactoring it. `readmail`, `multmail`, `attach` and `vote` have them, on the shared `email_fixture.h`.
 
 `bbs/` has 21 test files for about 95 source files, compared with 40 in `sdk/` and 26 in `core/`. The code most in need of change is the least tested: `email`, `msgbase1`, `listplus` and `netsup`. `todo.md` already says "redo readmail(...) It's a friggin mess." Tests are what make #1 and the C-ism rewrites safe.
 
@@ -52,5 +49,12 @@ The way out is already started: `common/context.h` defines `Context` and `Sessio
 `bbs/` is mostly free functions (343 declared in its headers), grouped into files like `bbsovl1/2/3`, `bbsutl/1/2` and `xferovl/xferovl1`. Those names come from DOS overlay segments, not from features, so related logic is scattered and file names don't tell you where anything lives.
 
 ## Done
+
+### 1. `bbs/` duplicates the data layer that `sdk/` already provides
+
+- [x] `multmail.cpp` sends through `WWIVEmail::AddMultiMail` instead of writing `mailrec` itself. (#1921)
+- [x] **Votes:** `sdk/votes.h` has the API for `voting.dat`. `vote.cpp`, `voteedit.cpp`, the check for new questions in `lilo.cpp`, and deleting a user in `usermanager.cpp` use it, so nothing outside of it reads `votingrec`. This uncovered that the BBS never saved the number of votes for each answer, because it opened the file read-only, so `wwivutil votes recount` restores the totals from the user records. (#1923)
+
+### Other
 
 - [x] Fix the four P0 overflows from `todo-c-isms.md` (`xferovl.cpp`, `dropfile.cpp`, `message_file.cpp`, `netsup.cpp`). These came first regardless of the structural work, since they were small and `netsup.cpp` was reachable from remote network input.

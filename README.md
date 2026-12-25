@@ -11,7 +11,7 @@ WWIV BBS
 | Windows 10 or 11, or Windows Server 2016 or newer | Visual Studio 2022 (17.14) or newer, with the *Desktop development with C++* workload | Git, plus the CMake and Ninja that ship with Visual Studio |
 | Linux    | GCC 14 or newer | Git, CMake 3.21+ (3.22+ on arm64), Ninja, make, ncurses and zlib dev packages |
 
-CMake 3.21 or newer is needed to use the presets described below.
+CMake 3.21 or newer is needed to configure WWIV, with or without the presets described below.
 
 On Windows, the operating system minimum comes from Visual Studio 2022 itself; see
 Microsoft's [Visual Studio 2022 compatibility](https://learn.microsoft.com/en-us/visualstudio/releases/2022/compatibility)
@@ -140,7 +140,7 @@ cmake --build --preset linux-debug
 ctest --preset linux-debug
 ```
 
-If your CMake is older than 3.21, the older helper script still works:
+The older helper script also works, if you would rather not use the presets:
 
 ```bash
 mkdir _build && cd _build

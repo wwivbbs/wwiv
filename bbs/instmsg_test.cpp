@@ -22,8 +22,11 @@
 #include "common/output.h"
 #include "core/os.h"
 #include "core/strings.h"
+#include "sdk/instance.h"
 #include "sdk/instance_message.h"
 #include "sdk/names.h"
+#include "sdk/user.h"
+#include "sdk/usermanager.h"
 
 #include "gtest/gtest.h"
 #include <chrono>
@@ -31,6 +34,7 @@
 #include <string>
 
 using namespace wwiv::common;
+using wwiv::os::sleep_for;
 using namespace wwiv::sdk;
 using namespace wwiv::strings;
 
@@ -38,6 +42,7 @@ class InstanceMessageTest : public ::testing::Test {
 protected:
   void SetUp() override {
     helper.SetUp();
+    helper.config().max_users(10);
     helper.config().raw_config().userreclen = sizeof(userrec);
     a()->config()->scratch_format("scratch%n");
     a()->init_status_and_instances_for_test();
@@ -89,4 +94,67 @@ TEST_F(InstanceMessageTest, Irc_OnlyInTheChatroom) {
   const auto out = Show(instance_message_type_t::irc);
   EXPECT_NE(std::string::npos, out.find("hello")) << out;
   EXPECT_EQ(std::string::npos, out.find("SYSTEM ANNOUNCEMENT")) << out;
+}
+
+class SysopEditTest : public InstanceMessageTest {
+protected:
+  void SetUp() override {
+    InstanceMessageTest::SetUp();
+    // Merging an edit rebuilds the caller's sub and dir lists.
+    a()->init_message_areas_for_test();
+    a()->init_file_areas_for_test();
+    a()->init_conferences_for_test();
+    User u{};
+    u.set_name("ALICE");
+    u.password("OLDPASS");
+    u.sl(10);
+    ASSERT_TRUE(a()->users()->writeuser(u, 1));
+    helper.sess().user_num(1);
+    ASSERT_TRUE(a()->ReadCurrentUser());
+    // Puts Alice online on this node in instance.dat.
+    instancerec ir{};
+    ir.number = static_cast<int16_t>(helper.sess().instance_number());
+    ir.user = 1;
+    ir.flags = INST_FLAGS_ONLINE;
+    ASSERT_TRUE(a()->instances().upsert(ir.number, ir));
+  }
+};
+
+TEST_F(SysopEditTest, WriteCurrentUser_KeepsBothChanges) {
+  const auto before = a()->users()->readuser(1).value();
+  auto after = before;
+  after.sl(50);
+
+  // Alice has changed her password, but it isn't on disk yet.
+  a()->user()->password("NEWPASS");
+  a()->user()->logons(7);
+  ASSERT_TRUE(a()->users()->save_sysop_edits(1, before, after));
+  ASSERT_TRUE(a()->WriteCurrentUser());
+
+  const auto disk = a()->users()->readuser(1).value();
+  EXPECT_EQ(50, disk.sl());
+  EXPECT_EQ("NEWPASS", disk.password());
+  EXPECT_EQ(7, disk.logons());
+}
+
+// As when a new user is deleted for not leaving feedback, before logging off.
+TEST_F(SysopEditTest, DeletedDuringSession_StaysDeleted) {
+  a()->users()->delete_user(1);
+  ASSERT_TRUE(a()->WriteCurrentUser());
+  EXPECT_TRUE(a()->users()->readuser(1)->deleted());
+}
+
+TEST_F(SysopEditTest, Signal_AppliesTheNewSl) {
+  const auto before = a()->users()->readuser(1).value();
+  auto after = before;
+  after.sl(50);
+  ASSERT_TRUE(a()->users()->save_sysop_edits(1, before, after));
+
+  setiia(std::chrono::milliseconds(1));
+  sleep_for(std::chrono::milliseconds(5));
+  process_inst_msgs();
+  setiia(std::chrono::milliseconds(0));
+
+  EXPECT_EQ(50, a()->user()->sl());
+  EXPECT_EQ(50, helper.sess().effective_sl());
 }
