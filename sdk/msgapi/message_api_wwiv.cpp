@@ -172,8 +172,14 @@ std::unique_ptr<WWIVEmail> WWIVMessageApi::OpenEmail() {
     }
     File textfile(text);
     if (!textfile.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile)) {
-      LOG(ERROR) << "Unable to open msgsfile: " << data;
+      LOG(ERROR) << "Unable to open msgsfile: " << text;
       return {};
+    }
+    if (textfile.length() == 0) {
+      // Start it with an empty GAT, like Create does.
+      const std::vector<gati_t> gat(GAT_NUMBER_ELEMENTS);
+      textfile.Write(gat.data(), GAT_SECTION_SIZE);
+      textfile.set_length(GAT_SECTION_SIZE + (75L * 1024L));
     }
   }
 
