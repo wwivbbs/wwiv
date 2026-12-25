@@ -155,6 +155,7 @@ public:
   //[[nodiscard]] wwiv::local::io::LocalIO* localIO() const;
   bool reset_local_io(wwiv::local::io::LocalIO* wlocal_io);
   [[nodiscard]] const std::string& GetAttachmentDirectory() const { return attach_dir_; }
+  void set_attach_dir_for_test(const std::string& dir) { attach_dir_ = dir; }
   [[nodiscard]] const std::filesystem::path& netfoss_dir() const { return netfoss_dir_; }
   [[nodiscard]] const std::string& network_extension() const { return network_extension_; }
 
