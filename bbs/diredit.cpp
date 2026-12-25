@@ -30,6 +30,7 @@
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
+#include "sdk/qscan.h"
 #include "sdk/usermanager.h"
 #include "sdk/files/dirs.h"
 #include "sdk/net/networks.h"
@@ -398,21 +399,11 @@ void insert_dir(int n) {
 
   // qscn_len is in bytes.
   std::vector<uint32_t> qscan(a()->config()->qscn_len() / sizeof(uint32_t));
-  auto* qscan_n = qscan.data() + 1;
-
-  const uint32_t m1 = 1L << (n % 32);
-  const uint32_t m2 = 0xffffffff << ((n % 32) + 1);
-  const uint32_t m3 = 0xffffffff >> (32 - (n % 32));
-
-  for (int i = 1; i <= num_user_records; i++) {
+  qscan_bitset dirs(qscan.data() + 1, a()->config()->max_dirs());
+  for (auto i = 1; i <= num_user_records; i++) {
     read_qscn(i, qscan.data(), true);
-
-    int i1;
-    for (i1 = a()->dirs().size() / 32; i1 > n / 32; i1--) {
-      qscan_n[i1] = (qscan_n[i1] << 1) | (qscan_n[i1 - 1] >> 31);
-    }
-    qscan_n[i1] = m1 | (m2 & (qscan_n[i1] << 1)) | (m3 & qscan_n[i1]);
-
+    // Scan the new dir.
+    dirs.insert(n, true);
     write_qscn(i, qscan.data(), true);
   }
   close_qscn();
@@ -426,27 +417,15 @@ void delete_dir(int n) {
 
   const auto num_users = a()->users()->num_user_records();
 
-  const auto pTempQScan = std::make_unique<uint32_t[]>(a()->config()->qscn_len());
-  if (pTempQScan) {
-    auto* pTempQScan_n = pTempQScan.get() + 1;
-
-    const uint32_t m2 = 0xffffffff << (n % 32);
-    const uint32_t m3 = 0xffffffff >> (32 - (n % 32));
-
-    for (auto i = 1; i <= num_users; i++) {
-      read_qscn(i, pTempQScan.get(), true);
-
-      pTempQScan_n[n / 32] = (pTempQScan_n[n / 32] & m3) | ((pTempQScan_n[n / 32] >> 1) & m2) |
-                             (pTempQScan_n[(n / 32) + 1] << 31);
-
-      for (auto i1 = (n / 32) + 1; i1 <= a()->dirs().size() / 32; i1++) {
-        pTempQScan_n[i1] = (pTempQScan_n[i1] >> 1) | (pTempQScan_n[i1 + 1] << 31);
-      }
-
-      write_qscn(i, pTempQScan.get(), true);
-    }
-    close_qscn();
+  // qscn_len is in bytes.
+  std::vector<uint32_t> qscan(a()->config()->qscn_len() / sizeof(uint32_t));
+  qscan_bitset dirs(qscan.data() + 1, a()->config()->max_dirs());
+  for (auto i = 1; i <= num_users; i++) {
+    read_qscn(i, qscan.data(), true);
+    dirs.erase(n);
+    write_qscn(i, qscan.data(), true);
   }
+  close_qscn();
 }
 
 void dlboardedit() {

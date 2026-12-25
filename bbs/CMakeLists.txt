@@ -238,6 +238,7 @@ if (WWIV_BUILD_TESTS)
       lilo_test.cpp
       hangup_signal_test.cpp
       input_test.cpp
+      instmsg_test.cpp
       make_abs_test.cpp
       message_file_test.cpp
       msgapi_legacy_compare_test.cpp
