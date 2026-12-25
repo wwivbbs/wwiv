@@ -115,7 +115,11 @@ function Copy-Bbs {
     if ($dir) { New-Item -ItemType Directory -Force -Path (Join-Path $root $dir) | Out-Null }
   }
   # Left by nodes that are running in the real BBS.
-  Get-ChildItem -LiteralPath (Join-Path $root $config.datadir) -Filter 'nodeinuse.*' | Remove-Item -Force
+  # instance.dat would show their callers as online here too, and wwivd doesn't
+  # give out those nodes. The BBS makes a new one.
+  foreach ($left in 'nodeinuse.*', 'instance.dat') {
+    Get-ChildItem -LiteralPath (Join-Path $root $config.datadir) -Filter $left | Remove-Item -Force
+  }
 }
 
 function Start-Wwivd([string]$name, [string]$dataMode, [string]$command, [int]$nodes) {
@@ -159,9 +163,11 @@ function Get-Used {
   try { return (Get-Json '/status').status.used_instances } catch { return -1 }
 }
 
-# The process ids of the nodes that are in use.
+# The process ids of the BBSes wwivd has started, the lowest node's first. A
+# node keeps its last one after the caller hangs up. This can't go by
+# 'connected', which is false until the caller logs on.
 function Get-NodePids {
-  @((Get-Json '/instances').status.lines | Where-Object { $_.connected -and $_.pid -gt 0 } | ForEach-Object { $_.pid })
+  @((Get-Json '/instances').status.lines | Where-Object { $_.pid -gt 0 } | ForEach-Object { $_.pid })
 }
 
 function Test-Running([int]$id) { $null -ne (Get-Process -Id $id -ErrorAction SilentlyContinue) }
@@ -255,7 +261,12 @@ function Test-Calls([string]$dataMode, [string]$command) {
     $one = New-Call; $calls += $one
     $text = Read-Call $one 30
     Check ($text -match '\w{3}') 'the BBS answers a caller' $text.Substring(0, [math]::Min(50, $text.Length))
+    $took = Wait-For 10 { @(Get-NodePids).Count -gt 0 }
+    Check ($took -ge 0) 'wwivd reports the BBS''s process id'
+    # Without one, the checks of the processes below would mean nothing.
+    if ($took -lt 0) { return }
     $firstPid = @(Get-NodePids)[0]
+    Check (Test-Running $firstPid) 'the first caller''s BBS is running' "pid $firstPid"
     $two = New-Call; $calls += $two
     Check ((Read-Call $two 30) -match '\w{3}') 'the BBS answers a second caller'
     Check ((Get-Used) -eq 2) 'both nodes are in use' "$(Get-Used) in use"
@@ -284,6 +295,7 @@ function Test-Calls([string]$dataMode, [string]$command) {
     }
 
     $nodes = @(Get-NodePids)
+    Check ($nodes -contains $firstPid) 'wwivd still reports the first caller''s BBS'
     $took = Stop-Wwivd
     Check ($took -ge 0) 'Ctrl-C stops wwivd with a caller on' "$took seconds"
     $closed = Wait-For 5 { Test-HungUp $one }
@@ -329,8 +341,16 @@ function Test-Proxy {
   }
 }
 
+# The BBSes that wwivd starts inherit these, and use them ahead of the current
+# directory, so they could lead to the real BBS. Put back when done.
+$savedEnv = @{}
+foreach ($name in 'WWIV_DIR', 'WWIV_CONFIG_DIR', 'WWIV_LOG_DIR', 'WWIV_BIN_DIR', 'WWIV_INSTANCE') {
+  if (Test-Path "Env:$name") { $savedEnv[$name] = (Get-Item "Env:$name").Value }
+}
+
 $zip = Join-Path (Get-Location).ProviderPath "wwivd-test-$stamp.zip"
 try {
+  foreach ($name in $savedEnv.Keys) { Remove-Item "Env:$name" }
   Copy-Bbs
   Write-Report "wwivd: $((& $wwivd --version) -join ' ')"
   Write-Report "OS: $([Environment]::OSVersion.VersionString); PowerShell $($PSVersionTable.PSVersion)"
@@ -343,6 +363,7 @@ try {
   $script:mode = 'all'
   if ($script:failed) { Write-Report "$($script:failed) checks FAILED" } else { Write-Report 'Every check passed' }
 } finally {
+  foreach ($name in $savedEnv.Keys) { Set-Item "Env:$name" $savedEnv[$name] }
   Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -Force
   Write-Host "Results: $zip"
   if ($Keep) { Write-Host "Kept: $work" } else { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
