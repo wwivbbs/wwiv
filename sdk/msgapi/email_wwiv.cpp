@@ -139,7 +139,7 @@ bool WWIVEmail::AddMessage(EmailData& data) {
     return false;
   }
   m.msg = msg.value();
-  if (!add_email(m)) {
+  if (!AddRecord(m)) {
     // Nothing uses the text.
     (void)remove_link(m.msg);
     return false;
@@ -165,7 +165,7 @@ std::vector<uint16_t> WWIVEmail::AddMultiMail(const EmailData& data,
   std::vector<uint16_t> added;
   for (const auto user_number : user_numbers) {
     m.touser = user_number;
-    if (add_email(m)) {
+    if (AddRecord(m)) {
       increment_email_counters(config_, user_number);
       added.push_back(user_number);
     }
@@ -310,7 +310,7 @@ bool WWIVEmail::DeleteAllMailToOrFrom(int user_number) {
 
 // Implementation Details
 
-bool WWIVEmail::add_email(const mailrec& m) {
+bool WWIVEmail::AddRecord(const mailrec& m) {
   if (!open_) {
     return false;
   }

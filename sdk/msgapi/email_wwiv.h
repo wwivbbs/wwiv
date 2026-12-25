@@ -76,6 +76,12 @@ public:
   [[nodiscard]] std::vector<uint16_t> AddMultiMail(const EmailData& data,
                                                    const std::vector<uint16_t>& user_numbers);
 
+  /**
+   * Adds the record of a mail whose text is saved already, using the record of deleted mail at the
+   * end if there is one. This doesn't update any counts.
+   */
+  [[nodiscard]] bool AddRecord(const mailrec& m);
+
   /** Total number of active email messages in the system. */
   [[nodiscard]] int number_of_messages();
   /** Total number of email records in the system. This includes any deleted messages. */
@@ -94,7 +100,6 @@ private:
   // Fills in everything but the location of the text.
   [[nodiscard]] mailrec create_mailrec(const EmailData& data) const;
   [[nodiscard]] std::optional<messagerec> save_text(std::string text);
-  bool add_email(const mailrec& m);
   const Config& config_;
   const std::filesystem::path data_filename_;
   core::DataFile<mailrec> mail_file_;

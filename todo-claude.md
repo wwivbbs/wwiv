@@ -22,7 +22,7 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 - [ ] **Message text storage:** `bbs/message_file.cpp` and `bbs/subacc.cpp` reimplement the storage that `sdk/msgapi/type2_text.cpp` provides. `message_file.cpp` keeps that state in a process-wide `static gat` array; the sdk version loads it per call.
 - [ ] **Email:** these files work directly on `mailrec`, alongside `sdk/msgapi/email_wwiv.cpp`:
   - `readmail.cpp` (21 raw record reads/writes)
-  - `email.cpp` (14)
+  - `email.cpp` (only `delmail`, until its callers in `readmail.cpp`, `qwk_email.cpp`, `misccmd.cpp` and `sysopf.cpp` use `WWIVEmail::DeleteMessage`)
   - `attach.cpp` (11)
 
 **Why first:** two implementations of the same file format can drift apart and corrupt data. Moving `bbs/` onto the sdk APIs deletes several P1/P2 items in `todo-c-isms.md` instead of fixing them one by one: the static `gat`, the `subacc.cpp` buffers, and the `multmail.cpp` buffers.
@@ -52,6 +52,7 @@ The way out is already started: `common/context.h` defines `Context` and `Sessio
 
 ### 1. `bbs/` duplicates the data layer that `sdk/` already provides
 
+- [x] Sending mail in `email.cpp` adds the record through `WWIVEmail::AddRecord`, and builds the list of carbon copies before it saves the text, so `lineadd` is gone. (#NNNN)
 - [x] `multmail.cpp` sends through `WWIVEmail::AddMultiMail` instead of writing `mailrec` itself. (#1921)
 - [x] **Votes:** `sdk/votes.h` has the API for `voting.dat`. `vote.cpp`, `voteedit.cpp`, the check for new questions in `lilo.cpp`, and deleting a user in `usermanager.cpp` use it, so nothing outside of it reads `votingrec`. This uncovered that the BBS never saved the number of votes for each answer, because it opened the file read-only, so `wwivutil votes recount` restores the totals from the user records. (#1923)
 

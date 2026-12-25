@@ -37,6 +37,7 @@
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
+#include "local_io/keycodes.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/msgapi/email_wwiv.h"
@@ -51,9 +52,11 @@
 #include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <string>
+#include <vector>
 
 static constexpr int NUM_ATTEMPTS_TO_OPEN_EMAIL = 5;
 static constexpr int DELAY_BETWEEN_EMAIL_ATTEMPTS = 9;
@@ -189,7 +192,6 @@ std::unique_ptr<msgapi::WWIVEmail> OpenEmailApi() {
 
 bool sendout_email(EmailData& data) {
   mailrec m{};
-  mailrec messageRecord{};
   net_header_rec nh{};
 
   to_char_array(m.title, data.title);
@@ -214,34 +216,9 @@ bool sendout_email(EmailData& data) {
   }
 
   if (data.system_number == 0) {
-    auto file_email(OpenEmailFile(true));
-    if (!file_email->IsOpen()) {
+    // This closes the mail again before the user is asked anything below.
+    if (const auto mail = OpenEmailApi(); !mail || !mail->AddRecord(m)) {
       bout.outstr("\r\n|#6Unable to send the mail.\r\n");
-      return false;
-    }
-    auto nEmailFileLen = file_email->length() / sizeof(mailrec);
-    File::size_type i = 0;
-    if (nEmailFileLen != 0) {
-      i = nEmailFileLen - 1;
-      file_email->Seek(i * sizeof(mailrec), File::Whence::begin);
-      file_email->Read(&messageRecord, sizeof(mailrec));
-      while (i > 0 && messageRecord.tosys == 0 && messageRecord.touser == 0) {
-        --i;
-        file_email->Seek(i * sizeof(mailrec), File::Whence::begin);
-        if (auto i1 = file_email->Read(&messageRecord, sizeof(mailrec)); i1 == -1) {
-          bout.outstr("|#6DIDN'T READ WRITE!\r\n");
-        }
-      }
-      if (messageRecord.tosys || messageRecord.touser) {
-        ++i;
-      }
-    }
-
-    file_email->Seek(i * sizeof(mailrec), File::Whence::begin);
-    auto bytes_written = file_email->Write(&m, sizeof(mailrec));
-    file_email->Close();
-    if (bytes_written == -1) {
-      bout.outstr("|#6DIDN'T SAVE RIGHT!\r\n");
       return false;
     }
   } else {
@@ -419,18 +396,116 @@ bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool bForceit, int
   return true;
 }
 
+namespace {
+
+// Someone that a mail is sent to. The network is only used if system_number isn't 0.
+struct Recipient {
+  uint16_t user_number{0};
+  uint16_t system_number{0};
+  int net_num{0};
+  std::string net_name;
+  std::string net_email_name;
+};
+
+constexpr int MAX_RECIPIENTS = 20;
+
+// How many of these count against the same daily limit as mail to this address. None of them
+// are sent until all are entered.
+int num_pending(const std::vector<Recipient>& recipients, uint16_t user_number,
+                uint16_t system_number) {
+  const auto is_feedback = user_number == 1 && system_number == 0;
+  return static_cast<int>(
+      std::count_if(recipients.begin(), recipients.end(), [&](const Recipient& r) {
+        return (r.user_number == 1 && r.system_number == 0) == is_feedback;
+      }));
+}
+
+// Asks who else gets the mail, and adds them. The mail's own recipient is there already.
+void add_carbon_copies(std::vector<Recipient>& recipients) {
+  bout.nl();
+  bout.outstr("|#9Copy this mail to others? ");
+  if (!bin.yesno()) {
+    return;
+  }
+  while (!a()->sess().hangup()) {
+    if (wwiv::stl::ssize(recipients) >= MAX_RECIPIENTS) {
+      bout.outstr("|#6Maximum number of addresses reached!");
+      break;
+    }
+    bout.outstr("|#9Enter Address (blank to end) : ");
+    const auto address = bin.input(75);
+    if (address.empty()) {
+      break;
+    }
+    auto [user_number, system_number] = parse_email_info(address);
+    if (!user_number && !system_number) {
+      continue;
+    }
+    if (ForwardMessage(&user_number, &system_number)) {
+      bout.outstr("\r\nMail Forwarded.\r\n\n");
+      if (!user_number && !system_number) {
+        bout.outstr("Forwarded to unknown user.\r\n");
+      }
+    }
+    // The limits apply to every copy, even when the first mail is forced.
+    if ((user_number || system_number) &&
+        ok_to_mail(user_number, system_number, false,
+                   num_pending(recipients, user_number, system_number))) {
+      recipients.push_back({user_number, system_number, a()->net_num(), a()->network_name(),
+                            a()->net_email_name});
+    }
+  }
+  // Entering an address changes these, even if it's refused.
+  set_net_num(recipients.front().net_num);
+  a()->net_email_name = recipients.front().net_email_name;
+}
+
+std::string recipient_name(const Recipient& r) {
+  if (r.system_number == 0) {
+    return a()->names()->UserName(r.user_number);
+  }
+  if (r.system_number == 1 && r.user_number == 0 &&
+      a()->nets()[r.net_num].type == network_type_t::internet) {
+    return r.net_email_name;
+  }
+  const auto user = r.user_number == 0 ? r.net_email_name : fmt::format("#{}", r.user_number);
+  const auto net = wwiv::stl::ssize(a()->nets()) > 1 ? StrCat(".", r.net_name) : "";
+  return fmt::format("{}@{}{}", user, r.system_number, net);
+}
+
+// The lines that are added to a mail to show everyone who gets it.
+std::string recipients_text(const std::vector<Recipient>& recipients) {
+  // This counts the color codes too.
+  constexpr auto max_line = 77;
+  auto text = fmt::format("\003"
+                          "7----\r\n"
+                          "\003"
+                          "6Original To: \003"
+                          "1{}\r\n",
+                          recipient_name(recipients.front()));
+  std::string line = "\003"
+                     "6Carbon Copy: \003"
+                     "1";
+  auto line_is_empty = true;
+  for (auto i = 1; i < wwiv::stl::ssize(recipients); i++) {
+    const auto name = recipient_name(recipients[i]);
+    // A name that's too long for any line gets one to itself.
+    if (!line_is_empty && line.size() + name.size() >= max_line) {
+      text += line + "\r\n";
+      line = "\003"
+             "1             ";
+    }
+    line += name + (i + 1 < wwiv::stl::ssize(recipients) ? ", " : "  ");
+    line_is_empty = false;
+  }
+  return text + line + "\r\n";
+}
+
+} // namespace
+
 void email(const std::string& title, uint16_t user_number, uint16_t system_number, bool forceit, int anony, bool bAllowFSED) {
-  auto nNumUsers = 0;
   messagerec msg{};
   std::string destination;
-  struct {
-    uint16_t user_number;
-    uint16_t system_number;
-    int net_num;
-    std::string net_name, net_email_name;
-  } carbon_copy[20];
-
-  auto cc = false, bcc = false;
 
   if (File::freespace_for_path(a()->config()->msgsdir()) < 10) {
     bout.outstr("\r\nSorry, not enough disk space left.\r\n\n");
@@ -555,10 +630,6 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
   if (!inmsg(data)) {
     return;
   }
-  if (!savefile(data.text, &msg, data.aux)) {
-    bout.outstr("\r\n|#6Unable to save the message.\r\n");
-    return;
-  }
   i = data.anonymous_flag;
   if (anony & anony_sender) {
     i |= anony_receiver;
@@ -570,127 +641,23 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
     i |= anony_receiver_pp;
   }
 
+  std::vector<Recipient> recipients{{user_number, system_number, a()->net_num(),
+                                     a()->network_name(), a()->net_email_name}};
   if (a()->IsCarbonCopyEnabled()) {
-    bout.nl();
-    bout.outstr("|#9Copy this mail to others? ");
-    nNumUsers = 0;
-    if (bin.yesno()) {
-      bool done = false;
-      carbon_copy[nNumUsers].user_number = user_number;
-      carbon_copy[nNumUsers].system_number = system_number;
-      carbon_copy[nNumUsers].net_name = a()->network_name();
-      carbon_copy[nNumUsers].net_email_name = a()->net_email_name;
-      carbon_copy[nNumUsers].net_num = a()->net_num();
-      nNumUsers++;
-      // None of these are sent until all are entered, so count them against the daily limits.
-      const auto num_pending = [&](uint16_t to_user, uint16_t to_system) {
-        const auto is_feedback = to_user == 1 && to_system == 0;
-        auto count = 0;
-        for (auto j = 0; j < nNumUsers; j++) {
-          const auto& c = carbon_copy[j];
-          if ((c.user_number == 1 && c.system_number == 0) == is_feedback) {
-            ++count;
-          }
+    add_carbon_copies(recipients);
+    if (recipients.size() > 1) {
+      bout.outstr("|#9Show Recipients in message? ");
+      if (bin.yesno()) {
+        while (data.text.ends_with(wwiv::local::io::CZ)) {
+          data.text.pop_back();
         }
-        return count;
-      };
-      do {
-        bout.outstr("|#9Enter Address (blank to end) : ");
-        std::string emailAddress = bin.input(75);
-        if (emailAddress.empty()) {
-          done = true;
-          break;
-        }
-        auto [tu, ts] = parse_email_info(emailAddress);
-        if (!tu && !ts) {
-          continue;
-        }
-        if (ForwardMessage(&tu, &ts)) {
-          bout.outstr("\r\nMail Forwarded.\r\n\n");
-          if (!tu && !ts) {
-            bout.outstr("Forwarded to unknown user.\r\n");
-          }
-        }
-        // The limits apply to every copy, even when the first mail is forced.
-        if ((tu || ts) && ok_to_mail(tu, ts, false, num_pending(tu, ts))) {
-          carbon_copy[nNumUsers].user_number = tu;
-          carbon_copy[nNumUsers].system_number = ts;
-          carbon_copy[nNumUsers].net_name = a()->network_name();
-          carbon_copy[nNumUsers].net_email_name = a()->net_email_name;
-          carbon_copy[nNumUsers].net_num = a()->net_num();
-          nNumUsers++;
-          cc = true;
-        }
-        if (nNumUsers == 20) {
-          bout.outstr("|#6Maximum number of addresses reached!");
-          done = true;
-        }
-      } while (!done);
-      // Entering an address changes these, even if it's refused.
-      set_net_num(carbon_copy[0].net_num);
-      a()->net_email_name = carbon_copy[0].net_email_name;
-      if (cc) {
-        bout.outstr("|#9Show Recipients in message? ");
-        bcc = !bin.yesno();
+        data.text += recipients_text(recipients);
       }
     }
   }
-
-  if (cc && !bcc) {
-    int listed = 0;
-    std::string s1 = "\003""6Carbon Copy: \003""1";
-    lineadd(&msg, "\003""7----", "email");
-    for (int j = 0; j < nNumUsers; j++) {
-      if (carbon_copy[j].system_number == 0) {
-        set_net_num(0);
-        destination = a()->names()->UserName(carbon_copy[j].user_number);
-      } else {
-        if (carbon_copy[j].system_number == 1 &&
-            carbon_copy[j].user_number == 0 &&
-            a()->nets()[carbon_copy[j].net_num].type == network_type_t::internet) {
-          destination = carbon_copy[j].net_email_name;
-        } else {
-          set_net_num(carbon_copy[j].net_num);
-          if (wwiv::stl::ssize(a()->nets()) > 1) {
-            if (carbon_copy[j].user_number == 0) {
-              destination = fmt::sprintf("%s@%u.%s", carbon_copy[j].net_email_name, carbon_copy[j].system_number,
-                      carbon_copy[j].net_name);
-            } else {
-              destination = fmt::sprintf("#%u@%u.%s", carbon_copy[j].user_number, carbon_copy[j].system_number, carbon_copy[j].net_name);
-            }
-          } else {
-            if (carbon_copy[j].user_number == 0) {
-              destination = fmt::sprintf("%s@%u", carbon_copy[j].net_email_name, carbon_copy[j].system_number);
-            } else {
-              destination = fmt::sprintf("#%u@%u", carbon_copy[j].user_number, carbon_copy[j].system_number);
-            }
-          }
-        }
-      }
-      if (j == 0) {
-        s1 = StrCat("\003""6Original To: \003""1", destination);
-        lineadd(&msg, s1, "email");
-        s1 = "\003""6Carbon Copy: \003""1";
-      } else {
-        if (s1.length() + destination.length() < 77) {
-          s1 += destination;
-          if (j + 1 < nNumUsers) {
-            s1 += ", ";
-          } else {
-            s1 += "  ";
-          }
-          listed = 0;
-        } else {
-          lineadd(&msg, s1, "email");
-          s1 += "\003""1             ";
-          j--;
-          listed = 1;
-        }
-      }
-    }
-    if (!listed) {
-      lineadd(&msg, s1, "email");
-    }
+  if (!savefile(data.text, &msg, data.aux)) {
+    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+    return;
   }
 
   EmailData email(data);
@@ -698,28 +665,20 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
   email.anony = i;
   email.an = an;
   email.set_from_user(a()->sess().user_num());
-  email.from_system = a()->current_net().sysnum;
   email.forwarded_code = 0;
 
   // Carbon copies share the text, and only local mail keeps using it. A network mail has its
   // text in the packet.
   auto text_in_use = false;
-  if (!cc) {
-    email.system_number = system_number;
-    email.user_number = user_number;
-    email.from_network_number = a()->net_num();
-    text_in_use = sendout_email(email) && email.system_number == 0;
-  } else {
-    for (int counter = 0; counter < nNumUsers; counter++) {
-      set_net_num(carbon_copy[counter].net_num);
-      a()->net_email_name = carbon_copy[counter].net_email_name;
-      email.from_system = a()->current_net().sysnum;
-      email.user_number = carbon_copy[counter].user_number;
-      email.system_number = carbon_copy[counter].system_number;
-      email.from_network_number = carbon_copy[counter].net_num;
-      if (sendout_email(email) && email.system_number == 0) {
-        text_in_use = true;
-      }
+  for (const auto& r : recipients) {
+    set_net_num(r.net_num);
+    a()->net_email_name = r.net_email_name;
+    email.from_system = a()->current_net().sysnum;
+    email.user_number = r.user_number;
+    email.system_number = r.system_number;
+    email.from_network_number = r.net_num;
+    if (sendout_email(email) && email.system_number == 0) {
+      text_in_use = true;
     }
   }
   if (!text_in_use) {

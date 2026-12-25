@@ -123,6 +123,8 @@ protected:
     helper.config().raw_config().userreclen = sizeof(userrec);
     a()->init_status_and_instances_for_test();
     a()->init_users_for_test();
+    // This reads the networks too, so add ours after it.
+    a()->init_message_areas_for_test();
     a()->users()->set_user_writes_allowed(true);
     for (const auto user_number : {1, 2}) {
       User user;
@@ -341,6 +343,39 @@ TEST_F(SendEmailTest, CarbonCopy_Forwarded) {
   const auto mail = local_mail();
   ASSERT_EQ(1u, mail.size());
   EXPECT_EQ(1, mail[0].touser);
+}
+
+TEST_F(SendEmailTest, CarbonCopy_ShowRecipients) {
+  a()->SetCarbonCopyEnabled(true);
+  Email(2, 0, "Y1@2.NetA\r1\r\rY");
+  const auto mail = local_mail();
+  ASSERT_EQ(2u, mail.size());
+  EXPECT_EQ(mail[0].msg.stored_as, mail[1].msg.stored_as);
+  const auto text = readfile(&mail[0].msg, "email").value_or("");
+  EXPECT_TRUE(text.ends_with("Body\r\n"
+                             "\0037----\r\n"
+                             "\0036Original To: \0031User2 #2\r\n"
+                             "\0036Carbon Copy: \0031#1@2, User1 #1  \r\n"))
+      << text;
+}
+
+// Wraps like WWIV 4.30 did. This never ended once a line was full.
+TEST_F(SendEmailTest, CarbonCopy_ShowRecipients_Wraps) {
+  a()->SetCarbonCopyEnabled(true);
+  std::string keys = "Y";
+  for (auto i = 10001; i <= 10014; i++) {
+    keys += StrCat(i, "@2.NetA\r");
+  }
+  Email(2, 0, StrCat(keys, "\rY"));
+  const auto mail = local_mail();
+  ASSERT_EQ(1u, mail.size());
+  const auto text = readfile(&mail[0].msg, "email").value_or("");
+  EXPECT_TRUE(text.ends_with(
+      "\0036Original To: \0031User2 #2\r\n"
+      "\0036Carbon Copy: \0031#10001@2, #10002@2, #10003@2, #10004@2, #10005@2, #10006@2, \r\n"
+      "\0031             #10007@2, #10008@2, #10009@2, #10010@2, #10011@2, #10012@2, \r\n"
+      "\0031             #10013@2, #10014@2  \r\n"))
+      << text;
 }
 
 // Entering an address changes the current network, which must not redirect the first mail.

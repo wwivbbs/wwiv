@@ -22,7 +22,6 @@
 #include "common/output.h"
 #include "core/file.h"
 #include "core/strings.h"
-#include "fmt/printf.h"
 #include "local_io/keycodes.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
@@ -263,70 +262,4 @@ std::optional<std::string> readfile(const messagerec* msg, const std::string& fi
     out.resize(last_cz);
   }
   return {out};
-}
-
-void lineadd(const messagerec* msg, const std::string& sx, std::string fileName) {
-  switch (msg->storage_type) {
-  case 0:
-  case 1:
-    break;
-  case 2:
-  {
-    auto message_file(OpenMessageFile(fileName));
-    if (!message_file->IsOpen()) {
-      break;
-    }
-    set_gat_section(*message_file, msg->stored_as / GAT_NUMBER_ELEMENTS);
-    int new1 = 1;
-    while (new1 < GAT_NUMBER_ELEMENTS && gat[new1] != 0) {
-      ++new1;
-    }
-    // Walk to the last block of the message. The chain comes from disk, so
-    // stop on an out of range index or a cycle instead of reading past gat.
-    auto i = static_cast<int>(msg->stored_as % GAT_NUMBER_ELEMENTS);
-    auto found_last_block = false;
-    for (auto steps = 0; steps < GAT_NUMBER_ELEMENTS && i > 0 && i < GAT_NUMBER_ELEMENTS; ++steps) {
-      if (gat[i] == GAT_LAST_BLOCK) {
-        found_last_block = true;
-        break;
-      }
-      i = gat[i];
-    }
-    if (!found_last_block) {
-      message_file->Close();
-      return;
-    }
-    // The last block, plus room for one overflow block.
-    std::vector<char> b(2 * MSG_BLOCK_SIZE, 0);
-    message_file->Seek(MSG_STARTING(gat_section) + static_cast<long>(i) * MSG_BLOCK_SIZE, File::Whence::begin);
-    message_file->Read(b.data(), MSG_BLOCK_SIZE);
-    int j = 0;
-    // The text ends at a ^Z, or at a null if it was saved without one.
-    while (j < MSG_BLOCK_SIZE && b[j] != wwiv::local::io::CZ && b[j] != '\0') {
-      ++j;
-    }
-    // Truncate the text so the line, including its trailing "\r\n^Z" and a
-    // null terminator (readfile stops each block at the first null), fits
-    // in the two blocks.
-    constexpr std::string::size_type line_end_size = 3 + 1;
-    const auto max_text = b.size() - j - line_end_size;
-    const auto line = fmt::sprintf("%s\r\n\x1a", sx.substr(0, max_text));
-    std::copy(line.begin(), line.end(), b.begin() + j);
-    b[j + line.size()] = '\0';
-    message_file->Seek(MSG_STARTING(gat_section) + static_cast<long>(i) * MSG_BLOCK_SIZE, File::Whence::begin);
-    message_file->Write(b.data(), MSG_BLOCK_SIZE);
-    if (j + line.size() > MSG_BLOCK_SIZE && new1 != GAT_NUMBER_ELEMENTS) {
-      message_file->Seek(MSG_STARTING(gat_section) + static_cast<long>(new1)  * MSG_BLOCK_SIZE, File::Whence::begin);
-      message_file->Write(b.data() + MSG_BLOCK_SIZE, MSG_BLOCK_SIZE);
-      gat[new1] = GAT_LAST_BLOCK;
-      gat[i] = static_cast<gati_t>(new1);
-      save_gat(*message_file);
-    }
-    message_file->Close();
-  }
-  break;
-  default:
-    // illegal storage type
-    break;
-  }
 }
