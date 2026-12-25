@@ -36,9 +36,11 @@
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
 #include "sdk/irc_bridge.h"
+#include "sdk/names.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -156,6 +158,9 @@ std::pair<std::string, std::string> split_word(const std::string& s) {
 // How many of the people on IRC to list.
 constexpr size_t MAX_IRC_NICKS_SHOWN = 20;
 
+// The longest name that fits in userrec.
+constexpr size_t MAX_NAME_LEN = 30;
+
 constexpr int channel_loc(int channel) { return channel + INST_LOC_CH1 - 1; }
 
 struct OnlineUser {
@@ -215,6 +220,7 @@ private:
   std::string IrcName() const { return properize(user().name()); }
 
   bool Visible(const Instance& ir) const;
+  bool Occupied(int channel) const;
   std::vector<std::string> NamesIn(int channel) const;
   std::optional<Recipient> FindRecipient(const std::string& text, bool this_channel) const;
   std::optional<Recipient> FindNode(int node, bool this_channel) const;
@@ -558,11 +564,7 @@ void ChatRoom::Unsecure() const {
 // Unsecures the channels that everyone has left.
 void ChatRoom::RemoveUnusedLocks() const {
   for (auto channel = 2; channel <= NUM_CHANNELS; channel++) {
-    // The user may be in the channel, which NamesIn leaves out.
-    if (channel == channel_) {
-      continue;
-    }
-    if (const auto fn = LockFile(channel); File::Exists(fn) && NamesIn(channel).empty()) {
+    if (const auto fn = LockFile(channel); File::Exists(fn) && !Occupied(channel)) {
       File::Remove(fn);
     }
   }
@@ -724,7 +726,21 @@ bool ChatRoom::Visible(const Instance& ir) const {
   return ir.online() && (!ir.invisible() || so());
 }
 
-// The names of the other users in channel.
+// Is anyone in channel? Unlike NamesIn, this counts this user, and invisible
+// users even if this user may not know about them.
+bool ChatRoom::Occupied(int channel) const {
+  if (channel == channel_) {
+    return true;
+  }
+  for (auto i = 1; i <= num_instances(); i++) {
+    if (i != node() && app_.instances().at(i).loc_code() == channel_loc(channel)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The names of the other users in channel that this user may know about.
 std::vector<std::string> ChatRoom::NamesIn(int channel) const {
   std::vector<std::string> names;
   for (auto i = 1; i <= num_instances(); i++) {
@@ -756,9 +772,13 @@ std::optional<Recipient> ChatRoom::FindNode(int n, bool this_channel) const {
 }
 
 // Finds the user that text starts with, which is a node number, a name, or
-// enough of the start of a name to tell it from the others. Names can have
-// spaces, so this tries the first word, then the first two and so on, and
-// stops as soon as that's only one user. Says so if there's none.
+// enough of the start of a name to tell it from the others. Says so if there's
+// none.
+//
+// Names can have spaces, so more than one run of words may match. A full name
+// is used before the start of one, and a longer match before a shorter one. If
+// it's the full name of someone who isn't here, a shorter match is somebody
+// else, who mustn't get the message.
 std::optional<Recipient> ChatRoom::FindRecipient(const std::string& text, bool this_channel) const {
   if (text.empty() || text.front() == ' ') {
     return std::nullopt;
@@ -783,27 +803,46 @@ std::optional<Recipient> ChatRoom::FindRecipient(const std::string& text, bool t
     }
   }
 
+  // The runs of words that text starts with, and what follows each.
+  std::vector<std::pair<std::string, std::string>> runs;
+  for (auto [name, after] = split_word(text); name.size() <= MAX_NAME_LEN;) {
+    runs.emplace_back(name, after);
+    if (after.empty()) {
+      break;
+    }
+    const auto [word, rest_of_line] = split_word(after);
+    name = StrCat(name, " ", word);
+    after = rest_of_line;
+  }
+  // Longest first.
+  std::reverse(runs.begin(), runs.end());
+
+  auto partial_end = runs.end();
+  for (auto it = runs.begin(); it != runs.end(); ++it) {
+    for (const auto& u : online) {
+      if (iequals(u.name, it->first)) {
+        return Recipient{u, it->second};
+      }
+    }
+    if (app_.names()->FindUser(it->first) != 0) {
+      partial_end = it;
+      break;
+    }
+  }
+
   auto ambiguous = false;
-  for (auto end = text.find(' ');; end = text.find(' ', end + 1)) {
-    const auto name = ToStringUpperCase(text.substr(0, end));
-    const auto after = end == std::string::npos ? std::string{} : StringTrim(text.substr(end));
+  for (auto it = runs.begin(); it != partial_end && !ambiguous; ++it) {
+    const auto prefix = ToStringUpperCase(it->first);
     std::vector<OnlineUser> matches;
     for (const auto& u : online) {
-      const auto candidate = ToStringUpperCase(u.name);
-      if (candidate == name) {
-        return Recipient{u, after};
-      }
-      if (candidate.starts_with(name)) {
+      if (ToStringUpperCase(u.name).starts_with(prefix)) {
         matches.push_back(u);
       }
     }
     if (matches.size() == 1) {
-      return Recipient{matches.front(), after};
+      return Recipient{matches.front(), it->second};
     }
-    ambiguous |= matches.size() > 1;
-    if (matches.empty() || end == std::string::npos) {
-      break;
-    }
+    ambiguous = !matches.empty();
   }
 
   if (ambiguous) {
