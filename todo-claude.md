@@ -12,7 +12,7 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
    - Take `Context&` instead of calling `a()`.
 2. [ ] Message text storage: `message_file.cpp`/`subacc.cpp` → `type2_text`.
 3. [ ] Votes: add a small sdk API, then move `vote.cpp`/`voteedit.cpp` onto it.
-4. [ ] Clean up the remaining C-isms in each file as you pass through it, rather than as a separate sweep. `chat.cpp` is the main file that probably needs a dedicated rewrite.
+4. [ ] Clean up the remaining C-isms in each file as you pass through it, rather than as a separate sweep.
 
 ## Open
 
@@ -34,7 +34,7 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 
 - [ ] Add characterization tests around each module before refactoring it. `readmail`, `multmail` and `attach` have them, on the shared `email_fixture.h`.
 
-`bbs/` has 21 test files for about 95 source files, compared with 40 in `sdk/` and 26 in `core/`. The code most in need of change is the least tested: `email`, `msgbase1`, `chat`, `listplus` and `netsup`. `todo.md` already says "redo readmail(...) It's a friggin mess." Tests are what make #1 and the C-ism rewrites safe.
+`bbs/` has 21 test files for about 95 source files, compared with 40 in `sdk/` and 26 in `core/`. The code most in need of change is the least tested: `email`, `msgbase1`, `listplus` and `netsup`. `todo.md` already says "redo readmail(...) It's a friggin mess." Tests are what make #1 and the C-ism rewrites safe.
 
 ### 3. Global service locator: `a()`, `bout`, `bin`
 

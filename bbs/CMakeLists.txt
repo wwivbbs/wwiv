@@ -228,6 +228,7 @@ if (WWIV_BUILD_TESTS)
       bbs_macro_context_test.cpp
       attach_test.cpp
       batch_test.cpp
+      chat_test.cpp
       bbslist_test.cpp
       bputs_test.cpp
       bputch_test.cpp
@@ -239,6 +240,7 @@ if (WWIV_BUILD_TESTS)
       lilo_test.cpp
       hangup_signal_test.cpp
       input_test.cpp
+      instmsg_test.cpp
       make_abs_test.cpp
       message_file_test.cpp
       msgapi_legacy_compare_test.cpp
@@ -247,6 +249,8 @@ if (WWIV_BUILD_TESTS)
       multmail_test.cpp
       netsup_test.cpp
       subedit_test.cpp
+      newuser_test.cpp
+      nscan_daten_test.cpp
       pause_test.cpp
       personal_info_test.cpp
       printfile_test.cpp
@@ -256,6 +260,7 @@ if (WWIV_BUILD_TESTS)
       received_files_test.cpp
       reload_subs_test.cpp
       sr_test.cpp
+      subreq_test.cpp
       stuffin_test.cpp
       trashcan_test.cpp
       utility_test.cpp

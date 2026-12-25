@@ -376,8 +376,35 @@ void nscandir(uint16_t nDirNum, bool& need_title, bool *abort) {
   a()->set_current_user_dir_num(old_cur_dir);
 }
 
-void nscanall() {
+void record_new_file_scan(daten_t daten) {
   a()->sess().scanned_files(true);
+  a()->sess().nscan_scanned_daten(daten);
+}
+
+daten_t nscandate_for_logon(daten_t nscan_daten, daten_t now) {
+  if (nscan_daten) {
+    return nscan_daten;
+  }
+  // Start of the current local day (00:00:00). New file scans include files with
+  // daten >= nscandate, so files uploaded at midnight today are included.
+  auto midnight = wwiv::core::DateTime::from_daten(now).to_tm();
+  midnight.tm_hour = 0;
+  midnight.tm_min = 0;
+  midnight.tm_sec = 0;
+  midnight.tm_isdst = -1;
+  const auto t = std::mktime(&midnight);
+  if (t < 0) {
+    return 0;
+  }
+  return static_cast<daten_t>(t);
+}
+
+daten_t nscan_daten_for_logoff(daten_t nscan_daten, bool scanned_files, daten_t scanned_daten) {
+  return (scanned_files && scanned_daten > 0) ? scanned_daten : nscan_daten;
+}
+
+void nscanall() {
+  record_new_file_scan(daten_t_now());
 
   if (a()->udir.empty()) {
     return;
