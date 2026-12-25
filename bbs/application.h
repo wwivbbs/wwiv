@@ -179,26 +179,11 @@ public:
   bool WriteCurrentUser(int user_number);
 
   /**
-   * Saves the record of a new user, who becomes the current user.
-   */
-  bool WriteNewUser(int user_number);
-
-  /**
    * Merges what a sysop changed in the current user's record on disk, since
    * this session last read or wrote it, into the in-memory user. Changes this
    * session has not saved yet are kept.
-   *
-   * If the user was deleted, even if their number now belongs to a new user,
-   * this session stops reading and writing the record, and hangs up at the next
-   * CheckForHangup.
    */
   void MergeSysopEdits();
-
-  /** True if the current user was deleted during this session. */
-  [[nodiscard]] bool current_user_deleted() const;
-
-  /** Call when the current user's session is over. */
-  void clear_current_user_deleted();
 
   void reset_effective_sl();
 
@@ -536,9 +521,6 @@ private:
   // it is.
   wwiv::sdk::User user_on_disk_;
   int user_on_disk_number_{0};
-  // Number of the current user if they were deleted during this session, or 0.
-  int deleted_user_number_{0};
-  bool hangup_deleted_user_{false};
   std::chrono::duration<double> extratimecall_{};
   std::unique_ptr<wwiv::common::Context> context_;
   std::unique_ptr<wwiv::common::PipeEval> pipe_eval_;

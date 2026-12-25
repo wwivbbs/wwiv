@@ -311,6 +311,9 @@ private:
  */
 int signal_user_changed(const Config& config, int user_number);
 
+/** Is user_number online on any node? */
+[[nodiscard]] bool is_user_online(const Config& config, int user_number);
+
 } // namespace wwiv::sdk
 
 #endif

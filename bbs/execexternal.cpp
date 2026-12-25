@@ -81,8 +81,6 @@ static int ExecuteExternalProgramNoScript(wwiv::bbs::CommandLine& commandLine, u
 
   // Reread the user record.
   if (a()->sess().IsUserOnline()) {
-    // First, since the user may have been deleted while the program ran.
-    a()->MergeSysopEdits();
     a()->ReadCurrentUser();
     read_qscn(a()->sess().user_num(), a()->sess().qsc, false, true);
     a()->UpdateTopScreen();

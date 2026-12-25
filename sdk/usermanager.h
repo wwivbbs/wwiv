@@ -61,9 +61,7 @@ public:
     */
    bool save_sysop_edits(int user_number, const User& before, const User& after);
 
-   /** Deletes the user, and tells any node the user is online on. */
    bool delete_user(int user_number);
-   /** Restores a deleted user, and tells any node the user is online on. */
    bool restore_user(int user_number);
 
   /**

@@ -119,6 +119,9 @@ static void check_for_user_changed_semaphore() {
   }
   if (a()->sess().IsUserOnline()) {
     a()->MergeSysopEdits();
+    // The same as the F1 online editor does.
+    a()->reset_effective_sl();
+    changedsl();
   }
 }
 

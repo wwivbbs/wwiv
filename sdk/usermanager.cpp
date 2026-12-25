@@ -243,7 +243,6 @@ bool UserManager::delete_user(int user_number) {
   WWIVMessageApi api(options, config_, {}, new NullLastReadImpl());
 
   deluser(user_number, config_, *this, sm, names, api);
-  signal_user_changed(config_, user_number);
   return true;
 }
 
@@ -261,7 +260,6 @@ bool UserManager::restore_user(int user_number) {
   InsertSmallRecord(sm, names, user_number, user.GetName());
   user.clear_inact(User::userDeleted);
   this->writeuser(&user, user_number);
-  signal_user_changed(config_, user_number);
 
   PhoneNumbers pn(config_);
   if (!pn.IsInitialized()) {

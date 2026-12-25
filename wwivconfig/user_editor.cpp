@@ -30,6 +30,7 @@
 #include "localui/wwiv_curses.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/instance.h"
 #include "sdk/names.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
@@ -283,6 +284,10 @@ void user_editor(const wwiv::sdk::Config& config) {
       // Delete user.
       wwiv::sdk::User u(user, current_usernum);
       if (u.deleted()) {
+        break;
+      }
+      if (wwiv::sdk::is_user_online(config, current_usernum)) {
+        messagebox(items.window(), "Can not delete a user who is online.");
         break;
       }
       if (!dialog_yn(items.window(),

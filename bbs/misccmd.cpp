@@ -429,11 +429,9 @@ void list_users(int mode) {
     bout.nl();
     bout.pausescr();
   }
-  a()->sess().user_num(snum);
-  // First, since the user may have been deleted while the list was shown.
-  a()->MergeSysopEdits();
   a()->ReadCurrentUser(snum);
-  read_qscn(snum, a()->sess().qsc, false, true);
+  read_qscn(snum, a()->sess().qsc, false);
+  a()->sess().user_num(snum);
   changedsl();
 }
 

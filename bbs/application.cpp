@@ -322,10 +322,6 @@ bool Application::ReadCurrentUser() {
 
 bool Application::ReadCurrentUser(int user_number) {
   DCHECK_GE(user_number, 1);
-  if (user_number == deleted_user_number_) {
-    // The record may belong to someone else by now.
-    return false;
-  }
   if (!users()->readuser(user(), user_number)) {
     return false;
   }
@@ -353,9 +349,6 @@ bool Application::WriteCurrentUser() {
 bool Application::WriteCurrentUser(int user_number) {
   DCHECK_GE(sess().user_num(), 1) << "Trying to call WriteCurrentUser with user_number 0";
 
-  if (user_number == deleted_user_number_) {
-    return false;
-  }
   if (user_number != last_read_user_number_) {
     LOG(ERROR) << "Trying to call WriteCurrentUser with user_number: " << user_number
                << "; last_read_user_number_: " << last_read_user_number_;
@@ -372,59 +365,17 @@ bool Application::WriteCurrentUser(int user_number) {
   return true;
 }
 
-bool Application::WriteNewUser(int user_number) {
-  sess().user_num(user_number);
-  user()->user_number_ = user_number;
-  last_read_user_number_ = user_number;
-  return WriteCurrentUser(user_number);
-}
-
-// True if 'disk' is the record of a new user who was given the number that the
-// user in 'before' had. A sysop can rename a user, but only the user's own
-// session changes these other fields.
-static bool is_new_owner(const User& before, const User& disk) {
-  return before.name() != disk.name() &&
-         (before.firston() != disk.firston() || before.logons() != disk.logons() ||
-          before.data.timeon != disk.data.timeon);
-}
-
 void Application::MergeSysopEdits() {
   const auto user_number = sess().user_num();
-  if (user_number < 1 || user_number != user_on_disk_number_ || current_user_deleted()) {
+  if (user_number < 1 || user_number != user_on_disk_number_) {
     return;
   }
   User disk;
   if (!users()->readuser(&disk, user_number)) {
     return;
   }
-  if ((disk.deleted() && !user_on_disk_.deleted()) || is_new_owner(user_on_disk_, disk)) {
-    LOG(INFO) << "User #" << user_number << " was deleted while online.";
-    deleted_user_number_ = user_number;
-    hangup_deleted_user_ = true;
-    return;
-  }
-  const auto old_sl = user()->sl();
-  const auto changed = user()->copy_sysop_edits(user_on_disk_, disk);
+  user()->copy_sysop_edits(user_on_disk_, disk);
   user_on_disk_ = disk;
-  if (!changed || !sess().IsUserOnline()) {
-    return;
-  }
-  LOG(INFO) << "Merged sysop's changes to the current user";
-  // The same as the F1 online editor does, but a change to something else
-  // doesn't end an F9 temporary sysop session.
-  if (user()->sl() != old_sl) {
-    reset_effective_sl();
-  }
-  changedsl();
-}
-
-bool Application::current_user_deleted() const {
-  return deleted_user_number_ != 0 && deleted_user_number_ == sess().user_num();
-}
-
-void Application::clear_current_user_deleted() {
-  deleted_user_number_ = 0;
-  hangup_deleted_user_ = false;
 }
 
 void Application::tleft(bool check_for_timeout) {
@@ -1530,15 +1481,6 @@ bool Application::CheckForHangup() {
       sysoplog("Hung Up.");
     }
     a()->Hangup(hangup_type_t::user_disconnected);
-  }
-  if (!sess().hangup() && hangup_deleted_user_) {
-    // Cleared first, since Hangup can run a program, which checks again.
-    hangup_deleted_user_ = false;
-    sysoplog("User was deleted while online.");
-    bout.nl();
-    bout.outstr("|#6Your account has been deleted.\r\n");
-    bout.flush();
-    a()->Hangup();
   }
   return sess().hangup();
 }

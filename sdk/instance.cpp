@@ -319,6 +319,13 @@ bool Instances::upsert(size_type pos, const Instance& ir) {
   return upsert(pos, ir.ir());
 }
 
+bool is_user_online(const Config& config, int user_number) {
+  const Instances instances(config);
+  return std::any_of(instances.begin(), instances.end(), [=](const Instance& inst) {
+    return inst.online() && inst.user_number() == user_number;
+  });
+}
+
 int signal_user_changed(const Config& config, int user_number) {
   const Instances instances(config);
   if (!instances) {

@@ -144,15 +144,7 @@ void Config::set_config(const config_t& config, bool need_to_update_paths) {
 }
 
 std::filesystem::path Config::scratch_dir(int node) const {
-  // Same fallbacks as Application::ReadInstanceSettings, so other programs
-  // use the directory the node looks in.
   auto scratch_directory = scratch_format();
-  if (scratch_directory.empty()) {
-    scratch_directory = temp_format();
-  }
-  if (scratch_directory.empty()) {
-    scratch_directory = "e/%n/temp";
-  }
   StringReplace(&scratch_directory, "%n", std::to_string(node));
   scratch_directory = File::FixPathSeparators(scratch_directory);
   return FilePath(root_directory(), scratch_directory);

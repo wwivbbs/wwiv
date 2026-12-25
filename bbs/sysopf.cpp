@@ -112,6 +112,11 @@ void prstatus() {
 // returns true if user deleted.
 static bool valuser_delete(int user_number) {
   bout.nl();
+  if (is_user_online(*a()->config(), user_number)) {
+    bout.outstr("|#6Can not delete a user who is online.\r\n");
+    bout.pausescr();
+    return false;
+  }
   bout.outstr("|#5Delete? ");
   if (bin.yesno()) {
     a()->users()->delete_user(user_number);

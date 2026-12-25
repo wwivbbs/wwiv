@@ -100,26 +100,11 @@ TEST_F(UserManagerTest, SaveSysopEdits_SignalsEveryNodeTheUserIsOn) {
   EXPECT_FALSE(Signalled(4));
 }
 
-TEST_F(UserManagerTest, DeleteAndRestore_Signal) {
-  SetNode(1, 2, true);
-
-  ASSERT_TRUE(um.delete_user(2));
-  EXPECT_TRUE(um.readuser(2)->deleted());
-  EXPECT_TRUE(Signalled(1));
-
-  File::Remove(FilePath(helper.config().scratch_dir(1), READUSER_SEMAPHORE));
-  um.restore_user(2);
-  EXPECT_FALSE(um.readuser(2)->deleted());
-  EXPECT_TRUE(Signalled(1));
-}
-
-TEST_F(UserManagerTest, ScratchDir_FallsBackToTemp) {
-  auto& config = helper.config();
-  config.scratch_format("");
-  config.temp_format("t/%n");
-  EXPECT_EQ(FilePath(config.root_directory(), File::FixPathSeparators("t/3")),
-            config.scratch_dir(3));
-  config.temp_format("");
-  EXPECT_EQ(FilePath(config.root_directory(), File::FixPathSeparators("e/3/temp")),
-            config.scratch_dir(3));
+TEST_F(UserManagerTest, IsUserOnline) {
+  EXPECT_FALSE(is_user_online(helper.config(), 2)) << "No instance.dat";
+  SetNode(1, 2, false);
+  EXPECT_FALSE(is_user_online(helper.config(), 2));
+  SetNode(3, 2, true);
+  EXPECT_TRUE(is_user_online(helper.config(), 2));
+  EXPECT_FALSE(is_user_online(helper.config(), 1));
 }
