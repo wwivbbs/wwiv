@@ -21,6 +21,7 @@
 #include "bbs/bbs.h"
 #include "bbs/email.h"
 #include "bbs/email_fixture.h"
+#include "bbs/zmodem_sender.h"
 #include "core/datetime.h"
 #include "core/file.h"
 #include "core/strings.h"
@@ -269,6 +270,23 @@ TEST_F(AttachFileTest, SysopAttach_Overwrite) {
   ExpectAttached(m, "new.txt", 8);
   EXPECT_EQ(1u, attachments().size());
   EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "old.txt")));
+}
+
+// The built-in Zmodem saves the file with the caller's name for it, up.txt, which is taken here.
+TEST_F(AttachFileTest, UploadZmodem_NewName) {
+  const auto other = SentMail("other", status_file);
+  AddAttachment(other, "up.txt");
+  const auto m = SentMail("hello");
+  auto* sender = new ZmodemSender();
+  sender->AddFile("up.txt", "new data");
+  sender->Finish();
+  // This owns it.
+  a()->SetCommForTest(sender);
+  a()->sess().incom(true);
+  const auto out = Attach("AUP.TXT\rYUP2.TXT\rZYQ");
+  EXPECT_TRUE(out.contains("File attached")) << out;
+  ExpectAttached(other, "up.txt");
+  ExpectAttached(m, "up2.txt", 8);
 }
 
 #ifndef _WIN32
