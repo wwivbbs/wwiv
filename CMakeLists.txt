@@ -2,7 +2,7 @@
 #
 # CMake for WWIV
 
-cmake_minimum_required(VERSION 3.15 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.21 FATAL_ERROR)
 
 if(POLICY CMP0092)
   # MSVC warning flags are not in CMAKE_<LANG>_FLAGS by default.
