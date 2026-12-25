@@ -1,0 +1,424 @@
+/**************************************************************************/
+/*                                                                        */
+/*                              WWIV Version 5.x                          */
+/*                 Copyright (C)2026, WWIV Software Services              */
+/*                                                                        */
+/*    Licensed  under the  Apache License, Version  2.0 (the "License");  */
+/*    you may not use this  file  except in compliance with the License.  */
+/*    You may obtain a copy of the License at                             */
+/*                                                                        */
+/*                http://www.apache.org/licenses/LICENSE-2.0              */
+/*                                                                        */
+/*    Unless  required  by  applicable  law  or agreed to  in  writing,   */
+/*    software  distributed  under  the  License  is  distributed on an   */
+/*    "AS IS"  BASIS, WITHOUT  WARRANTIES  OR  CONDITIONS OF ANY  KIND,   */
+/*    either  express  or implied.  See  the  License for  the specific   */
+/*    language governing permissions and limitations under the License.   */
+/*                                                                        */
+/**************************************************************************/
+#include "bbs/bbs_helper.h"
+#include "bbs/chat.h"
+#include "common/input.h"
+#include "common/output.h"
+#include "core/file.h"
+#include "core/strings.h"
+#include "core/textfile.h"
+#include "sdk/filenames.h"
+#include "sdk/instance.h"
+#include "sdk/instance_message.h"
+#include "sdk/names.h"
+#include "sdk/user.h"
+#include "sdk/usermanager.h"
+
+#include "gtest/gtest.h"
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using namespace wwiv::core;
+using namespace wwiv::sdk;
+using namespace wwiv::strings;
+
+// Drives chat_room() with typed lines, and checks what the caller sees and
+// what the other nodes are sent.  This BBS session is node 42.
+class ChatRoomTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    helper.SetUp();
+    a()->config()->max_users(100);
+    helper.config().raw_config().userreclen = sizeof(userrec);
+    a()->config()->scratch_format("scratch%n");
+    a()->init_status_and_instances_for_test();
+    a()->init_users_for_test();
+    helper.user()->set_name("ALICE");
+    helper.user()->sl(50);
+    helper.user()->gender('F');
+    helper.user()->birthday_mdy(1, 2, 1980);
+    helper.sess().effective_sl(50);
+
+    // User numbers differ from node numbers on purpose.
+    AddUser(11, "BOB JONES");
+    AddUser(12, "BOB SMITH");
+    AddUser(13, "CAROL");
+    AddUser(14, "DAVE");
+    AddNode(1, 11, INST_LOC_CH1);
+    AddNode(2, 12, INST_LOC_CH1);
+    AddNode(3, 13, INST_LOC_CH2);
+    AddNode(4, 14, INST_LOC_MAIN);
+  }
+
+  void AddUser(int num, const std::string& name) {
+    User u;
+    u.set_name(name);
+    ASSERT_TRUE(a()->users()->writeuser(u, num));
+    a()->names()->Add(name, num);
+  }
+
+  void AddNode(int node, int user, int loc, int flags = INST_FLAGS_ONLINE) {
+    instancerec ir{};
+    ir.number = static_cast<int16_t>(node);
+    ir.user = static_cast<int16_t>(user);
+    ir.loc = static_cast<uint16_t>(loc);
+    ir.flags = static_cast<uint16_t>(flags);
+    ASSERT_TRUE(a()->instances().upsert(node, ir));
+    std::filesystem::create_directories(a()->config()->scratch_dir(node));
+  }
+
+  void WriteIni() {
+    std::string ini = "[CHAT]\r\nCHATOP_SL = 255\r\nCH_PROMPT = 0\r\nC42 = !\r\n";
+    for (auto c = 1; c <= 10; c++) {
+      ini += StrCat("CH", c, "A = Channel ", c, "\r\n");
+      ini += StrCat("CH", c, "B = ", c == 9 ? 100 : 10, "\r\n");
+      ini += StrCat("CH", c, "C = ", c == 8 ? "B" : "0", "\r\n");
+      ini += StrCat("CH", c, "D = ", c == 7 ? "M" : "A", "\r\n");
+      ini += StrCat("CH", c, "E = ", c == 6 ? 100 : 0, "\r\n");
+      ini += StrCat("CH", c, "F = ", c == 5 ? 20 : 127, "\r\n");
+    }
+    ini += actions_;
+    TextFile f(FilePath(a()->bbspath(), CHAT_INI), "wb");
+    f.Write(ini);
+  }
+
+  // Types each of lines followed by ENTER, then leaves the chatroom.
+  // Returns what the caller saw.
+  std::string Chat(const std::vector<std::string>& lines) {
+    WriteIni();
+    std::string keys;
+    for (const auto& line : lines) {
+      keys += StrCat(line, "\r");
+    }
+    helper.io()->push_local_keys(StrCat(keys, "x\r"));
+    chat_room();
+    bout.flush();
+    return stripcolors(helper.io()->captured());
+  }
+
+  // The messages sent to node, without the ones for entering and leaving.
+  std::vector<std::string> Sent(int node) {
+    std::vector<std::string> r;
+    for (const auto& m : read_all_instance_messages(*a()->config(), node)) {
+      if (m.message.find("is on the air") == std::string::npos &&
+          m.message.find("has signed off") == std::string::npos) {
+        r.push_back(m.message);
+      }
+    }
+    return r;
+  }
+
+  static std::filesystem::path LockFile(int channel) {
+    return FilePath(a()->bbspath(), StrCat("CHANNEL.", channel));
+  }
+
+  static void Lock(int channel) {
+    TextFile f(LockFile(channel), "wt");
+    f.Write("CAROL");
+  }
+
+  typedef std::vector<std::string> Lines;
+
+  // Sorted by word, as in the chat.ini WWIV ships.
+  std::string actions_{"NUM_ACTIONS = 3\r\n"
+                       "1A = 1\r\n1B = HUG\r\n1C = You hug.\r\n"
+                       "1D = %s hugs you.\r\n1E = %s hugs %s.\r\n"
+                       "2A = 0\r\n2B = SMILE\r\n2C = You smile.\r\n"
+                       "2D = %s smiles at you.\r\n2E = %s smiles at %s.\r\n2F = %s smiles.\r\n"
+                       "3A = 0\r\n3B = WAVE\r\n3C = You wave.\r\n"
+                       "3D = %s waves at you.\r\n3E = %s waves at %s.\r\n3F = %s waves.\r\n"};
+  BbsHelper helper;
+};
+
+// Existing behavior, which the rewrite of chat.cpp kept.
+
+TEST_F(ChatRoomTest, NoIniFile) {
+  // For the pause.
+  helper.io()->push_local_keys("\r");
+  chat_room();
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Talk_GoesToTheChannel) {
+  const auto out = Chat({"hello there"});
+  EXPECT_NE(std::string::npos, out.find("You are in Channel 1")) << out;
+  EXPECT_NE(std::string::npos, out.find("[Message Sent]")) << out;
+  EXPECT_NE(std::string::npos, out.find("Exiting Chatroom")) << out;
+  const Lines expected{"|#9From ALICE|#1: !hello there"};
+  EXPECT_EQ(expected, Sent(1));
+  EXPECT_EQ(expected, Sent(2));
+  EXPECT_TRUE(Sent(3).empty());
+  EXPECT_TRUE(Sent(4).empty());
+}
+
+TEST_F(ChatRoomTest, ArrivingAndLeaving_AreAnnounced) {
+  Chat({});
+  const auto m = read_all_instance_messages(*a()->config(), 1);
+  ASSERT_EQ(2u, m.size());
+}
+
+TEST_F(ChatRoomTest, Action_NoRecipient) {
+  const auto out = Chat({"smile"});
+  EXPECT_NE(std::string::npos, out.find("You smile.")) << out;
+  EXPECT_EQ(Lines{"!ALICE smiles."}, Sent(1));
+  EXPECT_EQ(Lines{"!ALICE smiles."}, Sent(2));
+}
+
+TEST_F(ChatRoomTest, Action_WithRecipient) {
+  Chat({"HUG 1"});
+  EXPECT_EQ(Lines{"!ALICE hugs you."}, Sent(1));
+  EXPECT_EQ(Lines{"!ALICE hugs BOB JONES."}, Sent(2));
+  EXPECT_TRUE(Sent(3).empty());
+}
+
+TEST_F(ChatRoomTest, Action_RecipientRequired) {
+  const auto out = Chat({"hug"});
+  EXPECT_NE(std::string::npos, out.find("This action requires a recipient.")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Action_Help) {
+  const auto out = Chat({"wave ?"});
+  EXPECT_NE(std::string::npos, out.find("Word: WAVE")) << out;
+  EXPECT_NE(std::string::npos, out.find("[USER] waves at [RECIPIENT].")) << out;
+  EXPECT_NE(std::string::npos, out.find("does not require a recipient")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Action_TurnedOff_IsJustTalk) {
+  Chat({"/a", "smile"});
+  EXPECT_EQ(Lines{"|#9From ALICE|#1: !smile"}, Sent(1));
+}
+
+TEST_F(ChatRoomTest, GenericAction) {
+  Chat({"GA does a dance"});
+  EXPECT_EQ(Lines{"!ALICE does a dance"}, Sent(1));
+  Chat({"GA's cat purrs"});
+  EXPECT_EQ(Lines{"!ALICE's cat purrs"}, Sent(1));
+}
+
+TEST_F(ChatRoomTest, List_ShowsActions) {
+  const auto out = Chat({"list"});
+  EXPECT_NE(std::string::npos, out.find("HUG             SMILE           WAVE")) << out;
+}
+
+TEST_F(ChatRoomTest, Whisper_ByNodeNumber) {
+  const auto out = Chat({"/1 psst"});
+  EXPECT_NE(std::string::npos, out.find("Message sent only to BOB JONES")) << out;
+  const auto sent = Sent(1);
+  ASSERT_EQ(1u, sent.size());
+  EXPECT_NE(std::string::npos, sent.front().find("[WHISPERED]")) << sent.front();
+  EXPECT_NE(std::string::npos, sent.front().find("psst")) << sent.front();
+  EXPECT_TRUE(Sent(2).empty());
+}
+
+TEST_F(ChatRoomTest, Direct_GoesToEveryoneInTheChannel) {
+  Chat({">1 hi"});
+  const auto sent = Sent(2);
+  ASSERT_EQ(1u, sent.size());
+  EXPECT_NE(std::string::npos, sent.front().find("[to BOB JONES]")) << sent.front();
+  EXPECT_EQ(sent, Sent(1));
+}
+
+TEST_F(ChatRoomTest, Direct_NotInThisChannel) {
+  const auto out = Chat({">3 hi"});
+  EXPECT_NE(std::string::npos, out.find("That user is not in this chat channel")) << out;
+  EXPECT_TRUE(Sent(3).empty());
+}
+
+TEST_F(ChatRoomTest, ChangeChannel) {
+  const auto out = Chat({"/c", "2", "hi"});
+  EXPECT_NE(std::string::npos, out.find("You are in Channel 2")) << out;
+  EXPECT_EQ(Lines{"|#9From ALICE|#1: !hi"}, Sent(3));
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, ChangeChannel_Requirements) {
+  EXPECT_NE(std::string::npos, Chat({"/c", "9"}).find("A security level of 100"));
+  EXPECT_NE(std::string::npos, Chat({"/c", "8"}).find("The \"B\" AR is required"));
+  EXPECT_NE(std::string::npos, Chat({"/c", "7"}).find("Only males are allowed"));
+  EXPECT_NE(std::string::npos, Chat({"/c", "6"}).find("You must be 100 or older"));
+  EXPECT_NE(std::string::npos, Chat({"/c", "5"}).find("You must be 20 or younger"));
+}
+
+TEST_F(ChatRoomTest, SecuredChannel_KeepsOthersOut) {
+  Lock(2);
+  const auto out = Chat({"/c", "2"});
+  EXPECT_NE(std::string::npos, out.find("[SECURED]")) << out;
+  EXPECT_NE(std::string::npos, out.find("Channel is secured.  You cannot enter it.")) << out;
+  EXPECT_TRUE(File::Exists(LockFile(2)));
+}
+
+TEST_F(ChatRoomTest, SecureAndUnsecure) {
+  Chat({"/c", "2", "/s"});
+  EXPECT_TRUE(File::Exists(LockFile(2)));
+  Sent(3);
+  Chat({"/s"});
+  EXPECT_FALSE(File::Exists(LockFile(1)));
+  File::Remove(LockFile(2));
+  const auto out = Chat({"/c", "2", "/s", "/u"});
+  EXPECT_NE(std::string::npos, out.find("Channel Unsecured")) << out;
+  EXPECT_FALSE(File::Exists(LockFile(2)));
+}
+
+TEST_F(ChatRoomTest, Page) {
+  AddNode(4, 14, INST_LOC_MAIN, INST_FLAGS_ONLINE | INST_FLAGS_MSG_AVAIL);
+  const auto out = Chat({"/p", "4"});
+  EXPECT_NE(std::string::npos, out.find("Page Sent")) << out;
+  const auto sent = Sent(4);
+  ASSERT_EQ(1u, sent.size());
+  EXPECT_NE(std::string::npos, sent.front().find("ALICE is paging you from Chatroom channel 1"));
+}
+
+// Bugs the rewrite fixed.
+
+// The user on node N was shown as user #N.
+TEST_F(ChatRoomTest, Intro_ShowsWhoIsInTheChannel) {
+  const auto out = Chat({});
+  EXPECT_NE(std::string::npos, out.find("BOB JONES and BOB SMITH")) << out;
+}
+
+TEST_F(ChatRoomTest, ListChannels_ShowsWhoIsInEach) {
+  const auto out = Chat({"/c", "Q"});
+  EXPECT_NE(std::string::npos, out.find("Users in channel: CAROL")) << out;
+}
+
+// Used to throw std::out_of_range.
+TEST_F(ChatRoomTest, WhisperAndDirect_NoMessage) {
+  auto out = Chat({"/1"});
+  EXPECT_NE(std::string::npos, out.find("Message required")) << out;
+  out = Chat({">1"});
+  EXPECT_NE(std::string::npos, out.find("Message required")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+// Only a name of one word could be used.
+TEST_F(ChatRoomTest, Whisper_NameWithSpaces) {
+  Chat({"/bob smith psst"});
+  EXPECT_TRUE(Sent(1).empty());
+  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !psst"}, Sent(2));
+}
+
+TEST_F(ChatRoomTest, Whisper_StartOfAName) {
+  Chat({"/bob s psst", "/car hi there"});
+  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !psst"}, Sent(2));
+  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi there"}, Sent(3));
+}
+
+TEST_F(ChatRoomTest, Whisper_AmbiguousName) {
+  const auto out = Chat({"/bob psst"});
+  EXPECT_NE(std::string::npos, out.find("More than one user")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+  EXPECT_TRUE(Sent(2).empty());
+}
+
+// Only one BOB is online in these, so BOB is enough to match.
+TEST_F(ChatRoomTest, Whisper_FullNameOfTheOnlyMatch) {
+  AddNode(2, 0, INST_LOC_WFC, 0);
+  Chat({"/bob  jones hi", "/bob hi there"});
+  EXPECT_EQ((Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi",
+                   "|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi there"}),
+            Sent(1));
+}
+
+TEST_F(ChatRoomTest, Whisper_SomeoneOffline_DoesNotGoToAnother) {
+  AddNode(2, 0, INST_LOC_WFC, 0);
+  const auto out = Chat({"/bob smith secret"});
+  EXPECT_NE(std::string::npos, out.find("Specified user is not online")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Direct_SomeoneInAnotherChannel_DoesNotGoToAnother) {
+  AddNode(2, 12, INST_LOC_CH2);
+  const auto out = Chat({">bob smith secret"});
+  EXPECT_NE(std::string::npos, out.find("That user is not in this chat channel")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Whisper_NameThatStartsAnotherName) {
+  AddUser(15, "BOB");
+  AddNode(4, 15, INST_LOC_CH1);
+  Chat({"/bob smith one", "/bob two"});
+  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !one"}, Sent(2));
+  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !two"}, Sent(4));
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Whisper_OutsideOfChat_IsJustTheText) {
+  Chat({"/dave hi there"});
+  EXPECT_EQ(Lines{"hi there"}, Sent(4));
+}
+
+TEST_F(ChatRoomTest, Whisper_InvisibleUser_LooksOffline) {
+  AddNode(4, 14, INST_LOC_MAIN, INST_FLAGS_ONLINE | INST_FLAGS_INVIS);
+  const auto out = Chat({"/dave hi", "/4 hi"});
+  EXPECT_NE(std::string::npos, out.find("Specified user is not online")) << out;
+  EXPECT_NE(std::string::npos, out.find("There is no user on instance 4")) << out;
+  EXPECT_TRUE(Sent(4).empty());
+}
+
+// The lock file was never removed, since the name to look for was wrong.
+TEST_F(ChatRoomTest, SecuredChannel_EmptyOne_IsUnsecured) {
+  Lock(3);
+  const auto out = Chat({"/c", "3"});
+  EXPECT_NE(std::string::npos, out.find("You are in Channel 3")) << out;
+  EXPECT_FALSE(File::Exists(LockFile(3)));
+}
+
+TEST_F(ChatRoomTest, SecuredChannel_WithInvisibleUser_StaysSecured) {
+  Lock(2);
+  AddNode(3, 13, INST_LOC_CH2, INST_FLAGS_ONLINE | INST_FLAGS_INVIS);
+  const auto out = Chat({"/c", "2"});
+  EXPECT_NE(std::string::npos, out.find("Channel is secured.  You cannot enter it.")) << out;
+  EXPECT_TRUE(File::Exists(LockFile(2)));
+}
+
+// The search for an action read past the end of the list.
+TEST_F(ChatRoomTest, NoActions) {
+  actions_ = "NUM_ACTIONS = 0\r\n";
+  Chat({"hello", "list"});
+  EXPECT_EQ(Lines{"|#9From ALICE|#1: !hello"}, Sent(1));
+}
+
+// These overflowed fixed buffers.
+TEST_F(ChatRoomTest, LongText) {
+  const std::string word(200, 'w');
+  actions_ = StrCat("NUM_ACTIONS = 1\r\n1A = 0\r\n1B = SOMERSAULTING\r\n1C = ", word,
+                    "\r\n1F = %s ", word, "\r\n");
+  Chat({word, "somersaulting"});
+  EXPECT_EQ((Lines{StrCat("|#9From ALICE|#1: !", word), StrCat("!ALICE ", word)}), Sent(1));
+}
+
+// Actions were found with a binary search, though nothing says chat.ini has to be sorted.
+TEST_F(ChatRoomTest, Actions_NotSorted) {
+  actions_ = "NUM_ACTIONS = 3\r\n"
+             "1A = 0\r\n1B = WAVE\r\n1F = %s waves.\r\n"
+             "2A = 0\r\n2B = HUG\r\n2F = %s hugs.\r\n"
+             "3A = 0\r\n3B = SMILE\r\n3F = %s smiles.\r\n";
+  Chat({"wave", "hug", "smile"});
+  EXPECT_EQ((Lines{"!ALICE waves.", "!ALICE hugs.", "!ALICE smiles."}), Sent(1));
+}
+
+// The text of an action was used as a printf format.
+TEST_F(ChatRoomTest, Action_OtherPercentSigns) {
+  actions_ = "NUM_ACTIONS = 1\r\n1A = 0\r\n1B = AGREE\r\n1F = %s agrees 100% %s%n\r\n";
+  Chat({"agree"});
+  EXPECT_EQ(Lines{"!ALICE agrees 100% %n"}, Sent(1));
+}
