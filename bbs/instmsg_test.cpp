@@ -21,8 +21,11 @@
 #include "bbs/bbs_helper.h"
 #include "common/output.h"
 #include "core/strings.h"
+#include "sdk/instance.h"
 #include "sdk/instance_message.h"
 #include "sdk/names.h"
+#include "sdk/user.h"
+#include "sdk/usermanager.h"
 
 #include "gtest/gtest.h"
 #include <chrono>
@@ -37,6 +40,7 @@ class InstanceMessageTest : public ::testing::Test {
 protected:
   void SetUp() override {
     helper.SetUp();
+    helper.config().max_users(10);
     helper.config().raw_config().userreclen = sizeof(userrec);
     a()->config()->scratch_format("scratch%n");
     a()->init_status_and_instances_for_test();
@@ -75,4 +79,52 @@ TEST_F(InstanceMessageTest, System_IsAnAnnouncement) {
   const auto out = Show(instance_message_type_t::system);
   EXPECT_NE(std::string::npos, out.find("[SYSTEM ANNOUNCEMENT] > hello")) << out;
   EXPECT_EQ(std::string::npos, out.find("Alice")) << out;
+}
+
+class SysopEditTest : public InstanceMessageTest {
+protected:
+  void SetUp() override {
+    InstanceMessageTest::SetUp();
+    // Merging an edit rebuilds the caller's sub and dir lists.
+    a()->init_message_areas_for_test();
+    a()->init_file_areas_for_test();
+    a()->init_conferences_for_test();
+    User u{};
+    u.set_name("ALICE");
+    u.password("OLDPASS");
+    u.sl(10);
+    ASSERT_TRUE(a()->users()->writeuser(u, 1));
+    helper.sess().user_num(1);
+    ASSERT_TRUE(a()->ReadCurrentUser());
+    // Puts Alice online on this node in instance.dat.
+    instancerec ir{};
+    ir.number = static_cast<int16_t>(helper.sess().instance_number());
+    ir.user = 1;
+    ir.flags = INST_FLAGS_ONLINE;
+    ASSERT_TRUE(a()->instances().upsert(ir.number, ir));
+  }
+};
+
+TEST_F(SysopEditTest, WriteCurrentUser_KeepsBothChanges) {
+  const auto before = a()->users()->readuser(1).value();
+  auto after = before;
+  after.sl(50);
+
+  // Alice has changed her password, but it isn't on disk yet.
+  a()->user()->password("NEWPASS");
+  a()->user()->logons(7);
+  ASSERT_TRUE(a()->users()->save_sysop_edits(1, before, after));
+  ASSERT_TRUE(a()->WriteCurrentUser());
+
+  EXPECT_EQ(50, helper.sess().effective_sl());
+  const auto disk = a()->users()->readuser(1).value();
+  EXPECT_EQ(50, disk.sl());
+  EXPECT_EQ("NEWPASS", disk.password());
+  EXPECT_EQ(7, disk.logons());
+}
+
+TEST_F(SysopEditTest, DeletedWhileOnline_StaysDeleted) {
+  a()->users()->delete_user(1);
+  ASSERT_TRUE(a()->WriteCurrentUser());
+  EXPECT_TRUE(a()->users()->readuser(1)->deleted());
 }

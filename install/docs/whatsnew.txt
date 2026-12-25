@@ -244,6 +244,13 @@ What's New in WWIV 5.10.0 (2026)
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding
   too.
+* Editing a user in wwivconfig, with the ! validator or with wwivutil users
+  asv changes only what the sysop changed. It used to write back the whole
+  record as it was when it was opened, which could undo a password change
+  or lose the count of waiting mail. If the user is online, the change
+  reaches every node they're on, and it's no longer lost when they leave
+  Defaults or change a setting from a menu. Deleting a user who is online
+  now lasts; logging off used to bring the record back (#1831).
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

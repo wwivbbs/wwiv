@@ -52,7 +52,18 @@ public:
    bool writeuser(const User &user, int user_number);
    bool writeuser(const std::optional<User>& user, int user_number);
 
+   /**
+    * Saves a sysop's edit of a user. 'before' is the record the edit started
+    * from and 'after' is the edited one. Only the fields that differ are
+    * changed, on a fresh copy of the record, so that anything written since
+    * 'before' was read (mail waiting, for example) is kept. Then tells any node
+    * the user is online on.
+    */
+   bool save_sysop_edits(int user_number, const User& before, const User& after);
+
+   /** Deletes the user, and tells any node the user is online on. */
    bool delete_user(int user_number);
+   /** Restores a deleted user, and tells any node the user is online on. */
    bool restore_user(int user_number);
 
   /**

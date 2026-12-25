@@ -102,16 +102,13 @@ static void handle_inst_msg(const instance_message_t& ih) {
   bout.RestoreCurrentLine(line);
 }
 
-constexpr char READUSER_SEMAPHORE[] = "readuser.wwiv";
-
 /*
- * Checks for the readuser.wwiv semaphore that wwivconfig and the ! validator
- * write into this node's scratch directory after a sysop edits a user who is
- * online (#960, #1831). If it is there, the semaphore is removed and only the
- * sysop-editable fields of the user record on disk are merged into the
- * in-memory current user, so the counters and preferences this session has
- * changed are kept. The effective SL and the cached sub and conference lists
- * are then refreshed, the same way the F1 online editor does.
+ * Checks for the readuser.wwiv semaphore that signal_user_changed() writes
+ * into this node's scratch directory after a sysop edits a user who is online
+ * (#960, #1831). If it is there, the semaphore is removed and what the sysop
+ * changed on disk is merged into the in-memory current user, so everything
+ * this session has changed is kept. The effective SL and the cached sub and
+ * conference lists are then refreshed, the same way the F1 online editor does.
  *
  * Unlike process_inst_msgs(), this is not throttled, so it can be called right
  * before the current user is written to disk.
@@ -137,7 +134,7 @@ bool check_for_user_changed_semaphore() {
     LOG(WARNING) << "Failed to delete semaphore: " << semaphore;
   }
   LOG(INFO) << "Merging sysop-editable fields of current user";
-  a()->user()->copy_sysop_editable_fields_from(disk);
+  a()->MergeSysopEdits(disk);
   a()->reset_effective_sl();
   changedsl();
   return true;

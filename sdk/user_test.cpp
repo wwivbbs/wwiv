@@ -301,3 +301,36 @@ TEST(UserTest, CopySysopEditableFieldsFrom) {
   EXPECT_EQ(7, session.messages_posted());
   EXPECT_EQ(1, session.uploaded());
 }
+
+TEST(UserTest, CopySysopEdits) {
+  User before{};
+  before.sl(10);
+  before.ar_int(0x0001);
+  before.set_name("HANDLE");
+  before.password("OLDPASS");
+  before.city("Springfield");
+  before.email_waiting(1);
+
+  // The sysop changed the SL and cleared the city.
+  auto after = before;
+  after.sl(50);
+  after.city("");
+  // Same text, with something else after the NUL.
+  after.data.name[10] = 'X';
+
+  // Meanwhile the user changed the password and AR, and got mail.
+  auto user = before;
+  user.password("NEWPASS");
+  user.ar_int(0x0003);
+  user.set_name("NEWHANDLE");
+  user.email_waiting(2);
+
+  user.copy_sysop_edits(before, after);
+
+  EXPECT_EQ(50, user.sl());
+  EXPECT_EQ("", user.city());
+  EXPECT_EQ("NEWPASS", user.password());
+  EXPECT_EQ(0x0003, user.ar_int());
+  EXPECT_EQ("NEWHANDLE", user.name());
+  EXPECT_EQ(2, user.email_waiting());
+}

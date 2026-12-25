@@ -1063,11 +1063,19 @@ class User final {
    *
    * Rule for name and password: both are taken from disk. Only a sysop edit
    * writes the readuser.wwiv semaphore that triggers this merge, so the disk
-   * copy is the sysop's intended value. The user's own password change is
-   * saved to disk when Defaults exits, so it is not lost unless the sysop
-   * saved an older copy of the record from wwivconfig.
+   * copy is the sysop's intended value.
+   *
+   * Prefer copy_sysop_edits when the record from before the edit is known.
    */
   void copy_sysop_editable_fields_from(const User& source);
+
+  /**
+   * Copies only those sysop-editable fields that differ between 'before' and
+   * 'after', two copies of this user's record from either side of an edit.
+   * A field the edit didn't touch keeps the value it has in this user, even if
+   * that changed since 'before' was read.
+   */
+  void copy_sysop_edits(const User& before, const User& after);
 
   ///////////////////////////////////////////////////////////////////////////
   // Static Helper Methods

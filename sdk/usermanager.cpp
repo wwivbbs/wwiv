@@ -24,6 +24,7 @@
 #include "core/strings.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/instance.h"
 #include "sdk/names.h"
 #include "sdk/phone_numbers.h"
 #include "sdk/ssm.h"
@@ -138,6 +139,19 @@ bool UserManager::writeuser(const std::optional<User>& user, int user_number) {
   return writeuser(user.value(), user_number);
 }
 
+bool UserManager::save_sysop_edits(int user_number, const User& before, const User& after) {
+  User user;
+  if (!readuser(&user, user_number)) {
+    return false;
+  }
+  user.copy_sysop_edits(before, after);
+  if (!writeuser(&user, user_number)) {
+    return false;
+  }
+  signal_user_changed(config_, user_number);
+  return true;
+}
+
 // Deletes a record from NAMES.LST (DeleteSmallRec)
 static void DeleteSmallRecord(StatusMgr& sm, Names& names, const char *name) {
   int found_user = names.FindUser(name);
@@ -227,6 +241,7 @@ bool UserManager::delete_user(int user_number) {
   WWIVMessageApi api(options, config_, {}, new NullLastReadImpl());
 
   deluser(user_number, config_, *this, sm, names, api);
+  signal_user_changed(config_, user_number);
   return true;
 }
 
@@ -244,6 +259,7 @@ bool UserManager::restore_user(int user_number) {
   InsertSmallRecord(sm, names, user_number, user.GetName());
   user.clear_inact(User::userDeleted);
   this->writeuser(&user, user_number);
+  signal_user_changed(config_, user_number);
 
   PhoneNumbers pn(config_);
   if (!pn.IsInitialized()) {
