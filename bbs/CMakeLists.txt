@@ -264,6 +264,7 @@ if (WWIV_BUILD_TESTS)
       stuffin_test.cpp
       trashcan_test.cpp
       utility_test.cpp
+      vote_test.cpp
       wutil_test.cpp
       wwivfoss_inband_test.cpp
       xfer_test.cpp

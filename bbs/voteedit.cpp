@@ -1,7 +1,7 @@
 /**************************************************************************/
 /*                                                                        */
 /*                              WWIV Version 5.x                          */
-/*             Copyright (C)1998-2022, WWIV Software Services             */
+/*             Copyright (C)1998-2026, WWIV Software Services             */
 /*                                                                        */
 /*    Licensed  under the  Apache License, Version  2.0 (the "License");  */
 /*    you may not use this  file  except in compliance with the License.  */
@@ -21,36 +21,44 @@
 #include "bbs/bbs.h"
 #include "bbs/bbsutl.h"
 #include "bbs/utility.h"
+#include "common/context.h"
 #include "common/input.h"
 #include "common/output.h"
+#include "core/datetime.h"
 #include "core/file.h"
+#include "core/log.h"
+#include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
+#include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/names.h"
-#include "sdk/status.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
+#include "sdk/votes.h"
 
+#include <string>
 #include <vector>
 
+using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::sdk;
+using namespace wwiv::stl;
 using namespace wwiv::strings;
 
-static void print_quests() {
-  File file(FilePath(a()->config()->datadir(), VOTING_DAT));
-  if (!file.Open(File::modeBinary | File::modeReadOnly)) {
-    return;
-  }
-  bool abort = false;
-  for (int i = 1; (i <= 20) && !abort; i++) {
-    file.Seek(static_cast<long>(i - 1) * sizeof(votingrec), File::Whence::begin);
+// The most answers that a question can have.
+static constexpr int MAX_ANSWERS = 19;
 
-    votingrec v{};
-    file.Read(&v, sizeof(votingrec));
-    auto buffer = fmt::sprintf("|#2%2d|#7) |#1%s", i, v.numanswers ? v.question : ">>> NO QUESTION <<<");
-    bout.bpla(buffer, &abort);
+static void print_questions(const Votes& votes) {
+  auto abort = false;
+  auto num = 0;
+  for (const auto& q : votes.questions()) {
+    if (abort) {
+      break;
+    }
+    bout.bpla(fmt::sprintf("|#2%2d|#7) |#1%s", ++num,
+                           q.in_use() ? q.question : ">>> NO QUESTION <<<"),
+              &abort);
   }
   bout.nl();
   if (abort) {
@@ -58,149 +66,93 @@ static void print_quests() {
   }
 }
 
-static void set_question(int ii) {
-  votingrec v{};
-  voting_response vr{};
-
+static void set_question(Context& ctx, Votes& votes, int question_number) {
+  vote_question_t q;
   bout.outstr("|#7Enter new question or just press [|#1Enter|#7] for none.\r\n: ");
-  const auto question = bin.input_text(75);
-  to_char_array(v.question, question);
-  v.numanswers = 0;
-  vr.numresponses = 0;
-  vr.response[0] = 'X';
-  vr.response[1] = 0;
-  for (auto& response : v.responses) {
-    response = vr;
-  }
-  if (question.empty()) {
-    bout.nl();
-    bout.print("|#6Delete Question #{}, Are you sure? ", ii+1);
+  q.question = bin.input_text(75);
+  bout.nl();
+  if (q.question.empty()) {
+    bout.print("|#6Delete Question #{}, Are you sure? ", question_number + 1);
     if (!bin.yesno()) {
       return;
     }
   } else {
-    bout.nl();
     bout.outstr("|#5Enter answer choices, Enter a blank line when finished.");
     bout.nl(2);
-    while (v.numanswers < 19) {
-      bout.print("|#2{}|#7: ", v.numanswers + 1);
-      auto response = bin.input_text(63);
-      to_char_array(vr.response, response);
-      vr.numresponses = 0;
-      v.responses[v.numanswers] = vr;
-      if (response.empty()) {
-        // empty reponse means break.
+    while (size_int(q.answers) < MAX_ANSWERS) {
+      bout.print("|#2{}|#7: ", size_int(q.answers) + 1);
+      const auto answer = bin.input_text(63);
+      if (answer.empty()) {
         break;
       }
-      ++v.numanswers;
+      q.answers.push_back({answer});
     }
   }
 
-  File file(FilePath(a()->config()->datadir(), VOTING_DAT));
-  if (const auto r = file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile); !r) {
+  if (!votes.set_question(*a()->users(), question_number, q)) {
+    bout.outstr("|#6Unable to save the question.\r\n");
+    return;
+  }
+  // Otherwise the old vote comes back when this user's record is saved.
+  ctx.u().votes(question_number, 0);
+}
+
+void ivotes(Context& ctx) {
+  Votes votes(ctx.config().datadir());
+  while (!ctx.session_context().hangup()) {
+    print_questions(votes);
+    bout.nl();
+    bout.outstr("|#2Which (Q=Quit) ? ");
+    const auto s = bin.input(2);
+    if (s == "Q") {
+      return;
+    }
+    if (const auto num = to_number<int>(s); num > 0 && num <= Votes::NUM_QUESTIONS) {
+      set_question(ctx, votes, num - 1);
+    }
+  }
+}
+
+void voteprint(Context& ctx) {
+  // Everyone who has voted, in the order of the user list.
+  struct voter_t {
+    std::string name;
+    User user;
+  };
+  std::vector<voter_t> voters;
+  for (const auto& n : a()->names()->names_vector()) {
+    if (const auto user = a()->users()->readuser(n.number)) {
+      voters.push_back({StrCat(n.name, " #", n.number), *user});
+    }
+  }
+
+  File file(FilePath(ctx.config().gfilesdir(), VOTING_TXT));
+  if (const auto r = file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile |
+                               File::modeTruncate);
+      !r) {
     LOG(ERROR) << "Unable to open " << file << ": " << r.error().message();
     return;
   }
-  file.Seek(ii * sizeof(votingrec), File::Whence::begin);
-  file.Write(&v, sizeof(votingrec));
-  file.Close();
+  file.Write(StrCat("Voting results as of ", fulldate(), "\r\n\r\n"));
 
-  const int num_users = a()->users()->num_user_records();
-  for (int user_number = 1; user_number <= num_users; user_number++) {
-    if (auto u = a()->users()->readuser(user_number)) {
-      u->votes(ii, 0);
-      a()->users()->writeuser(u, user_number);
-    }
-  }
-}
-
-
-void ivotes() {
-  votingrec v{};
-
-  File votingDat(FilePath(a()->config()->datadir(), VOTING_DAT));
-  if (const auto r = votingDat.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
-      !r) {
-    LOG(ERROR) << "Unable to open " << votingDat << ": " << r.error().message();
-    return;
-  }
-  int n = static_cast<int>((votingDat.length() / sizeof(votingrec)) - 1);
-  if (n < 20) {
-    v.question[0] = '\0';
-    v.numanswers = 0;
-    for (int i = n; i < 20; i++) {
-      votingDat.Write(&v, sizeof(votingrec));
-    }
-  }
-  votingDat.Close();
-  bool done = false;
-  do {
-    print_quests();
-    bout.nl();
-    bout.outstr("|#2Which (Q=Quit) ? ");
-    std::string questionum = bin.input(2);
-    if (questionum == "Q") {
-      done = true;
-    }
-    int i = to_number<int>(questionum);
-    if (i > 0 && i < 21) {
-      set_question(i - 1);
-    }
-  } while (!done && !a()->sess().hangup());
-}
-
-
-void voteprint() {
-  const int num_user_records = a()->users()->num_user_records();
-  std::vector<char> x(20 * (2 + num_user_records));
-  for (int i = 0; i <= num_user_records; i++) {
-    User u;
-    a()->users()->readuser(&u, i);
-    for (int i1 = 0; i1 < 20; i1++) {
-      x[ i1 + i * 20 ] = static_cast<char>(u.votes(i1));
-    }
-  }
-  File votingText(FilePath(a()->config()->gfilesdir(), VOTING_TXT));
-  if (const auto r = votingText.Open(File::modeReadWrite | File::modeBinary |
-                                     File::modeCreateFile | File::modeText);
-      !r) {
-    LOG(ERROR) << "Unable to open " << votingText << ": " << r.error().message();
-    return;
-  }
-  votingText.Write(votingText.full_pathname());
-
-  File votingDat(FilePath(a()->config()->datadir(), VOTING_DAT));
-  a()->status_manager()->reload_status();
-
-  for (int i1 = 0; i1 < 20; i1++) {
-    if (!votingDat.Open(File::modeReadOnly | File::modeBinary)) {
+  const auto questions = Votes(ctx.config().datadir()).questions();
+  for (auto i = 0; i < size_int(questions); i++) {
+    const auto& q = at(questions, i);
+    if (!q.in_use()) {
       continue;
     }
-    votingrec v{};
-    votingDat.Seek(i1 * sizeof(votingrec), File::Whence::begin);
-    votingDat.Read(&v, sizeof(votingrec));
-    votingDat.Close();
-    if (v.numanswers) {
-      bout.outstr(v.question);
-      bout.nl();
-      std::ostringstream text;
-      text << "\r\n" << v.question << "\r\n";
-      votingText.Write(text.str());
-      for (int i2 = 0; i2 < v.numanswers; i2++) {
-        text.clear();
-        text.str("     ");
-        text << v.responses[i2].response << "\r\n";
-        votingText.Write(text.str());
-        for (const auto& n : a()->names()->names_vector()) {
-          if (x[i1 + 20 * n.number] == i2 + 1) {
-            text.clear();
-            text.str("          ");
-            text << n.name << " #" << n.number << "\r\n";
-            votingText.Write(text.str());
-          }
+    bout.outstr(q.question);
+    bout.nl();
+    file.Write(StrCat("\r\n", q.question, "\r\n"));
+    auto answer_num = 0;
+    for (const auto& answer : q.answers) {
+      ++answer_num;
+      file.Write(StrCat("     ", answer.text, "\r\n"));
+      for (const auto& v : voters) {
+        if (v.user.votes(i) == answer_num) {
+          file.Write(StrCat("          ", v.name, "\r\n"));
         }
       }
     }
   }
-  votingText.Close();
 }
