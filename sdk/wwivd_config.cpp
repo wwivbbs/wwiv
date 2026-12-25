@@ -80,8 +80,6 @@ void serialize(Archive& ar, wwivd_blocking_t &b) {
   SERIALIZE(b, auto_blocklist);
   SERIALIZE(b, auto_bl_sessions);
   SERIALIZE(b, auto_bl_seconds);
-  SERIALIZE(b, use_dns_rbl);
-  SERIALIZE(b, dns_rbl_server);
   SERIALIZE(b, use_dns_cc);
   SERIALIZE(b, dns_cc_server);
   SERIALIZE(b, block_cc_countries);
