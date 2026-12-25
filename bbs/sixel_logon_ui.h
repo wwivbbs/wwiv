@@ -202,6 +202,36 @@ enum class SixelLogonResult {
 [[nodiscard]] NewUserHitResult HitTestNewUserPage(const NewUserPageLayout& layout,
                                                   int col, int row);
 
+/** Footer hint shown on the Log On card. */
+[[nodiscard]] std::string_view LogonCardFooterText() noexcept;
+
+/** Footer hint shown on a New User registration page. */
+[[nodiscard]] std::string_view NewUserCardFooterText() noexcept;
+
+/** Status prompt shown when the System Password (SY) field is revealed. */
+[[nodiscard]] std::string_view SysopPasswordPromptText() noexcept;
+
+/**
+ * Faint in-box placeholder for a format-sensitive New User field, or an empty
+ * string when the field needs no hint. Real Name uses "First and last name"
+ * when wwivconfig requires both names.
+ */
+[[nodiscard]] std::string NewUserFieldPlaceholder(NewUserFieldId id,
+                                                 const wwiv::sdk::newuser_config_t& nc,
+                                                 int min_password_len);
+
+/** Placeholder to draw: empty once the field contains any text. */
+[[nodiscard]] std::string VisibleNewUserPlaceholder(NewUserFieldId id,
+                                                   std::string_view value,
+                                                   const wwiv::sdk::newuser_config_t& nc,
+                                                   int min_password_len);
+
+/**
+ * 1-based terminal column of the text cursor in an input field holding value.
+ * Text starts one column in from the field's left edge.
+ */
+[[nodiscard]] int InputFieldCursorColumn(const CellRect& field, std::string_view value) noexcept;
+
 /**
  * Validates collected New User field values against the specs and config rules.
  * Returns std::nullopt when valid, or the first offending field and message.

@@ -246,3 +246,63 @@ TEST(SixelLogonUiTest, InlineFieldValidation) {
   ASSERT_TRUE(err.has_value());
   EXPECT_EQ(err->field, NewUserFieldId::email);
 }
+
+TEST(SixelLogonUiTest, HandleLabelIsRequired) {
+  const auto fields = BuildNewUserFields(MakeFranksSixFieldConfig(), 16);
+  ASSERT_FALSE(fields.empty());
+  EXPECT_EQ(fields[0].id, NewUserFieldId::handle);
+  EXPECT_EQ(fields[0].label, "Handle / Alias");
+  EXPECT_TRUE(fields[0].required);
+}
+
+TEST(SixelLogonUiTest, FooterAndSysopPromptFitInsideCard) {
+  const auto layout = BuildLogonCardLayout(false);
+  const auto sy_layout = BuildLogonCardLayout(true);
+  // Leave at least one column of padding on each side of the centered text,
+  // and keep the text rectangle inside the card border.
+  EXPECT_LE(static_cast<int>(LogonCardFooterText().size()) + 2, layout.hint_line.width);
+  EXPECT_GE(layout.hint_line.col, layout.card.col + 1);
+  EXPECT_LE(layout.hint_line.col + layout.hint_line.width,
+            layout.card.col + layout.card.width - 1);
+
+  EXPECT_LE(static_cast<int>(SysopPasswordPromptText().size()) + 2, sy_layout.status_line.width);
+  EXPECT_GE(sy_layout.status_line.col, sy_layout.card.col + 1);
+  EXPECT_LE(sy_layout.status_line.col + sy_layout.status_line.width,
+            sy_layout.card.col + sy_layout.card.width - 1);
+  EXPECT_LE(static_cast<int>(std::string("Unknown user. Check your handle or click New User.").size()) + 2,
+            layout.status_line.width);
+
+  const auto pages = PaginateNewUserFields(BuildNewUserFields(MakeFranksSixFieldConfig(), 16));
+  ASSERT_EQ(pages.size(), 1u);
+  EXPECT_LE(static_cast<int>(NewUserCardFooterText().size()) + 2, pages[0].hint_line.width);
+  EXPECT_GE(pages[0].hint_line.col, pages[0].card.col + 1);
+  EXPECT_LE(pages[0].hint_line.col + pages[0].hint_line.width,
+            pages[0].card.col + pages[0].card.width - 1);
+}
+
+TEST(SixelLogonUiTest, FormatPlaceholdersAndCursorColumn) {
+  auto nc = MakeFranksSixFieldConfig();
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::real_name, nc, 4), "First and last name");
+  nc.first_last_name_required = newuser_item_type_t::optional;
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::real_name, nc, 4), "Your real name");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::password, nc, 4), "At least 4 characters");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::password, nc, 3), "At least 3 characters");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::email, nc, 4), "you@example.com");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::city_state, nc, 4), "e.g. Springfield, VA");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::birthday, nc, 4), "MM/DD/YY");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::voice_phone, nc, 4), "XXX-XXX-XXXX");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::data_phone, nc, 4), "XXX-XXX-XXXX");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::zipcode, nc, 4), "12345");
+  EXPECT_EQ(NewUserFieldPlaceholder(NewUserFieldId::callsign, nc, 4), "e.g. W1AW");
+  EXPECT_TRUE(NewUserFieldPlaceholder(NewUserFieldId::handle, nc, 4).empty());
+
+  EXPECT_EQ(VisibleNewUserPlaceholder(NewUserFieldId::email, "", nc, 4), "you@example.com");
+  EXPECT_TRUE(VisibleNewUserPlaceholder(NewUserFieldId::email, "f", nc, 4).empty());
+
+  const auto layout = BuildLogonCardLayout(false);
+  const auto& field = layout.handle_field;
+  EXPECT_EQ(InputFieldCursorColumn(field, ""), field.col + 1);
+  EXPECT_EQ(InputFieldCursorColumn(field, "FRANK"), field.col + 1 + 5);
+  EXPECT_EQ(InputFieldCursorColumn(field, "FRANK "), field.col + 1 + 6);
+  EXPECT_EQ(InputFieldCursorColumn(field, std::string(80, 'X')), field.col + 1 + (field.width - 2));
+}
