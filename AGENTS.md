@@ -4,7 +4,7 @@ WWIV is a C++23 BBS with its own networking stack (WWIVnet, FidoNet/FTN, BinkP).
 
 ## Build and test
 
-Required submodules (`vcpkg`, `deps/pdcurses`, `deps/cryptlib`): `git submodule update --init --recursive`. First configure builds vcpkg deps (fmt, cereal, cpp-httplib, nlohmann-json, gtest) and takes several minutes—not hung.
+Required submodules (`vcpkg`, `deps/pdcurses`, `deps/cryptlib`): `git submodule update --init --recursive`. First configure builds vcpkg deps (fmt, cereal, cpp-httplib, mbedtls, nlohmann-json, gtest) and takes several minutes—not hung.
 
 ```bash
 cmake --preset linux-debug                 # configure into _build/linux-debug

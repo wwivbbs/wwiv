@@ -123,8 +123,7 @@ irc_bridge_config_t load_irc_bridge_config(const IniFile& ini) {
   c.enabled = ini.value<bool>("ENABLED", false);
   c.chat_channel = ini.value<int>("CHAT_CHANNEL", 0);
   c.irc_channel = ini.value<std::string>("CHANNEL");
-  // cryptlib only finds the name in the server's certificate if the case matches.
-  c.server = ToStringLowerCase(ini.value<std::string>("SERVER"));
+  c.server = ini.value<std::string>("SERVER");
   c.port = ini.value<int>("PORT", 6697);
   c.tls = ini.value<bool>("TLS", true);
   c.nick = ini.value<std::string>("NICK");

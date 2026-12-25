@@ -113,7 +113,7 @@ The tests for these pin down the wrong behavior, so update them with the fix.
 
 ## Done
 
-- [x] Link a chat channel to an IRC channel, with the connection in `wwivd` (PR 1919). TLS uses cryptlib, so a server that only allows TLS 1.3 doesn't work. cryptlib also resumes the last TLS session when `wwivd` reconnects, and then has no certificate to check; see `ResumeCheck` in `wwivd/irc_connection_tls.cpp`.
+- [x] Link a chat channel to an IRC channel, with the connection in `wwivd` (PR 1919). TLS uses mbedTLS, because cryptlib can't connect to many IRC servers: it offers P-521 but refuses it from a server whose certificate has a P-256 key, and it stops at TLS 1.2. SSH still uses cryptlib.
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
 

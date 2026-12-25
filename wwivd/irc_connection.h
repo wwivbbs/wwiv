@@ -48,8 +48,8 @@ using irc_connect_result_t = std::expected<std::unique_ptr<IrcConnection>, std::
 /** Connects without TLS. */
 [[nodiscard]] irc_connect_result_t connect_irc_plain(const sdk::irc_bridge_config_t& config);
 
-#ifdef WWIV_HAS_CRYPTLIB
-/** Connects with TLS, using cryptlib. */
+#ifdef WWIVD_HAS_TLS
+/** Connects with TLS, using mbedTLS. */
 [[nodiscard]] irc_connect_result_t connect_irc_tls(const sdk::irc_bridge_config_t& config);
 #endif
 

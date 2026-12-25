@@ -46,7 +46,7 @@ TEST_F(IrcBridgeTest, Config) {
 }
 
 TEST_F(IrcBridgeTest, Config_Server) {
-  auto c = LoadConfig("[IRC]\r\nSERVER = IRC.Example.com\r\n");
+  auto c = LoadConfig("[IRC]\r\nSERVER = irc.example.com\r\n");
   EXPECT_EQ("irc.example.com", c.server);
   EXPECT_EQ(6697, c.port);
   EXPECT_TRUE(c.tls);
