@@ -47,7 +47,6 @@
 #include "common/input.h"
 #include "common/output.h"
 #include "common/remote_io.h"
-#include "core/datafile.h"
 #include "core/file.h"
 #include "core/inifile.h"
 #include "core/os.h"
@@ -63,6 +62,7 @@
 #include "sdk/filenames.h"
 #include "sdk/names.h"
 #include "sdk/status.h"
+#include "sdk/votes.h"
 #include "sdk/net/networks.h"
 
 #include <chrono>
@@ -773,33 +773,17 @@ static void LoginCheckForNewMail() {
   }
 }
 
-static std::vector<bool> read_voting() {
-  DataFile<votingrec> file(FilePath(a()->config()->datadir(), VOTING_DAT));
-  std::vector<bool> questused(20);
-  if (!file) {
-    return questused;
+static void CheckUserForVotingBooth(Context& ctx) {
+  if (ctx.u().restrict_vote() ||
+      ctx.session_context().effective_sl() < ctx.config().validated_sl()) {
+    return;
   }
-  std::vector<votingrec> votes;
-  file.ReadVector(votes);
-  int cur = 0;
-  for (const auto& v : votes) {
-    if (v.numanswers != 0) {
-      questused[cur] = true;
-    }
-    ++cur;
-  }
-  return questused;
-}
-
-static void CheckUserForVotingBooth() {
-  auto questused = read_voting();
-  if (!a()->user()->restrict_vote() && a()->sess().effective_sl() >= a()->config()->validated_sl()) {
-    for (int i = 0; i < 20; i++) {
-      if (questused[i] && a()->user()->votes(i) == 0) {
-        bout.nl();
-        bout.outstr("|#9You haven't voted yet.\r\n");
-        return;
-      }
+  const auto questions = Votes(ctx.config().datadir()).questions();
+  for (auto i = 0; i < size_int(questions); i++) {
+    if (at(questions, i).in_use() && ctx.u().votes(i) == 0) {
+      bout.nl();
+      bout.outstr("|#9You haven't voted yet.\r\n");
+      return;
     }
   }
 }
@@ -868,7 +852,7 @@ void logon() {
   a()->sess().nscandate(nscandate_for_logon(a()->user()->nscan_daten(), daten_t_now()));
   a()->batch().clear();
 
-  CheckUserForVotingBooth();
+  CheckUserForVotingBooth(a()->context());
 
   if ((a()->sess().incom() || sysop1()) && a()->user()->sl() < 255) {
     broadcast(fmt::format("{} Just logged on!", a()->user()->name()));

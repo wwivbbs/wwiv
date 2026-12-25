@@ -18,6 +18,7 @@ set(COMMON_SOURCES
   "qwk_config.cpp"
   "user.cpp"
   "usermanager.cpp"
+  "votes.cpp"
   "wwivd_config.cpp"
   "acs/acs.cpp"
   "acs/eval.cpp"
@@ -96,6 +97,7 @@ set(test_sources
   "subxtr_test.cpp"
   "user_test.cpp"
   "usermanager_test.cpp"
+  "votes_test.cpp"
   "wwivd_config_test.cpp"
 
   "acs/ar_test.cpp"
