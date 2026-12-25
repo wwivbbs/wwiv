@@ -35,6 +35,7 @@
 #include "local_io/keycodes.h"
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
+#include "sdk/irc_bridge.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 
@@ -152,6 +153,9 @@ std::pair<std::string, std::string> split_word(const std::string& s) {
   return {word, StringTrim(rest)};
 }
 
+// How many of the people on IRC to list.
+constexpr size_t MAX_IRC_NICKS_SHOWN = 20;
+
 constexpr int channel_loc(int channel) { return channel + INST_LOC_CH1 - 1; }
 
 struct OnlineUser {
@@ -167,8 +171,8 @@ struct Recipient {
 
 class ChatRoom {
 public:
-  ChatRoom(Application& app, Output& out, Input& in, ChatConfig config)
-      : app_(app), out_(out), in_(in), config_(std::move(config)) {}
+  ChatRoom(Application& app, Output& out, Input& in, ChatConfig config, irc_bridge_config_t irc)
+      : app_(app), out_(out), in_(in), config_(std::move(config)), irc_(std::move(irc)) {}
 
   void Run();
 
@@ -201,6 +205,15 @@ private:
   // Sends message to everyone else in this channel, except for skip_node.
   void SendToChannel(const std::string& message, int skip_node = 0) const;
 
+  // Is this channel linked to IRC? The link may be down.
+  bool OnIrc() const { return irc_.enabled && channel_ == irc_.chat_channel; }
+  void ShowIrcNotice() const;
+  void ShowIrcNicks() const;
+  // Sends text to IRC, if this channel is linked to it and isn't secured.
+  void SendToIrc(const std::string& text) const;
+  // How the user's name is written on IRC.
+  std::string IrcName() const { return properize(user().name()); }
+
   bool Visible(const Instance& ir) const;
   std::vector<std::string> NamesIn(int channel) const;
   std::optional<Recipient> FindRecipient(const std::string& text, bool this_channel) const;
@@ -215,6 +228,7 @@ private:
   Output& out_;
   Input& in_;
   const ChatConfig config_;
+  const irc_bridge_config_t irc_;
   // The channel the user is in, from 1 to NUM_CHANNELS, or 0 for none.
   int channel_{0};
   bool actions_enabled_{true};
@@ -287,6 +301,7 @@ bool ChatRoom::HandleLine(const std::string& line) {
   } else {
     out_.outstr("|#1[|#9Message Sent|#1]\r\n");
     SendToChannel(fmt::format("|#9From {:.12}|#1: {}{}", user().name(), config_.color, line));
+    SendToIrc(fmt::format("<{}> {}", IrcName(), line));
   }
   return true;
 }
@@ -370,6 +385,8 @@ void ChatRoom::ChangeChannel() {
 void ChatRoom::EnterChannel(int channel) {
   channel_ = channel;
   write_inst(channel_loc(channel), 0, INST_FLAGS_NONE);
+  // Before the user's name is sent there.
+  ShowIrcNotice();
   AnnounceMove(true);
   out_.nl();
   ShowIntro();
@@ -453,6 +470,7 @@ void ChatRoom::ShowIntro() const {
     ShowNames(names);
     out_.nl();
   }
+  ShowIrcNicks();
   if (channel_ != 1 && File::Exists(LockFile(channel_))) {
     out_.outstr("|#7This channel is |#1secured|#7.\r\n");
   }
@@ -467,6 +485,36 @@ void ChatRoom::ShowNames(const std::vector<std::string>& names) const {
     }
     out_.print("|#1{}", names[i]);
   }
+}
+
+void ChatRoom::ShowIrcNotice() const {
+  if (!OnIrc()) {
+    return;
+  }
+  out_.print("\r\n|#6This channel is linked to {} on IRC.  People there see your name and\r\n"
+             "|#6what you say here, and may keep public logs of it.\r\n",
+             irc_.irc_channel);
+}
+
+void ChatRoom::ShowIrcNicks() const {
+  if (!OnIrc()) {
+    return;
+  }
+  auto status = load_irc_bridge_status(*app_.config());
+  if (!status.connected) {
+    out_.outstr("|#7The link to IRC is down.\r\n");
+    return;
+  }
+  if (status.nicks.empty()) {
+    return;
+  }
+  if (const auto count = status.nicks.size(); count > MAX_IRC_NICKS_SHOWN) {
+    status.nicks.resize(MAX_IRC_NICKS_SHOWN);
+    status.nicks.push_back(fmt::format("{} more", count - MAX_IRC_NICKS_SHOWN));
+  }
+  out_.outstr("|#7On IRC: ");
+  ShowNames(status.nicks);
+  out_.nl();
 }
 
 // While this file exists, only chatops may enter the channel.
@@ -569,6 +617,7 @@ void ChatRoom::Direct(const std::string& line) const {
   }
   SendToChannel(fmt::format("|#9From {:.12}|#6 [to {}]|#1: {}{}", user().name(), to->user.name,
                             config_.color, to->text));
+  SendToIrc(fmt::format("<{}> {}: {}", IrcName(), properize(to->user.name), to->text));
   out_.print("|#1[|#9Message directed to {}|#1]\r\n", to->user.name);
 }
 
@@ -598,6 +647,7 @@ void ChatRoom::GenericAction(const std::string& text, bool possessive) const {
   }
   out_.outstr("|#1[|#9Generic Action Sent|#1]\r\n");
   SendToChannel(StrCat(config_.color, user().name(), possessive ? "'s" : "", " ", text));
+  SendToIrc(StrCat("* ", IrcName(), possessive ? "'s" : "", " ", text));
 }
 
 void ChatRoom::ExecuteAction(const ChatAction& action, const std::string& recipient) const {
@@ -609,6 +659,7 @@ void ChatRoom::ExecuteAction(const ChatAction& action, const std::string& recipi
     }
     out_.pl(action.to_user);
     SendToChannel(StrCat(config_.color, expand_action(action.singular, {name})));
+    SendToIrc(StrCat("* ", expand_action(action.singular, {IrcName()})));
     return;
   }
 
@@ -621,6 +672,8 @@ void ChatRoom::ExecuteAction(const ChatAction& action, const std::string& recipi
                 StrCat(config_.color, expand_action(action.to_recipient, {name})));
   SendToChannel(StrCat(config_.color, expand_action(action.to_others, {name, to->user.name})),
                 to->user.node);
+  SendToIrc(
+      StrCat("* ", expand_action(action.to_others, {IrcName(), properize(to->user.name)})));
 }
 
 void ChatRoom::ShowActionHelp(const ChatAction& action) const {
@@ -643,8 +696,9 @@ void ChatRoom::AnnounceMove(bool arriving) const {
   if (is_chat_invis()) {
     return;
   }
-  SendToChannel(
-      fmt::format("|#6{} {}", user().name(), arriving ? "is on the air." : "has signed off."));
+  const auto what = arriving ? "is on the air." : "has signed off.";
+  SendToChannel(fmt::format("|#6{} {}", user().name(), what));
+  SendToIrc(fmt::format("* {} {}", IrcName(), what));
 }
 
 void ChatRoom::SendToChannel(const std::string& message, int skip_node) const {
@@ -654,6 +708,15 @@ void ChatRoom::SendToChannel(const std::string& message, int skip_node) const {
       send_inst_str(i, message);
     }
   }
+}
+
+void ChatRoom::SendToIrc(const std::string& text) const {
+  // Nobody reads what's sent while the link is down.
+  if (!OnIrc() || File::Exists(LockFile(channel_)) ||
+      !load_irc_bridge_status(*app_.config()).connected) {
+    return;
+  }
+  send_to_irc_bridge(*app_.config(), context().session_context().user_num(), node(), text);
 }
 
 // Is someone online on this node, as far as the user may know?
@@ -762,6 +825,7 @@ void chat_room() {
     bout.pausescr();
     return;
   }
-  ChatRoom room(*a(), bout, bin, ChatConfig(ini, a()->sess().instance_number()));
+  ChatRoom room(*a(), bout, bin, ChatConfig(ini, a()->sess().instance_number()),
+                load_irc_bridge_config(IniFile(ini.path(), "IRC")));
   room.Run();
 }
