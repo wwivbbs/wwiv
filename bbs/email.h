@@ -46,14 +46,19 @@ public:
   void set_from_system(int u) { from_system = static_cast<uint16_t>(u); }
   void set_user_number(int u) { user_number = static_cast<uint16_t>(u); }
 
-  bool silent_mode;     // Used for ASV and new emails.  No questions, etc.
+  bool silent_mode{false};     // Used for ASV and new emails.  No questions, etc.
 };
 
 bool ForwardMessage(uint16_t* user_number, uint16_t* system_number);
 [[nodiscard]] std::unique_ptr<wwiv::core::File> OpenEmailFile(bool allow_write);
-// Returns false, after telling the user, when the mail could not be sent.
+// Returns false, after telling the user, when the mail could not be sent. Only local mail that
+// was sent uses the text in data.msg afterwards. Otherwise the caller must free it with
+// remove_link(), once no other mail needs it.
 bool sendout_email(::EmailData& data);
-[[nodiscard]] bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool force_it);
+// Returns false, after telling the user, when they may not send this mail. pending is how many
+// mails that count against the same daily limit are accepted but not sent yet.
+[[nodiscard]] bool ok_to_mail(uint16_t user_number, uint16_t system_number, bool force_it,
+                              int pending = 0);
 void email(const std::string& title, uint16_t user_number, uint16_t system_number, bool force_it,
            int anony, bool allow_fsed = true);
 void imail(const std::string& title, uint16_t user_number, uint16_t system_number);
