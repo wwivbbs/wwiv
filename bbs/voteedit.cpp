@@ -32,6 +32,8 @@
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 
+#include <vector>
+
 using namespace wwiv::core;
 using namespace wwiv::sdk;
 using namespace wwiv::strings;
@@ -150,10 +152,7 @@ void ivotes() {
 
 void voteprint() {
   const int num_user_records = a()->users()->num_user_records();
-  auto* x = static_cast<char *>(BbsAllocA(20 * (2 + num_user_records)));
-  if (x == nullptr) {
-    return;
-  }
+  std::vector<char> x(20 * (2 + num_user_records));
   for (int i = 0; i <= num_user_records; i++) {
     User u;
     a()->users()->readuser(&u, i);
@@ -166,7 +165,6 @@ void voteprint() {
                                      File::modeCreateFile | File::modeText);
       !r) {
     LOG(ERROR) << "Unable to open " << votingText << ": " << r.error().message();
-    free(x);
     return;
   }
   votingText.Write(votingText.full_pathname());
@@ -205,5 +203,4 @@ void voteprint() {
     }
   }
   votingText.Close();
-  free(x);
 }
