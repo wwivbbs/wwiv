@@ -248,6 +248,11 @@ What's New in WWIV 5.10.0 (2026)
   looked for the file without the .mml, so it never found one.
 * Multi-mail with "Show all recipients" lists all of them again. It showed
   only the last name on each line.
+* Files can be attached to mail again, by upload or, for sysops, from a
+  file on the BBS's disk. Neither attached the file. Files with names too
+  long for attach.dat (more than 12 characters) are refused.
+* The mail file is no longer kept open, which locked out other nodes, while
+  someone chooses a file to attach.
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

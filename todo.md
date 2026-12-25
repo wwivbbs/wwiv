@@ -23,10 +23,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ### Email bugs
 
-The tests for these pin down the wrong behavior, so update them with the fix.
-
-- [ ] A sysop can't attach a file from disk to mail, because the result of the copy is checked the wrong way around. (`attach.cpp`, `AttachFileTest.SysopAttach_FromDisk_Fails`)
-- [ ] The list of mail to attach a file to swaps the user and system numbers of network mail. (`attach.cpp`, `AttachFileTest.ListsNetworkMail`)
+- [ ] Deleting mail in the sysop's mail reader never ends if the mail's attached file isn't in `attach.dat`, because the loop doesn't look at what it read. (`mailr` in `sysopf.cpp`, which has no tests yet)
 
 ### `wwivutil fix` checks to add
 
@@ -111,6 +108,9 @@ The tests for these pin down the wrong behavior, so update them with the fix.
 
 ## Done
 
+- [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#NNNN)
+- [x] A file that a caller uploaded was never attached to mail. (#NNNN)
+- [x] The list of mail to attach a file to swapped the user and system numbers of network mail. (#NNNN)
 - [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
 - [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
 - [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)

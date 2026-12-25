@@ -18,370 +18,314 @@
 /**************************************************************************/
 #include "bbs/attach.h"
 
-#include <memory>
-#include <string>
 #include "bbs/bbs.h"
 #include "bbs/bbsutl.h"
-#include "common/com.h"
-#include "bbs/email.h"
-#include "common/input.h"
 #include "bbs/read_message.h"
 #include "bbs/sr.h"
 #include "bbs/sysoplog.h"
 #include "bbs/utility.h"
-#include "local_io/wconstants.h"
-#include "common/output.h"
 #include "bbs/xfer.h"
+#include "common/com.h"
+#include "common/input.h"
+#include "common/output.h"
+#include "core/datetime.h"
 #include "core/file.h"
 #include "core/strings.h"
-#include "fmt/printf.h"
+#include "fmt/format.h"
+#include "local_io/wconstants.h"
 #include "sdk/config.h"
+#include "sdk/msgapi/email_attachments.h"
+#include "sdk/msgapi/email_wwiv.h"
+#include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/names.h"
-#include "sdk/filenames.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <system_error>
+#include <vector>
 
 using namespace wwiv::core;
-using namespace wwiv::strings;
 using namespace wwiv::sdk;
+using namespace wwiv::sdk::msgapi;
+using namespace wwiv::strings;
 
-void attach_file(int mode) {
-  bool found;
-  std::string full_pathname;
-  std::string file_to_attach;
-  filestatusrec fsr{};
+namespace {
 
-  bout.nl();
-  bool bDirectionForward = true;
-  auto pFileEmail(OpenEmailFile(true));
-  if (!pFileEmail->IsOpen()) {
-    bout.outstr("\r\nNo mail.\r\n");
-    pFileEmail->Close();
-    return;
-  }
-  auto max = pFileEmail->length() / sizeof(mailrec);
-  auto cur = (bDirectionForward) ? max - 1 : 0;
+struct SentMail {
+  // Where it is in email.dat.
+  int number{0};
+  mailrec m{};
+};
 
-  int ok = 0;
-  bool done = false;
-  do {
-    mailrec m{};
-    pFileEmail->Seek(cur * sizeof(mailrec), File::Whence::begin);
-    pFileEmail->Read(&m, sizeof(mailrec));
-    while ((m.fromsys != 0 || m.fromuser != a()->sess().user_num() || m.touser == 0) &&
-           cur < max && cur >= 0) {
-      if (bDirectionForward) {
-        --cur;
-      } else {
-        ++cur;
-      }
-      if (cur < max && cur >= 0) {
-        pFileEmail->Seek(cur * sizeof(mailrec), File::Whence::begin);
-        pFileEmail->Read(&m, sizeof(mailrec));
-      }
-    }
-    if (m.fromsys != 0 || m.fromuser != a()->sess().user_num() || m.touser == 0 || cur >= max ||
-        cur < 0) {
-      done = true;
-    } else {
-      bool done1 = false;
-      do {
-        done1 = false;
-        bout.nl();
-        if (m.tosys == 0) {
-          bout.outstr("|#1  To|#7: |#2");
-          if ((m.anony & (anony_receiver | anony_receiver_pp | anony_receiver_da)) &&
-              (a()->config()->sl(a()->sess().effective_sl()).ability & ability_read_email_anony) == 0) {
-            bout.outstr(">UNKNOWN<");
-          } else {
-            bout.outstr(a()->names()->UserName(m.touser));
-          }
-          bout.nl();
-        } else {
-          bout.print("|#1To|#7: |#2User {} System {}\r\n", m.tosys, m.touser);
-        }
-        bout.print("|#1Subj|#7: |#2{}\r\n", m.title);
-        time_t tTimeNow = time(nullptr);
-        int nDaysAgo = static_cast<int>((tTimeNow - m.daten) / SECONDS_PER_DAY);
-        bout.print("|#1Sent|#7: |#2 {} days ago\r\n", nDaysAgo);
-        if (m.status & status_file) {
-          File fileAttach(FilePath(a()->config()->datadir(), ATTACH_DAT));
-          if (fileAttach.Open(File::modeBinary | File::modeReadOnly)) {
-            found = false;
-            auto lNumRead = fileAttach.Read(&fsr, sizeof(fsr));
-            while (lNumRead > 0 && !found) {
-              if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                bout.print("|#1Filename|#0.... |#2{} ({} bytes)|#0\r\n", fsr.filename, fsr.numbytes);
-                found = true;
-              }
-              if (!found) {
-                lNumRead = fileAttach.Read(&fsr, sizeof(fsr));
-              }
-            }
-            if (!found) {
-              bout.outstr("|#1Filename|#0.... |#2Unknown or missing|#0\r\n");
-            }
-            fileAttach.Close();
-          } else {
-            bout.outstr("|#1Filename|#0.... |#2Unknown or missing|#0\r\n");
-          }
-        }
-        bout.nl();
-        char ch = 0;
-        if (mode == 0) {
-          bout.outstr("|#9(R)ead, (A)ttach, (N)ext, (Q)uit : ");
-          ch = onek("QRAN");
-        } else {
-          bout.outstr("|#9(R)ead, (A)ttach, (Q)uit : ");
-          ch = onek("QRA");
-        }
-        switch (ch) {
-        case 'Q':
-          done1 = true;
-          done = true;
-          break;
-        case 'A': {
-          bool newname = false;
-          bool done2 = false;
-          if (m.status & status_file) {
-            bout.outstr("|#6File already attached, (D)elete, (O)verwrite, or (Q)uit? : ");
-            char ch1 = onek("QDO");
-            switch (ch1) {
-            case 'Q':
-              done2 = true;
-              break;
-            case 'D':
-            case 'O': {
-              m.status ^= status_file;
-              pFileEmail->Seek(static_cast<long>(sizeof(mailrec)) * -1L, File::Whence::current);
-              pFileEmail->Write(&m, sizeof(mailrec));
-              File attachFile(FilePath(a()->config()->datadir(), ATTACH_DAT));
-              if (attachFile.Open(File::modeReadWrite | File::modeBinary)) {
-                found = false;
-                auto lNumRead = attachFile.Read(&fsr, sizeof(fsr));
-                while (lNumRead > 0 && !found) {
-                  if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                    fsr.id = 0;
-                    File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr.filename));
-                    attachFile.Seek(static_cast<long>(sizeof(filestatusrec)) * -1L, File::Whence::current);
-                    attachFile.Write(&fsr, sizeof(fsr));
-                  }
-                  if (!found) {
-                    lNumRead = attachFile.Read(&fsr, sizeof(fsr));
-                  }
-                }
-                attachFile.Close();
-                bout.outstr("File attachment removed.\r\n");
-              }
-              if (ch1 == 'D') {
-                done2 = true;
-              }
-              break;
-            }
-            }
-          }
-          if (File::freespace_for_path(a()->GetAttachmentDirectory()) < 500) {
-            bout.outstr("Not enough free space to attach a file.\r\n");
-          } else {
-            if (!done2) {
-              bool bRemoteUpload = false;
-              found = false;
-              bout.nl();
-              if (so()) {
-                if (a()->sess().incom()) {
-                  bout.outstr("|#5Upload from remote? ");
-                  if (bin.yesno()) {
-                    bRemoteUpload = true;
-                  }
-                }
-                if (!bRemoteUpload) {
-                  bout.outstr("|#5Path/filename (wildcards okay) : \r\n");
-                  file_to_attach = bin.input(35, true);
-                  if (!file_to_attach.empty()) {
-                    bout.nl();
-                    if (strchr(file_to_attach.c_str(), '*') != nullptr || strchr(file_to_attach.c_str(), '?') != nullptr) {
-                      file_to_attach = get_wildlist(file_to_attach);
-                    }
-                    if (!File::Exists(file_to_attach)) {
-                      found = true;
-                    }
-                    if (!okfn(stripfn(file_to_attach)) || strchr(file_to_attach.c_str(), '?')) {
-                      found = true;
-                    }
-                  }
-                  if (!found && !file_to_attach.empty()) {
-                    full_pathname = FilePath(a()->GetAttachmentDirectory(), stripfn(file_to_attach)).string();
-                    bout.nl();
-                    bout.ansic(5);
-                    bout.print("{}?",file_to_attach);
-                    if (!bin.yesno()) {
-                      found = true;
-                    }
-                  }
-                }
-              }
-              std::string new_filename;
-              if (!so() || bRemoteUpload) {
-                bout.outstr("|#2Filename: ");
-                file_to_attach = bin.input(12, true);
-                new_filename = FilePath(a()->GetAttachmentDirectory(), file_to_attach).string();
-                if (!okfn(file_to_attach) || strchr(file_to_attach.c_str(), '?')) {
-                  found = true;
-                }
-              }
-              if (File::Exists(new_filename)) {
-                bout.outstr("Target file exists.\r\n");
-                bool done3 = false;
-                do {
-                  found = true;
-                  bout.outstr("|#5New name? ");
-                  if (bin.yesno()) {
-                    bout.outstr("|#5Filename: ");
-                    new_filename = bin.input(12, true);
-                    full_pathname = FilePath(a()->GetAttachmentDirectory(), new_filename).string();
-                    if (okfn(new_filename) && !strchr(new_filename.c_str(), '?') && !File::Exists(new_filename)) {
-                      found = false;
-                      done3 = true;
-                      newname = true;
-                    } else {
-                      bout.outstr("Try Again.\r\n");
-                    }
-                  } else {
-                    done3 = true;
-                  }
-                } while (!done3 && !a()->sess().hangup());
-              }
-              File fileAttach(FilePath(a()->config()->datadir(), ATTACH_DAT));
-              if (fileAttach.Open(File::modeBinary | File::modeReadOnly)) {
-                auto lNumRead = fileAttach.Read(&fsr, sizeof(fsr));
-                while (lNumRead > 0 && !found) {
-                  if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                    found = true;
-                  } else {
-                    lNumRead = fileAttach.Read(&fsr, sizeof(fsr));
-                  }
-                }
-                fileAttach.Close();
-              }
-              if (found) {
-                bout.outstr("File already exists or invalid filename.\r\n");
-              } else {
-                if (so() && !bRemoteUpload) {
-                  std::error_code ec;
-                  if (!std::filesystem::copy_file(file_to_attach, full_pathname, ec)) {
-                    bout.outstr("done.\r\n");
-                    ok = 1;
-                  } else {
-                    bout.outstr("\r\n|#6Error in copy.\r\n");
-                    bin.getkey();
-                  }
-                } else {
-                  const auto full_path = FilePath(a()->GetAttachmentDirectory(), file_to_attach);
-                  receive_file(full_path.string(), &ok, "", 0);
-                }
-                if (ok) {
-                  File attachmentFile(full_pathname);
-                  if (!attachmentFile.Open(File::modeReadOnly | File::modeBinary)) {
-                    ok = 0;
-                    bout.outstr("\r\n\nDOS error - File not bFound.\r\n\n");
-                  } else {
-                    fsr.numbytes = static_cast<decltype(fsr.numbytes)>(attachmentFile.length());
-                    attachmentFile.Close();
-                    if (newname) {
-                      to_char_array(fsr.filename, stripfn(new_filename));
-                    } else {
-                      to_char_array(fsr.filename, stripfn(file_to_attach));
-                    }
-                    fsr.id = m.daten;
-                    bout.print("|#5Attach {} ({} bytes) to Email? ", fsr.filename, fsr.numbytes);
-                    if (bin.yesno()) {
-                      m.status ^= status_file;
-                      pFileEmail->Seek(static_cast<long>(sizeof(mailrec)) * -1L, File::Whence::current);
-                      pFileEmail->Write(&m, sizeof(mailrec));
-                      File attachFile(FilePath(a()->config()->datadir(), ATTACH_DAT));
-                      if (!attachFile.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile)) {
-                        bout.outstr("Could not write attachment data.\r\n");
-                        m.status ^= status_file;
-                        pFileEmail->Seek(static_cast<long>(sizeof(mailrec)) * -1L, File::Whence::current);
-                        pFileEmail->Write(&m, sizeof(mailrec));
-                      } else {
-                        filestatusrec fsr1{};
-                        fsr1.id = 1;
-                        File::size_type num_read = 0;
-                        do {
-                          num_read = attachFile.Read(&fsr1, sizeof(filestatusrec));
-                        } while (num_read > 0 && fsr1.id != 0);
+EmailAttachments attachments() { return EmailAttachments(a()->config()->datadir()); }
 
-                        if (fsr1.id == 0) {
-                          attachFile.Seek(static_cast<long>(sizeof(filestatusrec)) * -1L, File::Whence::current);
-                        } else {
-                          attachFile.Seek(0L, File::Whence::end);
-                        }
-                        attachFile.Write(&fsr, sizeof(filestatusrec));
-                        attachFile.Close();
-                        const auto to_user_name = a()->names()->UserName(m.touser);
-                        sysoplog(fmt::sprintf("Attached %s (%u bytes) in message to %s",
-                                              fsr.filename, fsr.numbytes, to_user_name));
-                        bout.outstr("File attached.\r\n");
-                      }
-                    } else {
-                      File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr.filename));
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-        break;
-        case 'N':
-          done1 = true;
-          if (bDirectionForward) {
-            --cur;
-          } else {
-            ++cur;
-          }
-          if (cur >= max || cur < 0) {
-            done = true;
-          }
-          break;
-        case 'R': {
-          bout.nl(2);
-          bool next;
-          auto o = read_type2_message(&m.msg, m.anony & 0x0f, false, "email", 0, 0);
-          if (!o) {
-            break;
-          }
-          auto& msg = o.value();
-          msg.title = m.title;
-          int fake_msgno = -1;
-          display_type2_message(fake_msgno, msg, &next);
-          if (m.status & status_file) {
-            File f(FilePath(a()->config()->datadir(), ATTACH_DAT));
-            if (f.Open(File::modeReadOnly | File::modeBinary)) {
-              found = false;
-              auto num_read = f.Read(&fsr, sizeof(fsr));
-              while (num_read > 0 && !found) {
-                if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                  bout.print("Attached file: {} ({} bytes).", fsr.filename, fsr.numbytes);
-                  bout.nl();
-                  found = true;
-                }
-                if (!found) {
-                  num_read = f.Read(&fsr, sizeof(fsr));
-                }
-              }
-              if (!found) {
-                bout.outstr("File attached but attachment data missing.  Alert sysop!\r\n");
-              }
-              f.Close();
-            } else {
-              bout.outstr("File attached but attachment data missing.  Alert sysop!\r\n");
-            }
-          }
-        }
-        break;
-        }
-      } while (!a()->sess().hangup() && !done1);
-    }
-  } while (!done && !a()->sess().hangup());
+std::filesystem::path attachment_path(const std::string& filename) {
+  return FilePath(a()->GetAttachmentDirectory(), filename);
 }
 
+// The mail that the user sent, newest first. The mail file isn't left open, because that keeps
+// the other nodes from using it.
+std::vector<SentMail> read_sent_mail() {
+  std::vector<SentMail> result;
+  const auto email = a()->msgapi_email()->OpenEmail();
+  if (!email) {
+    return result;
+  }
+  for (auto i = email->number_of_email_records() - 1; i >= 0; i--) {
+    SentMail mail{i};
+    if (email->read_email_header(i, mail.m) && mail.m.fromsys == 0 &&
+        mail.m.fromuser == a()->sess().user_num() && mail.m.touser != 0) {
+      result.push_back(mail);
+    }
+  }
+  return result;
+}
+
+bool set_has_attachment(SentMail& mail, bool attached) {
+  const auto email = a()->msgapi_email()->OpenEmail();
+  return email && email->set_has_attachment(mail.number, mail.m, attached);
+}
+
+std::string recipient(const mailrec& m) {
+  if (m.tosys != 0) {
+    return fmt::format("User {} System {}", m.touser, m.tosys);
+  }
+  return a()->names()->UserName(m.touser);
+}
+
+void show_header(const mailrec& m) {
+  const auto hidden =
+      m.tosys == 0 && (m.anony & (anony_receiver | anony_receiver_pp | anony_receiver_da)) != 0 &&
+      (a()->config()->sl(a()->sess().effective_sl()).ability & ability_read_email_anony) == 0;
+  bout.nl();
+  bout.print("|#1  To|#7: |#2{}\r\n", hidden ? ">UNKNOWN<" : recipient(m));
+  bout.print("|#1Subj|#7: |#2{}\r\n", m.title);
+  const auto days_ago = (daten_t_now() - m.daten) / SECONDS_PER_DAY;
+  bout.print("|#1Sent|#7: |#2 {} days ago\r\n", days_ago);
+  if (m.status & status_file) {
+    if (const auto fsr = attachments().find(m.daten)) {
+      bout.print("|#1Filename|#0.... |#2{} ({} bytes)|#0\r\n", fsr->filename, fsr->numbytes);
+    } else {
+      bout.outstr("|#1Filename|#0.... |#2Unknown or missing|#0\r\n");
+    }
+  }
+  bout.nl();
+}
+
+void read_mail(mailrec& m) {
+  bout.nl(2);
+  auto msg = read_type2_message(&m.msg, m.anony & 0x0f, false, "email", 0, 0);
+  if (!msg) {
+    return;
+  }
+  msg->title = m.title;
+  auto fake_msgno = -1;
+  auto next = false;
+  display_type2_message(fake_msgno, *msg, &next);
+  if (m.status & status_file) {
+    if (const auto fsr = attachments().find(m.daten)) {
+      bout.print("Attached file: {} ({} bytes).\r\n", fsr->filename, fsr->numbytes);
+    } else {
+      bout.outstr("File attached but attachment data missing.  Alert sysop!\r\n");
+    }
+  }
+}
+
+bool remove_attachment(SentMail& mail) {
+  if (!set_has_attachment(mail, false)) {
+    bout.outstr("Mail file changed; try again.\r\n");
+    return false;
+  }
+  if (const auto fsr = attachments().Remove(mail.m.daten)) {
+    File::Remove(attachment_path(fsr->filename));
+  }
+  bout.outstr("File attachment removed.\r\n");
+  return true;
+}
+
+// The name has to fit in the record too.
+bool is_valid_filename(const std::string& name) {
+  return okfn(name) && name.find_first_of("*?") == std::string::npos &&
+         name.size() < sizeof(filestatusrec::filename);
+}
+
+// Asks a sysop for a file on this computer. Empty if they don't choose one.
+std::string select_local_file() {
+  bout.outstr("|#5Path/filename (wildcards okay) : \r\n");
+  auto path = bin.input(35, true);
+  if (path.empty()) {
+    return {};
+  }
+  bout.nl();
+  if (path.find_first_of("*?") != std::string::npos) {
+    path = get_wildlist(path);
+  }
+  if (!File::Exists(path) || !is_valid_filename(stripfn(path))) {
+    bout.outstr("File doesn't exist or invalid filename.\r\n");
+    return {};
+  }
+  bout.print("\r\n|#5{}? ", path);
+  return bin.yesno() ? path : "";
+}
+
+// Asks for another name while there's already a file with this one. Empty if they give up.
+std::string unused_filename(std::string name) {
+  if (!File::Exists(attachment_path(name))) {
+    return name;
+  }
+  bout.outstr("Target file exists.\r\n");
+  while (!a()->sess().hangup()) {
+    bout.outstr("|#5New name? ");
+    if (!bin.yesno()) {
+      return {};
+    }
+    bout.outstr("|#5Filename: ");
+    name = stripfn(bin.input(12, true));
+    if (is_valid_filename(name) && !File::Exists(attachment_path(name))) {
+      return name;
+    }
+    bout.outstr("Try Again.\r\n");
+  }
+  return {};
+}
+
+bool copy_local_file(const std::filesystem::path& from, const std::filesystem::path& to) {
+  std::error_code ec;
+  if (!std::filesystem::copy_file(from, to, ec)) {
+    bout.outstr("\r\n|#6Error in copy.\r\n");
+    bin.getkey();
+    return false;
+  }
+  bout.outstr("done.\r\n");
+  return true;
+}
+
+bool upload_file(const std::filesystem::path& to) {
+  auto received = 0;
+  // -1 leaves out the batch queue, which is only for file areas.
+  receive_file(to, &received, "", -1);
+  return received != 0;
+}
+
+// Asks for a file and puts it in the attachment directory. Returns its name there.
+std::optional<std::string> get_new_file(const mailrec& m) {
+  bout.nl();
+  auto upload = !so();
+  if (!upload && a()->sess().incom()) {
+    bout.outstr("|#5Upload from remote? ");
+    upload = bin.yesno();
+  }
+  std::string local_path;
+  std::string name;
+  if (upload) {
+    bout.outstr("|#2Filename: ");
+    name = stripfn(bin.input(12, true));
+  } else {
+    local_path = select_local_file();
+    if (local_path.empty()) {
+      return std::nullopt;
+    }
+    name = stripfn(local_path);
+  }
+  // Another mail sent in the same second may have a file.
+  if (!is_valid_filename(name) || attachments().find(m.daten)) {
+    bout.outstr("File already exists or invalid filename.\r\n");
+    return std::nullopt;
+  }
+  name = unused_filename(name);
+  if (name.empty()) {
+    return std::nullopt;
+  }
+  const auto path = attachment_path(name);
+  if (!(upload ? upload_file(path) : copy_local_file(local_path, path))) {
+    return std::nullopt;
+  }
+  return name;
+}
+
+void add_attachment(SentMail& mail) {
+  if (File::freespace_for_path(a()->GetAttachmentDirectory()) < 500) {
+    bout.outstr("Not enough free space to attach a file.\r\n");
+    return;
+  }
+  const auto name = get_new_file(mail.m);
+  if (!name) {
+    return;
+  }
+  const auto path = attachment_path(*name);
+  std::error_code ec;
+  const auto size = static_cast<uint32_t>(std::filesystem::file_size(path, ec));
+  if (ec) {
+    bout.outstr("\r\n\nFile not found.\r\n\n");
+    return;
+  }
+  bout.print("|#5Attach {} ({} bytes) to Email? ", *name, size);
+  if (!bin.yesno()) {
+    File::Remove(path);
+    return;
+  }
+  auto list = attachments();
+  if (!list.Add(mail.m.daten, *name, size)) {
+    File::Remove(path);
+    bout.outstr("Could not write attachment data.\r\n");
+    return;
+  }
+  if (!set_has_attachment(mail, true)) {
+    list.Remove(mail.m.daten);
+    File::Remove(path);
+    bout.outstr("Mail file changed; try again.\r\n");
+    return;
+  }
+  sysoplog(fmt::format("Attached {} ({} bytes) in message to {}", *name, size, recipient(mail.m)));
+  bout.outstr("File attached.\r\n");
+}
+
+void attach_to_mail(SentMail& mail) {
+  if (mail.m.status & status_file) {
+    bout.outstr("|#6File already attached, (D)elete, (O)verwrite, or (Q)uit? : ");
+    const auto ch = onek("QDO");
+    if (ch == 'Q' || !remove_attachment(mail) || ch == 'D') {
+      return;
+    }
+  }
+  add_attachment(mail);
+}
+
+// Returns true to go on to the next mail, or false to quit.
+bool show_mail(SentMail& mail, bool allow_next) {
+  while (!a()->sess().hangup()) {
+    show_header(mail.m);
+    bout.print("|#9(R)ead, (A)ttach, {}(Q)uit : ", allow_next ? "(N)ext, " : "");
+    switch (onek(allow_next ? "QRAN" : "QRA")) {
+    case 'A':
+      attach_to_mail(mail);
+      break;
+    case 'N':
+      return true;
+    case 'R':
+      read_mail(mail.m);
+      break;
+    default:
+      return false;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+void attach_file(int mode) {
+  bout.nl();
+  auto sent = read_sent_mail();
+  if (sent.empty()) {
+    bout.outstr("\r\nNo mail.\r\n");
+    return;
+  }
+  for (auto& mail : sent) {
+    if (!show_mail(mail, mode == 0)) {
+      return;
+    }
+  }
+}

@@ -85,6 +85,12 @@ public:
   bool read_email_header(int email_number, mailrec& m);
   /** Temporary API to read the header and text from an email message. */
   bool read_email_header_and_text(int email_number, mailrec& m, std::string& text);
+  /**
+   * Marks whether a file is attached to this email (see EmailAttachments).
+   * m is the header that was read before. If the record holds other mail now, because this email
+   * was deleted, this changes nothing and returns false. Otherwise m is updated.
+   */
+  [[nodiscard]] bool set_has_attachment(int email_number, mailrec& m, bool attached);
   /** Deletes an email by number */
   bool DeleteMessage(int email_number);
   /** Delete all email to a specified user */

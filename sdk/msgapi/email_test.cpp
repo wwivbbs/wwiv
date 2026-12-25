@@ -167,6 +167,41 @@ TEST_F(EmailTest, AddMultiMail) {
   EXPECT_EQ(m[0].msg.stored_as, m[1].msg.stored_as);
 }
 
+TEST_F(EmailTest, SetHasAttachment) {
+  ASSERT_TRUE(Add(1, 2, "First", "First"));
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(1, m));
+  ASSERT_TRUE(email->set_has_attachment(1, m, true));
+  EXPECT_EQ(status_file, m.status);
+  mailrec saved{};
+  ASSERT_TRUE(email->read_email_header(1, saved));
+  EXPECT_EQ(status_file, saved.status);
+  ASSERT_TRUE(email->read_email_header(0, saved));
+  EXPECT_EQ(0, saved.status);
+
+  // It keeps the rest of the status, even if that changed after m was read.
+  m.status = 0;
+  ASSERT_TRUE(email->set_has_attachment(1, m, true));
+  EXPECT_EQ(status_file, m.status);
+  ASSERT_TRUE(email->set_has_attachment(1, m, false));
+  ASSERT_TRUE(email->read_email_header(1, saved));
+  EXPECT_EQ(0, saved.status);
+}
+
+// New mail uses the record of mail that was deleted.
+TEST_F(EmailTest, SetHasAttachment_OtherMailNow) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  ASSERT_TRUE(email->DeleteMessage(0));
+  EXPECT_FALSE(email->set_has_attachment(0, m, true));
+  ASSERT_TRUE(Add(1, 3, "Other", "Other"));
+  EXPECT_FALSE(email->set_has_attachment(0, m, true));
+  ASSERT_TRUE(email->read_email_header(0, m));
+  EXPECT_EQ(0, m.status);
+}
+
 TEST_F(EmailTest, AddMultiMail_NoUsers) {
   EXPECT_TRUE(email->AddMultiMail(EmailData{}, {}).empty());
   EXPECT_EQ(0, email->number_of_email_records());
