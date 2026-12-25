@@ -167,6 +167,20 @@ TEST_F(EmailTest, AddMultiMail) {
   EXPECT_EQ(m[0].msg.stored_as, m[1].msg.stored_as);
 }
 
+// The user isn't told about mail at logon if the count of mail waiting is wrong.
+TEST_F(EmailTest, WaitingCount_WithoutStatusFile) {
+  UserManager um(helper.config());
+  ASSERT_TRUE(um.writeuser(User{}, 2));
+  File::Remove(FilePath(helper.datadir(), STATUS_DAT));
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  EXPECT_EQ(1, um.readuser(2).value().email_waiting());
+  EmailData e{};
+  e.title = "Title";
+  e.text = "Text";
+  EXPECT_EQ(std::vector<uint16_t>{2}, email->AddMultiMail(e, {2}));
+  EXPECT_EQ(2, um.readuser(2).value().email_waiting());
+}
+
 TEST_F(EmailTest, AddMultiMail_NoUsers) {
   EXPECT_TRUE(email->AddMultiMail(EmailData{}, {}).empty());
   EXPECT_EQ(0, email->number_of_email_records());

@@ -36,7 +36,6 @@
 using namespace wwiv::core;
 using namespace wwiv::sdk;
 
-// These pin down what multi-mail does today, so it can move to sdk/msgapi without changing it.
 class MultiMailTest : public EmailFixture {
 protected:
   std::string MultiMail(const std::string& keys) {
