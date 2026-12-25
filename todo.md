@@ -21,6 +21,15 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [ ] Redo `readmail(...)`. It's a friggin mess. (See `todo-claude.md` #1, email.)
 - [ ] Make a nightly event, or fix the check for mail forwarded to a deleted user, and then fix that.
 
+### Email bugs
+
+The tests for these pin down the wrong behavior, so update them with the fix.
+
+- [ ] Multi-mail with "Show all recipients" shows only the last name on each line, without "CC:". (`multmail.cpp`, `MultiMailTest.ShowRecipients`)
+- [ ] Multi-mail can't load a mailing list, because it looks for the file without `.mml`. (`multmail.cpp`, `MultiMailTest.MailingList_NotFound`)
+- [ ] A sysop can't attach a file from disk to mail, because the result of the copy is checked the wrong way around. (`attach.cpp`, `AttachFileTest.SysopAttach_FromDisk_Fails`)
+- [ ] The list of mail to attach a file to swaps the user and system numbers of network mail. (`attach.cpp`, `AttachFileTest.ListsNetworkMail`)
+
 ### `wwivutil fix` checks to add
 
 - [ ] Check for no conferences.
