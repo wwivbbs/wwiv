@@ -358,7 +358,7 @@ void wwivd_ui(const Config& config) {
   items.add(
       new Label("Status Address:"),
       new StringEditItem<std::string&>(16, c.http_address, EditLineMode::ALL),
-      "Network address for the BBS node status HTTP Server.", 1, y);
+      "HTTP status server address (127.0.0.1: this computer, 0.0.0.0: any).", 1, y);
   items.add(new Label("Status Port:"),
             new NumberEditItem<int>(&c.http_port),
             "Used for BBS node status [/status] (or -1 to disable).", 3, y);

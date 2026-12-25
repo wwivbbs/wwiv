@@ -20,14 +20,17 @@
 
 #include "core/net.h"
 #include "core/socket_connection.h"
+#include <chrono>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifndef _WIN32
 #include <cerrno>
 #include <fcntl.h>
 #endif
 
+using namespace std::chrono_literals;
 using namespace wwiv::core;
 
 class NetTest : public ::testing::Test {
@@ -178,6 +181,44 @@ TEST(SocketConnectionTest, ResetToBlocking_RestoresBlockingOnExit) {
   }
   EXPECT_TRUE(fd_is_open(a));
   EXPECT_FALSE(is_nonblocking(a));
+}
+
+TEST(WaitForInputTest, ReturnsTheOnesWithInput) {
+  const auto [a, b] = make_socketpair();
+  const auto [c, d] = make_socketpair();
+  const SocketHandle ha(a), hb(b), hc(c), hd(d);
+  const std::vector<SOCKET> socks{a, c};
+  EXPECT_TRUE(WaitForInput(socks, 0ms)->empty());
+  ASSERT_EQ(1, send(d, "x", 1, 0));
+  EXPECT_EQ(std::vector<SOCKET>{c}, WaitForInput(socks, 1s));
+}
+
+TEST(WaitForInputTest, OtherSideClosed) {
+  const auto [a, b] = make_socketpair();
+  const SocketHandle ha(a);
+  SocketHandle hb(b);
+  hb.reset();
+  EXPECT_EQ(std::vector<SOCKET>{a}, WaitForInput(std::vector<SOCKET>{a}, 1s));
+}
+
+TEST(WaitForInputTest, ClosedSocketIsAnError) {
+  const auto [a, b] = make_socketpair();
+  close(a);
+  close(b);
+  EXPECT_FALSE(WaitForInput(std::vector<SOCKET>{a}, 0ms));
+}
+
+// select can't be used for these.
+TEST(WaitForInputTest, SocketPastFdSetsize) {
+  const auto [a, b] = make_socketpair();
+  const SocketHandle ha(a), hb(b);
+  const SocketHandle high(fcntl(a, F_DUPFD, FD_SETSIZE));
+  if (!high) {
+    GTEST_SKIP() << "Not allowed that many files.";
+  }
+  ASSERT_GE(high.get(), FD_SETSIZE);
+  ASSERT_EQ(1, send(b, "x", 1, 0));
+  EXPECT_EQ(std::vector<SOCKET>{high.get()}, WaitForInput(std::vector<SOCKET>{high.get()}, 1s));
 }
 
 #endif // _WIN32

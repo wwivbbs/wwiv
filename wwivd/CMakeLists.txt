@@ -37,7 +37,9 @@ target_link_libraries(wwivd wwivd_lib)
 if (WWIV_BUILD_TESTS)
 
   set(test_sources
+    ips_test.cpp
     nets_test.cpp
+    node_manager_test.cpp
     node_process_test.cpp
     sessions_test.cpp
     wwivd_http_test.cpp

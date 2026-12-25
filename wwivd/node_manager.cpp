@@ -84,13 +84,8 @@ std::vector<std::string> NodeManager::status_lines() {
   free_finished_leftovers_locked();
   std::vector<std::string> v;
   for (const auto& n : nodes_) {
-    std::ostringstream ss;
-    ss << this->name_ << " ";
-    if (n.first > 0) {
-      ss << "Node #" << n.first << " ";
-    }
-    ss << status_string(n.second);
-    v.push_back(ss.str());
+    const auto node = n.first > 0 ? fmt::format("Node #{} ", n.first) : std::string{};
+    v.push_back(fmt::format("{} {}{}", name_, node, status_string(n.second)));
   }
 
   return v;
@@ -217,7 +212,7 @@ int NodeManager::nodes_used() {
       std::ranges::count_if(nodes_, [](const auto& e) { return e.second.acquired; }));
 }
 
-bool NodeManager::AcquireNode(int& node, const std::string& peer) {
+std::optional<int> NodeManager::AcquireNode(const std::string& peer) {
   std::lock_guard<std::mutex> lock(mu_);
   free_finished_leftovers_locked();
   for (auto& e : nodes_) {
@@ -229,13 +224,10 @@ bool NodeManager::AcquireNode(int& node, const std::string& peer) {
       auto const now = std::chrono::system_clock::now();
       e.second.connection_time = std::chrono::system_clock::to_time_t(now);
       e.second.description = "Connecting...";
-      node = e.second.node;
-      return true;
+      return e.second.node;
     }
   }
-  // None
-  node = -1;
-  return false;
+  return std::nullopt;
 }
 
 bool NodeManager::ReleaseNode(int node) {
@@ -258,8 +250,8 @@ bool NodeManager::ReleaseNode(int node) {
 ConcurrentConnections::ConcurrentConnections(int max_num) : max_num_(max_num) {}
 ConcurrentConnections::~ConcurrentConnections() = default;
 
-bool ConcurrentConnections::aquire(const std::string& peer) {
-  VLOG(1) << "ConcurrentConnections::aquire: " << peer;
+bool ConcurrentConnections::acquire(const std::string& peer) {
+  VLOG(1) << "ConcurrentConnections::acquire: " << peer;
   std::lock_guard<std::mutex> lock(connection_mu_);
   const auto cur = map_[peer];
   VLOG(2) << "ConcurrentConnections: cur: " << cur << "; max_num_: " << max_num_;
