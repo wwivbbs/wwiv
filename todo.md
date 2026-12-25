@@ -108,9 +108,9 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
-- [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#NNNN)
-- [x] A file that a caller uploaded was never attached to mail. (#NNNN)
-- [x] The list of mail to attach a file to swapped the user and system numbers of network mail. (#NNNN)
+- [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#1925)
+- [x] A file that a caller uploaded was never attached to mail. (#1925)
+- [x] The list of mail to attach a file to swapped the user and system numbers of network mail. (#1925)
 - [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
 - [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
 - [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)

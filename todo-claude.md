@@ -51,6 +51,6 @@ The way out is already started: `common/context.h` defines `Context` and `Sessio
 
 ## Done
 
-- [x] `attach.cpp` uses `WWIVEmail`, and the new `sdk/msgapi/email_attachments.h` for `attach.dat`. `readmail.cpp`, `misccmd.cpp` and `sysopf.cpp` still read `attach.dat` directly. (#NNNN)
+- [x] `attach.cpp` uses `WWIVEmail`, and the new `sdk/msgapi/email_attachments.h` for `attach.dat`. `readmail.cpp`, `misccmd.cpp` and `sysopf.cpp` still read `attach.dat` directly. (#1925)
 - [x] `multmail.cpp` sends through `WWIVEmail::AddMultiMail` instead of writing `mailrec` itself. (#1921)
 - [x] Fix the four P0 overflows from `todo-c-isms.md` (`xferovl.cpp`, `dropfile.cpp`, `message_file.cpp`, `netsup.cpp`). These came first regardless of the structural work, since they were small and `netsup.cpp` was reachable from remote network input.
