@@ -427,6 +427,7 @@ static ReadMessageResult HandleListTitlesFullScreen(int& msgnum, MsgScanOption& 
       fs.PutsCommandLine("|#9(|#2Q|#9=Quit, |#2?|#9=Help): ");
     }
     need_redraw = false;
+    const ScopedNotices notices(fs);
     auto key = bin.bgetch_event(
         wwiv::common::Input::numlock_status_t::NOTNUMBERS,
                      [&](wwiv::common::Input::bgetch_timeout_status_t status, int s) {
@@ -437,6 +438,10 @@ static ReadMessageResult HandleListTitlesFullScreen(int& msgnum, MsgScanOption& 
             fs.ClearCommandLine();
           }
         });
+    if (notices.shown()) {
+      // Puts the prompt back.
+      need_redraw = true;
+    }
     switch (key) {
     case COMMAND_UP: {
       if (selected + window_top_min - 1 == window_top) {

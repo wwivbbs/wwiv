@@ -281,7 +281,8 @@ int FsedView::bgetch(FsedModel& ed) {
     }
   }
 
-  return bin.bgetch_event(Input::numlock_status_t::NUMBERS, std::chrono::seconds(1),
+  const ScopedNotices notices(fs_, [&] { gotoxy(ed); });
+  const auto key = bin.bgetch_event(Input::numlock_status_t::NUMBERS, std::chrono::seconds(1),
                       [&](Input::bgetch_timeout_status_t status, int s) {
                         if (status == Input::bgetch_timeout_status_t::WARNING) {
       fs_.PrintTimeoutWarning(s);
@@ -291,6 +292,13 @@ int FsedView::bgetch(FsedModel& ed) {
       draw_bottom_bar(ed);
     }
   });
+  if (notices.shown()) {
+    const auto color = bout_.curatr();
+    ClearCommandLine();
+    bout_.setc(color);
+    gotoxy(ed);
+  }
+  return key;
 }
 
 void FsedView::outchr(int color, char ch) {

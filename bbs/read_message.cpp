@@ -775,6 +775,7 @@ static ReadMessageResult display_type2_message_new(int& msgno, Type2MessageData&
       result.option = ReadMessageOption::NEXT_MSG;
       return result;
     }
+    const ScopedNotices notices(fs);
     auto key = bin.bgetch_event(wwiv::common::Input::numlock_status_t::NOTNUMBERS,
                          [&](wwiv::common::Input::bgetch_timeout_status_t st, int s) {
                               if (st == wwiv::common::Input::bgetch_timeout_status_t::WARNING) {
@@ -784,6 +785,10 @@ static ReadMessageResult display_type2_message_new(int& msgno, Type2MessageData&
         fs.ClearCommandLine();
       }
     });
+    if (notices.shown()) {
+      // Puts the prompt back.
+      dirty = true;
+    }
     switch (key) {
     case COMMAND_UP: {
       if (start > first) {

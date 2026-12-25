@@ -19,6 +19,7 @@
 #define INCLUDED_COMMON_FULL_SCREEN_H
 
 #include "local_io/local_io.h"
+#include <functional>
 #include <string>
 
 namespace wwiv::common {
@@ -74,6 +75,26 @@ private:
   int command_line_{0};
 
   local::io::LocalIO::topdata_t saved_topdata{local::io::LocalIO::topdata_t::none};
+};
+
+/**
+ * While it exists, notices (Output::show_notice) go on fs's command line.
+ * after_notice, if given, puts the cursor back where the caller had it.
+ */
+class ScopedNotices final {
+public:
+  explicit ScopedNotices(FullScreenView& fs, std::function<void()> after_notice = {});
+  ~ScopedNotices();
+  ScopedNotices(const ScopedNotices&) = delete;
+  ScopedNotices& operator=(const ScopedNotices&) = delete;
+
+  /** Whether a notice replaced what was on the command line. */
+  [[nodiscard]] bool shown() const noexcept { return shown_; }
+
+private:
+  Output& out_;
+  std::function<void(const std::string&)> previous_;
+  bool shown_{false};
 };
 
 } // namespace wwiv::common

@@ -34,11 +34,12 @@ namespace wwiv::wwivd {
  * Gives the callers who are online time to finish before Sessions::stop()
  * hangs them up. Nothing new starts from here on. Tells each WWIV node when the
  * system shuts down (see sdk/shutdown_time.h), so the BBS warns its caller and
- * logs them off then, and waits for every child to exit.
+ * logs them off then, and waits for every session thread to end.
  *
  * Returns once none is left, hurry returns true, or a few seconds (extra) after
- * c.shutdown_grace_seconds, which leaves the BBSes time to log off. A child that
- * can't be told, such as another BBS or a network callout, gets the same time.
+ * c.shutdown_grace_seconds (an hour at most), which leaves the BBSes time to log
+ * off. A caller that can't be told, such as one on another BBS or @telnet:, or a
+ * network callout, gets the same time. wwivd's own menu ends by itself.
  */
 void WarnAndWait(const sdk::Config& config, const sdk::wwivd_config_t& c,
                  const std::map<const std::string, std::shared_ptr<NodeManager>>& nodes,

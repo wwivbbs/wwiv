@@ -19,6 +19,8 @@
 #include "bbs/shutdown_warning.h"
 #include "bbs/utility.h"
 #include "common/common_events.h"
+#include "common/full_screen.h"
+#include "common/input.h"
 #include "common/output.h"
 #include "core/eventbus.h"
 #include "core/scope_exit.h"
@@ -30,6 +32,7 @@
 
 using namespace std::chrono_literals;
 using namespace wwiv::bbs;
+using namespace wwiv::common;
 using std::chrono::system_clock;
 
 namespace {
@@ -72,6 +75,32 @@ TEST(ShutdownWarningTest, LongWait) {
   // Away (in a door, say) when a warning was due: only the latest is shown.
   EXPECT_TRUE(Mentions(w.warning(kNow + 9min + 50s), "in 10 seconds"));
   EXPECT_FALSE(w.warning(kNow + 9min + 51s));
+}
+
+// wwivd repeats the time each second.
+TEST(ShutdownWarningTest, SameTimeAgain) {
+  ShutdownWarning w;
+  w.set(kNow + 30s);
+  EXPECT_TRUE(w.warning(kNow));
+  w.set(kNow + 30s);
+  EXPECT_FALSE(w.warning(kNow + 1s));
+}
+
+// In a full screen view, only the command line may change.
+TEST(ShutdownWarningTest, FullScreenView) {
+  BbsHelper helper;
+  helper.SetUp();
+  EXPECT_FALSE(bout.show_notice("hello"));
+  FullScreenView fs(bout, bin, 4, 80, 24);
+  auto moved_back = false;
+  {
+    ScopedNotices notices(fs, [&] { moved_back = true; });
+    EXPECT_FALSE(notices.shown());
+    EXPECT_TRUE(bout.show_notice("Shutting down"));
+    EXPECT_TRUE(notices.shown());
+    EXPECT_TRUE(moved_back);
+  }
+  EXPECT_FALSE(bout.show_notice("hello"));
 }
 
 // A caller sitting at the pause prompt has to be warned and logged off too.

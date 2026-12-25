@@ -457,7 +457,7 @@ std::string MailerCountdown(const wwivd_blocking_t& b, bool ansi, int seconds_le
 }
 
 bool RunMailerPrompt(SocketConnection& conn, const wwivd_blocking_t& b, bool ansi,
-                     const mailer_screens_t& screens) {
+                     const mailer_screens_t& screens, const std::function<bool()>& closing) {
   const auto d = 10s;
   if (screens.prompt.empty()) {
     conn.send_line(fmt::format("CONNECT 2400\r\nWWIV - Server {}\r\nPress <ESC> twice for the "
@@ -482,6 +482,13 @@ bool RunMailerPrompt(SocketConnection& conn, const wwivd_blocking_t& b, bool ans
     const auto now = steady_clock::now();
     if (now >= end) {
       break;
+    }
+    if (closing && closing()) {
+      if (hide_cursor) {
+        conn.send("\x1b[?25h", d);
+      }
+      conn.send("\r\n\r\n", d);
+      return false;
     }
     const auto left = static_cast<int>(ceil<seconds>(end - now).count());
     if (left != shown) {
@@ -551,7 +558,8 @@ MatrixEntryForKey(const std::vector<wwivd_matrix_entry_t>& bbses, char key, bool
 
 std::optional<wwivd_matrix_entry_t> RunMatrixMenu(SocketConnection& conn,
                                                   const std::vector<wwivd_matrix_entry_t>& bbses,
-                                                  bool ansi, const std::string& screen) {
+                                                  bool ansi, const std::string& screen,
+                                                  const std::function<bool()>& closing) {
   if (!screen.empty()) {
     conn.send(screen, 10s);
     // Many screens don't end with a line break; the menu starts on its own line.
@@ -587,7 +595,15 @@ std::optional<wwivd_matrix_entry_t> RunMatrixMenu(SocketConnection& conn,
 
     conn.send_line("\r\n", d);
     conn.send(StrCat(color(3), "Enter Selection: "), d);
-    const auto key_str = conn.receive_upto(1, std::chrono::seconds(15));
+    std::string key_str;
+    // A second at a time, to notice that wwivd is shutting down.
+    for (auto i = 0; i < 15 && key_str.empty(); i++) {
+      if (closing && closing()) {
+        conn.send_line("\r\n", d);
+        return std::nullopt;
+      }
+      key_str = conn.receive_upto(1, 1s);
+    }
     // dump left overs
     conn.receive_upto(1024, std::chrono::milliseconds(1));
     if (key_str.empty()) {
@@ -627,7 +643,8 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
   }
   const auto ansi = *ansi_;
   return RunMatrixMenu(conn, c.bbses, ansi,
-                       LoadScreen(data.config->gfilesdir(), c.matrix_filename, ansi));
+                       LoadScreen(data.config->gfilesdir(), c.matrix_filename, ansi),
+                       [this] { return shutting_down(); });
 }
 
 // Can throw
@@ -721,7 +738,7 @@ void ConnectionHandler::HandleBinkPConnection() {
     }
     auto at_exit = finally([&] { data.concurrent_connections_->release(result.remote_peer); });
 
-    if (data.sessions && data.sessions->draining()) {
+    if (shutting_down()) {
       conn.send_line("BUSY (Shutting Down)\r\n", 10s);
       return;
     }
@@ -750,7 +767,20 @@ ConnectionHandler::MailerModeResult ConnectionHandler::DoMailerMode() {
   }
   const auto ansi = ansi_.value_or(false);
   const auto screens = LoadMailerScreens(data.config->gfilesdir(), b, ansi);
-  return RunMailerPrompt(conn, b, ansi, screens) ? MailerModeResult::ALLOW : MailerModeResult::DENY;
+  return RunMailerPrompt(conn, b, ansi, screens, [this] { return shutting_down(); })
+             ? MailerModeResult::ALLOW
+             : MailerModeResult::DENY;
+}
+
+bool ConnectionHandler::shutting_down() const { return data.sessions && data.sessions->draining(); }
+
+bool ConnectionHandler::RefuseIfShuttingDown(SocketConnection& conn, const std::string& peer) {
+  if (!shutting_down()) {
+    return false;
+  }
+  LOG(INFO) << "Not starting a node, since wwivd is shutting down: " << peer;
+  conn.send_line("The system is shutting down. Please call back later.\r\n", 10s);
+  return true;
 }
 
 void ConnectionHandler::HandleConnection() {
@@ -777,7 +807,11 @@ void ConnectionHandler::HandleConnection() {
 
     if (data.c->blocking.mailer_mode && connection_type == ConnectionType::TELNET) {
       VLOG(4) << "doing mailer mode check";
-      if (const auto mailer_result = DoMailerMode(); mailer_result == MailerModeResult::DENY) {
+      const auto mailer_result = DoMailerMode();
+      if (RefuseIfShuttingDown(conn, result.remote_peer)) {
+        return;
+      }
+      if (mailer_result == MailerModeResult::DENY) {
         LOG(INFO) << "DENY (from MailerMode, didn't press ESC twice)";
         return;
       }
@@ -800,6 +834,9 @@ void ConnectionHandler::HandleConnection() {
       VLOG(4) << "connection_type: ConnectionType::SSH";
       bbs = data.c->bbses.front();
     }
+    if (RefuseIfShuttingDown(conn, result.remote_peer)) {
+      return;
+    }
     if (!bbs) {
       VLOG(1) << "No BBS selected (caller quit or timed out); closing connection.";
       return;
@@ -813,12 +850,6 @@ void ConnectionHandler::HandleConnection() {
       return;
     }
     auto& nodemgr = data.nodes->at(bbs->name);
-
-    if (data.sessions && data.sessions->draining()) {
-      LOG(INFO) << "Not starting a node, since wwivd is shutting down: " << result.remote_peer;
-      conn.send_line("The system is shutting down. Please call back later.\r\n", 10s);
-      return;
-    }
 
     // Telnet or SSH connection.  Find open node number and launch the child.
     if (const auto node = nodemgr->AcquireNode(result.remote_peer)) {

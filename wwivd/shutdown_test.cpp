@@ -105,6 +105,27 @@ TEST_F(WarnAndWaitTest, NodeIsTold) {
   EXPECT_FALSE(TakeShutdownTime(scratch()));
 }
 
+// A BBS that's starting empties its scratch directory, so it's told again.
+TEST_F(WarnAndWaitTest, NodeIsToldAgain) {
+  const auto file = (scratch() / SHUTDOWN_WWIV).string();
+  start_node(fmt::format("until [ -e '{0}' ]; do sleep 0.05; done; rm '{0}'; "
+                         "until [ -e '{0}' ]; do sleep 0.05; done",
+                         file));
+  EXPECT_LT(wait(), 4s);
+  EXPECT_EQ(0u, sessions_.children());
+}
+
+// A caller on @telnet: or at wwivd's menu has a thread, but no child.
+TEST_F(WarnAndWaitTest, CallerWithoutAChild) {
+  std::atomic<bool> done{false};
+  ASSERT_TRUE(sessions_.start([&done] {
+    wwiv::os::sleep_for(500ms);
+    done = true;
+  }));
+  EXPECT_LT(wait(), 4s);
+  EXPECT_TRUE(done);
+}
+
 TEST_F(WarnAndWaitTest, NodeThatStaysOn) {
   c_.shutdown_grace_seconds = 1;
   start_node("sleep 30");

@@ -39,6 +39,10 @@ using namespace std::chrono_literals;
 using namespace wwiv::common;
 
 void ShutdownWarning::set(time_point when) {
+  if (when_ == when) {
+    // wwivd repeats it, in case it was missed.
+    return;
+  }
   when_ = when;
   // The first one is due at once.
   next_ = std::numeric_limits<long>::max();
@@ -79,6 +83,9 @@ std::optional<long> seconds_to_shutdown() {
 }
 
 static void show_warning(const std::string& text) {
+  if (bout.show_notice(text)) {
+    return;
+  }
   // Waiting at a pause prompt here would keep the caller on past the end.
   TempDisablePause disable_pause(bout);
   const auto line = bout.SaveCurrentLine();
@@ -105,12 +112,11 @@ void check_for_shutdown() {
   if (const auto when = sdk::TakeShutdownTime(a()->sess().dirs().scratch_directory())) {
     // One from long ago was left behind by a wwivd that was killed.
     if (*when > now - 1min) {
-      LOG(INFO) << "wwivd is shutting down in "
-                << duration_cast<seconds>(*when - now).count() << " seconds.";
       shutdown_warning.set(*when);
     }
   }
   if (const auto text = shutdown_warning.warning(now)) {
+    LOG(INFO) << "Warned the caller: " << *text;
     show_warning(*text);
   }
   if (shutdown_warning.seconds_left(now) == 0) {
