@@ -38,7 +38,6 @@
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/msgapi/email_wwiv.h"
-#include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/names.h"
 #include "sdk/status.h"
 #include "sdk/user.h"
@@ -143,7 +142,7 @@ void send_multimail(const std::vector<int>& list) {
   email.from_user = static_cast<uint16_t>(a()->sess().user_num());
   email.daten = daten_t_now();
   std::vector<uint16_t> sent;
-  if (auto api = a()->msgapi_email()->OpenEmail()) {
+  if (auto api = OpenEmailApi()) {
     sent = api->AddMultiMail(email, recipients);
   }
   // It changed the number of mails sent today.
@@ -167,6 +166,11 @@ void send_multimail(const std::vector<int>& list) {
     sysoplog(line);
     bout.outstr(line);
     bout.nl();
+  }
+  for (const auto user_number : recipients) {
+    if (!contains(sent, user_number)) {
+      bout.print("|#6Unable to send to {}.\r\n", a()->names()->UserName(user_number));
+    }
   }
 }
 

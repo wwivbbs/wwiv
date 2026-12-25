@@ -20,6 +20,7 @@
 #include "core/datafile.h"
 #include "core/datetime.h"
 #include "core/file.h"
+#include "core/log.h"
 #include "core/stl.h"
 #include "core/strings.h"
 #include "sdk/config.h"
@@ -71,7 +72,7 @@ static bool modify_email_waiting(const Config& config, uint16_t email_usernum, i
   return false;
 }
 
-static bool increment_email_counters(const Config& config, uint16_t email_usernum) {
+static bool increment_mail_sent_today(const Config& config, uint16_t email_usernum) {
   statusrec_t statusrec{};
   DataFile<statusrec_t> file(FilePath(config.datadir(), STATUS_DAT),
                              File::modeBinary | File::modeReadWrite);
@@ -86,11 +87,18 @@ static bool increment_email_counters(const Config& config, uint16_t email_usernu
   } else {
     ++statusrec.emailtoday;
   }
-  if (!file.Write(0, &statusrec)) {
-    return false;
-  }
+  return file.Write(0, &statusrec);
+}
 
-  return modify_email_waiting(config, email_usernum, 1);
+// Updates the counts for mail that was added. The mail is there even if this fails.
+static void increment_email_counters(const Config& config, uint16_t email_usernum) {
+  if (!increment_mail_sent_today(config, email_usernum)) {
+    LOG(ERROR) << "Unable to update the mail sent today in " << STATUS_DAT;
+  }
+  // Without this, the user isn't told about the mail at logon.
+  if (!modify_email_waiting(config, email_usernum, 1)) {
+    LOG(ERROR) << "Unable to update the mail waiting for user #" << email_usernum;
+  }
 }
 
 mailrec WWIVEmail::create_mailrec(const EmailData& data) const {
@@ -131,8 +139,13 @@ bool WWIVEmail::AddMessage(EmailData& data) {
     return false;
   }
   m.msg = msg.value();
+  if (!add_email(m)) {
+    // Nothing uses the text.
+    (void)remove_link(m.msg);
+    return false;
+  }
   increment_email_counters(config_, m.touser);
-  return add_email(m);
+  return true;
 }
 
 std::vector<uint16_t> WWIVEmail::AddMultiMail(const EmailData& data,

@@ -20,6 +20,7 @@
 
 #include "bbs/bbs.h"
 #include "bbs/bbsutl.h"
+#include "bbs/email.h"
 #include "bbs/read_message.h"
 #include "bbs/sr.h"
 #include "bbs/sysoplog.h"
@@ -36,7 +37,6 @@
 #include "sdk/config.h"
 #include "sdk/msgapi/email_attachments.h"
 #include "sdk/msgapi/email_wwiv.h"
-#include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/names.h"
 
 #include <cstdint>
@@ -69,7 +69,7 @@ std::filesystem::path attachment_path(const std::string& filename) {
 // the other nodes from using it.
 std::vector<SentMail> read_sent_mail() {
   std::vector<SentMail> result;
-  const auto email = a()->msgapi_email()->OpenEmail();
+  const auto email = OpenEmailApi();
   if (!email) {
     return result;
   }
@@ -84,7 +84,7 @@ std::vector<SentMail> read_sent_mail() {
 }
 
 bool set_has_attachment(SentMail& mail, bool attached) {
-  const auto email = a()->msgapi_email()->OpenEmail();
+  const auto email = OpenEmailApi();
   return email && email->set_has_attachment(mail.number, mail.m, attached);
 }
 
