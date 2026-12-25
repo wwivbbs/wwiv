@@ -52,7 +52,7 @@ The way out is already started: `common/context.h` defines `Context` and `Sessio
 
 ### 1. `bbs/` duplicates the data layer that `sdk/` already provides
 
-- [x] Sending mail in `email.cpp` adds the record through `WWIVEmail::AddRecord`, and builds the list of carbon copies before it saves the text, so `lineadd` is gone. (#NNNN)
+- [x] Sending mail in `email.cpp` adds the record through `WWIVEmail::AddRecord`, and builds the list of carbon copies before it saves the text, so `lineadd` is gone. (#1928)
 - [x] `multmail.cpp` sends through `WWIVEmail::AddMultiMail` instead of writing `mailrec` itself. (#1921)
 - [x] **Votes:** `sdk/votes.h` has the API for `voting.dat`. `vote.cpp`, `voteedit.cpp`, the check for new questions in `lilo.cpp`, and deleting a user in `usermanager.cpp` use it, so nothing outside of it reads `votingrec`. This uncovered that the BBS never saved the number of votes for each answer, because it opened the file read-only, so `wwivutil votes recount` restores the totals from the user records. (#1923)
 

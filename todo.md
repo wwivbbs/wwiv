@@ -111,7 +111,7 @@ The tests for these pin down the wrong behavior, so update them with the fix.
 
 ## Done
 
-- [x] Mail with too many carbon copies for one line hung the node if the recipients were shown in it. (#NNNN)
+- [x] Mail with too many carbon copies for one line hung the node if the recipients were shown in it. (#1928)
 - [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
 - [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
 - [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)
