@@ -19,6 +19,7 @@
 #include "bbs/instmsg.h"
 
 #include "bbs/bbs_helper.h"
+#include "common/exceptions.h"
 #include "common/output.h"
 #include "core/strings.h"
 #include "sdk/instance.h"
@@ -123,8 +124,69 @@ TEST_F(SysopEditTest, WriteCurrentUser_KeepsBothChanges) {
   EXPECT_EQ(7, disk.logons());
 }
 
-TEST_F(SysopEditTest, DeletedWhileOnline_StaysDeleted) {
-  a()->users()->delete_user(1);
+// A user's record is read at login, before the node is marked online, so an
+// edit made then isn't signalled.
+TEST_F(SysopEditTest, WriteCurrentUser_MergesWithoutASignal) {
+  auto disk = a()->users()->readuser(1).value();
+  disk.sl(50);
+  ASSERT_TRUE(a()->users()->writeuser(disk, 1));
+
   ASSERT_TRUE(a()->WriteCurrentUser());
+
+  EXPECT_EQ(50, a()->users()->readuser(1)->sl());
+}
+
+TEST_F(SysopEditTest, Merge_KeepsTemporarySysopUnlessSlChanged) {
+  helper.sess().effective_sl(255);
+  auto disk = a()->users()->readuser(1).value();
+  disk.note("A note");
+  ASSERT_TRUE(a()->users()->writeuser(disk, 1));
+  a()->MergeSysopEdits();
+  EXPECT_EQ("A note", a()->user()->note());
+  EXPECT_EQ(255, helper.sess().effective_sl());
+
+  disk.sl(20);
+  ASSERT_TRUE(a()->users()->writeuser(disk, 1));
+  a()->MergeSysopEdits();
+  EXPECT_EQ(20, helper.sess().effective_sl());
+}
+
+TEST_F(SysopEditTest, Renamed_IsNotDeleted) {
+  auto disk = a()->users()->readuser(1).value();
+  disk.set_name("ALICIA");
+  ASSERT_TRUE(a()->users()->writeuser(disk, 1));
+
+  EXPECT_TRUE(a()->WriteCurrentUser());
+  EXPECT_FALSE(a()->current_user_deleted());
+  EXPECT_EQ("ALICIA", a()->user()->name());
+}
+
+TEST_F(SysopEditTest, DeletedWhileOnline_StaysDeletedAndHangsUp) {
+  a()->users()->delete_user(1);
+
+  EXPECT_FALSE(a()->WriteCurrentUser());
+
   EXPECT_TRUE(a()->users()->readuser(1)->deleted());
+  EXPECT_THROW(a()->CheckForHangup(), hangup_error);
+  EXPECT_TRUE(helper.sess().hangup());
+}
+
+TEST_F(SysopEditTest, DeletedWhileOnline_LeavesTheNextOwnerAlone) {
+  a()->user()->logons(7);
+  ASSERT_TRUE(a()->WriteCurrentUser());
+
+  User bob{};
+  bob.set_name("BOB");
+  bob.sl(20);
+  ASSERT_TRUE(a()->users()->writeuser(bob, 1));
+
+  EXPECT_FALSE(a()->WriteCurrentUser());
+  EXPECT_FALSE(a()->ReadCurrentUser());
+  EXPECT_EQ("ALICE", a()->user()->name());
+  EXPECT_EQ("BOB", a()->users()->readuser(1)->name());
+
+  // The next caller on this node can be the new user.
+  a()->clear_current_user_deleted();
+  EXPECT_TRUE(a()->ReadCurrentUser());
+  EXPECT_EQ("BOB", a()->user()->name());
 }

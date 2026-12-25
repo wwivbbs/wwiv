@@ -342,7 +342,7 @@ template <typename F> static void for_each_sysop_editable_field(F f) {
   f(&userrec::exempt);
   f(&userrec::inact);
 
-  // Name and password (see the rule in user.h).
+  // Name and password.
   f(&userrec::name);
   f(&userrec::pw);
 
@@ -379,18 +379,15 @@ static bool same_field(const userrec& a, const userrec& b, T userrec::*field) {
   }
 }
 
-void User::copy_sysop_editable_fields_from(const User& source) {
-  for_each_sysop_editable_field([&](auto field) {
-    memcpy(&(data.*field), &(source.data.*field), sizeof(data.*field));
-  });
-}
-
-void User::copy_sysop_edits(const User& before, const User& after) {
+bool User::copy_sysop_edits(const User& before, const User& after) {
+  auto changed = false;
   for_each_sysop_editable_field([&](auto field) {
     if (!same_field(before.data, after.data, field)) {
       memcpy(&(data.*field), &(after.data.*field), sizeof(data.*field));
+      changed = true;
     }
   });
+  return changed;
 }
 
 float User::ratio() const {

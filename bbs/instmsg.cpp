@@ -105,39 +105,21 @@ static void handle_inst_msg(const instance_message_t& ih) {
 /*
  * Checks for the readuser.wwiv semaphore that signal_user_changed() writes
  * into this node's scratch directory after a sysop edits a user who is online
- * (#960, #1831). If it is there, the semaphore is removed and what the sysop
- * changed on disk is merged into the in-memory current user, so everything
- * this session has changed is kept. The effective SL and the cached sub and
- * conference lists are then refreshed, the same way the F1 online editor does.
- *
- * Unlike process_inst_msgs(), this is not throttled, so it can be called right
- * before the current user is written to disk.
+ * (#960, #1831), and merges the edit.
  */
-bool check_for_user_changed_semaphore() {
+static void check_for_user_changed_semaphore() {
   const auto semaphore = FilePath(a()->sess().dirs().scratch_directory(), READUSER_SEMAPHORE);
   if (!File::Exists(semaphore)) {
-    return false;
+    return;
   }
-  if (!a()->sess().IsUserOnline() || a()->sess().user_num() < 1) {
-    // No user is online on this node, so there is nothing to merge.
-    File::Remove(semaphore);
-    return false;
-  }
-
-  User disk;
-  if (!a()->users()->readuser(&disk, a()->sess().user_num())) {
-    // Leave the semaphore in place so a later check can try again.
-    LOG(ERROR) << "Unable to read user #" << a()->sess().user_num() << " for the readuser semaphore";
-    return false;
-  }
+  // Removed before the record is read, so an edit made in between leaves a
+  // new semaphore instead of being missed.
   if (!File::Remove(semaphore)) {
     LOG(WARNING) << "Failed to delete semaphore: " << semaphore;
   }
-  LOG(INFO) << "Merging sysop-editable fields of current user";
-  a()->MergeSysopEdits(disk);
-  a()->reset_effective_sl();
-  changedsl();
-  return true;
+  if (a()->sess().IsUserOnline()) {
+    a()->MergeSysopEdits();
+  }
 }
 
 void process_inst_msgs() {

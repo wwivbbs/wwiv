@@ -249,6 +249,7 @@ static void DoFailedLoginAttempt() {
   sysoplog(false, fmt::format("### ILLEGAL LOGON for {}", a()->user()->name_and_number()));
   sysoplog(false, "");
   a()->sess().user_num(0);
+  a()->clear_current_user_deleted();
 }
 
 static void LeaveBadPasswordFeedback(int ans) {
@@ -827,6 +828,10 @@ void logon() {
   }
   a()->sess().SetUserOnline(true);
   write_inst(INST_LOC_LOGON, 0, INST_FLAGS_NONE);
+  // From here on, a sysop's edit is signalled. Pick up any made since the
+  // record was read.
+  a()->MergeSysopEdits();
+  a()->CheckForHangup();
   bout.ResetColors();
 
   FixUserLinesAndColors();
@@ -926,6 +931,7 @@ void logoff() {
   // Don't need hangup here, but *do* want to ensure that a()->sess().hangup() is true.
   a()->sess().hangup(true);
   VLOG(1) << "Setting a()->sess().hangup()=true in logoff";
+  auto at_exit = finally([] { a()->clear_current_user_deleted(); });
   if (a()->sess().user_num() < 1) {
     return;
   }

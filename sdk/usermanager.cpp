@@ -144,7 +144,9 @@ bool UserManager::save_sysop_edits(int user_number, const User& before, const Us
   if (!readuser(&user, user_number)) {
     return false;
   }
-  user.copy_sysop_edits(before, after);
+  if (!user.copy_sysop_edits(before, after)) {
+    return true;
+  }
   if (!writeuser(&user, user_number)) {
     return false;
   }

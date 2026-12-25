@@ -1056,26 +1056,16 @@ class User final {
   [[nodiscard]] float ratio() const;
 
   /**
-   * Copies the fields a sysop can change from outside this session (in
-   * wwivconfig or the ! validator) from 'source', which is this user's record
-   * as it is on disk, into this user. Everything else, including the counters
-   * and preferences this session changes, keeps its in-memory value.
+   * Copies the fields a sysop can change from outside the user's session (in
+   * wwivconfig or the ! validator, for example), but only those that differ
+   * between 'before' and 'after', two copies of this user's record from either
+   * side of an edit. A field the edit didn't touch keeps the value it has in
+   * this user, even if that changed since 'before' was read. If both changed,
+   * the one from 'after' wins, name and password included.
    *
-   * Rule for name and password: both are taken from disk. Only a sysop edit
-   * writes the readuser.wwiv semaphore that triggers this merge, so the disk
-   * copy is the sysop's intended value.
-   *
-   * Prefer copy_sysop_edits when the record from before the edit is known.
+   * Returns true if there was anything to copy.
    */
-  void copy_sysop_editable_fields_from(const User& source);
-
-  /**
-   * Copies only those sysop-editable fields that differ between 'before' and
-   * 'after', two copies of this user's record from either side of an edit.
-   * A field the edit didn't touch keeps the value it has in this user, even if
-   * that changed since 'before' was read.
-   */
-  void copy_sysop_edits(const User& before, const User& after);
+  bool copy_sysop_edits(const User& before, const User& after);
 
   ///////////////////////////////////////////////////////////////////////////
   // Static Helper Methods

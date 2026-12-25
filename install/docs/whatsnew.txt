@@ -250,7 +250,7 @@ What's New in WWIV 5.10.0 (2026)
   or lose the count of waiting mail. If the user is online, the change
   reaches every node they're on, and it's no longer lost when they leave
   Defaults or change a setting from a menu. Deleting a user who is online
-  now lasts; logging off used to bring the record back (#1831).
+  now hangs up on them; logging off used to bring the record back (#1831).
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -86,9 +86,13 @@ TEST_F(UserManagerTest, SaveSysopEdits_SignalsEveryNodeTheUserIsOn) {
   SetNode(2, 1, true);
   SetNode(3, 2, true);
   SetNode(4, 2, false);
-  const auto user = um.readuser(2).value();
+  const auto before = um.readuser(2).value();
+  ASSERT_TRUE(um.save_sysop_edits(2, before, before));
+  EXPECT_FALSE(Signalled(1)) << "Nothing changed";
 
-  ASSERT_TRUE(um.save_sysop_edits(2, user, user));
+  auto after = before;
+  after.sl(50);
+  ASSERT_TRUE(um.save_sysop_edits(2, before, after));
 
   EXPECT_TRUE(Signalled(1));
   EXPECT_FALSE(Signalled(2));

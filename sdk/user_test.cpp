@@ -252,7 +252,7 @@ TEST(UserTest, FixZeroedColors_Color0Zero) {
   }
 }
 
-TEST(UserTest, CopySysopEditableFieldsFrom) {
+TEST(UserTest, CopySysopEdits_AllFields) {
   User session{};
   session.sl(10);
   session.dsl(10);
@@ -279,7 +279,8 @@ TEST(UserTest, CopySysopEditableFieldsFrom) {
   disk.logons(1);
   disk.messages_posted(1);
 
-  session.copy_sysop_editable_fields_from(disk);
+  const auto before = session;
+  EXPECT_TRUE(session.copy_sysop_edits(before, disk));
 
   // Sysop-editable fields come from disk.
   EXPECT_EQ(50, session.sl());
@@ -325,7 +326,8 @@ TEST(UserTest, CopySysopEdits) {
   user.set_name("NEWHANDLE");
   user.email_waiting(2);
 
-  user.copy_sysop_edits(before, after);
+  EXPECT_TRUE(user.copy_sysop_edits(before, after));
+  EXPECT_FALSE(user.copy_sysop_edits(after, after));
 
   EXPECT_EQ(50, user.sl());
   EXPECT_EQ("", user.city());

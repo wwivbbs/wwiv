@@ -1379,8 +1379,7 @@ void newuser() {
   }
   // Set the user number on the session and also on this User instance
   // since it hasn't been loaded nor saved from the UserManager yet.
-  a()->sess().user_num(usernum);
-  a()->user()->user_number_ = usernum;
+  a()->WriteNewUser(usernum);
 
   WriteNewUserInfoToSysopLog();
   ssm(1) << "You have a new user: " << a()->user()->name() << " #" << a()->sess().user_num();

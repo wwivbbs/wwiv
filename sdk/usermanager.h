@@ -57,7 +57,7 @@ public:
     * from and 'after' is the edited one. Only the fields that differ are
     * changed, on a fresh copy of the record, so that anything written since
     * 'before' was read (mail waiting, for example) is kept. Then tells any node
-    * the user is online on.
+    * the user is online on. Does nothing if no field differs.
     */
    bool save_sysop_edits(int user_number, const User& before, const User& after);
 

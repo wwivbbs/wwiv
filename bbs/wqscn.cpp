@@ -81,6 +81,11 @@ void write_qscn(int user_number, uint32_t *qscn, bool stay_open) {
       a()->user()->guest_user()) {
     return;
   }
+  if (qscn == a()->sess().qsc && user_number == a()->sess().user_num() &&
+      a()->current_user_deleted()) {
+    // The number may belong to a new user by now.
+    return;
+  }
 
   if ((a()->sess().IsUserOnline() && (user_number == a()->sess().user_num())) ||
       (a()->at_wfc() && user_number == 1)) {
