@@ -43,7 +43,6 @@ add_library(
   inetmsg.cpp
   inmsg.cpp
   instmsg.cpp
-  shutdown_warning.cpp
   interpret.cpp
   lilo.cpp
   listplus.cpp
@@ -242,7 +241,6 @@ if (WWIV_BUILD_TESTS)
       hangup_signal_test.cpp
       input_test.cpp
       instmsg_test.cpp
-      shutdown_warning_test.cpp
       make_abs_test.cpp
       message_file_test.cpp
       msgapi_legacy_compare_test.cpp

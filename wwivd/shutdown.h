@@ -22,7 +22,6 @@
 #include "sdk/wwivd_config.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
-#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -32,19 +31,16 @@ namespace wwiv::wwivd {
 
 /**
  * Gives the callers who are online time to finish before Sessions::stop()
- * hangs them up. Nothing new starts from here on. Tells each WWIV node when the
- * system shuts down (see sdk/shutdown_time.h), so the BBS warns its caller and
- * logs them off then, and waits for every session thread to end.
+ * hangs them up. Nothing new starts from here on. Sends each WWIV node an
+ * instance message, then waits for every session thread to end, up to
+ * c.shutdown_grace_seconds (an hour at most) or until hurry returns true.
  *
- * Returns once none is left, hurry returns true, or a few seconds (extra) after
- * c.shutdown_grace_seconds (an hour at most), which leaves the BBSes time to log
- * off. A caller that can't be told, such as one on another BBS or @telnet:, or a
- * network callout, gets the same time. wwivd's own menu ends by itself.
+ * Callers that can't be told, such as those on another BBS or @telnet:, and
+ * network callouts get the same time. wwivd's own menu ends by itself.
  */
 void WarnAndWait(const sdk::Config& config, const sdk::wwivd_config_t& c,
                  const std::map<const std::string, std::shared_ptr<NodeManager>>& nodes,
-                 Sessions& sessions, const std::function<bool()>& hurry,
-                 std::chrono::milliseconds extra = std::chrono::seconds(5));
+                 Sessions& sessions, const std::function<bool()>& hurry);
 
 } // namespace wwiv::wwivd
 

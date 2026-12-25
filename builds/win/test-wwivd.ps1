@@ -320,10 +320,9 @@ function Test-Calls([string]$dataMode, [string]$command) {
 
     $nodes = @(Get-NodePids)
     Check ($nodes -contains $firstPid) 'wwivd still reports the first caller''s BBS'
-    $null = Read-Call $one 1 'nothing: this only drops what came before'
     $took = Stop-Wwivd
     Check ($took -ge 0) 'Ctrl-C stops wwivd with a caller on' "$took seconds"
-    Check ((Read-Call $one 2 'shutting down') -match 'shutting down') 'the caller was warned first'
+    Check ($took -ge 4) 'wwivd gives the caller time to finish first'
     $closed = Wait-For 5 { Test-HungUp $one }
     Check ($closed -ge 0) 'the caller is hung up'
     $left = @($nodes | Where-Object { Test-Running $_ })

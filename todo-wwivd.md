@@ -8,7 +8,7 @@ Items marked *(likely)* were found by reading the code and still need a repro.
 
 ### Phase 2: thread lifetime and shutdown
 
-- [ ] **Windows, socket mode shutdown:** the BBS logs its caller off by itself when "Shutdown Wait" is over (#1790), but there's no signal to ask it to hang up. A caller in a door then, or any caller when the wait is 0 or skipped, is ended with `TerminateProcess`, without a clean logoff. Pipe mode is clean, since wwivd owns the socket there.
+- [ ] **Windows, socket mode shutdown:** there's no signal to ask the BBS to hang up, so the node is ended with `TerminateProcess` after the grace period, without a clean logoff. Pipe mode is clean, since wwivd owns the socket there.
 
 ### Phase 5: issues and features
 
@@ -61,7 +61,7 @@ Finished phases (1 and 3) are in `docs/done/todo-wwivd.md`.
 - [x] `@telnet:` and `SocketSet` use `poll()` except on Windows and OS/2, since fds ≥ `FD_SETSIZE` are undefined behaviour with `select()`. (`WaitForInput` in `core/net`; an `fd_set` on Windows is a list of sockets, so it doesn't have that limit.) (#1915)
 - [x] **#1594 / #1421: proxy targets.** `@telnet:` and `@rlogin:` (`wwivd/proxy.h`). For rlogin, wwivd answers the caller's telnet commands itself, since rlogin is plain 8 bit data. A Unix `rlogind` only takes calls from ports below 1024, which wwivd doesn't use; BBSes don't check. (#1920)
 - [x] **IPv6.** Each port gets a second, IPv6-only listening socket, so IPv4 callers still have plain IPv4 sockets, which doors may expect. An address counts as its /64 for auto-blocking and limits (`IpBlockKey`), except that private addresses count one by one for the connection limit, since a LAN shares a /64. Country blocking skips IPv6 callers. (#1920)
-- [x] **#1790: warn online callers before shutdown hangs them up.** wwivd writes `shutdown.wwiv` (the time) to each node's scratch directory and waits (`wwivd/shutdown.h`). The BBS shows the warnings itself (`bbs/shutdown_warning.h`) rather than wwivd sending instance messages, since it knows the time, and `nsl()` counts it. (#1922)
+- [x] **#1790: warn online callers before shutdown hangs them up.** wwivd sends each node a system instance message and waits for the callers to finish (`wwivd/shutdown.h`), 30 seconds unless changed. The BBS holds instance messages back in the message editor and at `More?` prompts. (#1922)
 
 ### Phase 6: modern C++ cleanups
 

@@ -129,18 +129,18 @@ What's New in WWIV 5.10.0 (2026)
   /etc/systemd/system/wwivd.service (or merge in wwivd.service.new) and
   run "systemctl daemon-reload". Without it systemd signals every node
   itself, which still logs callers off but doesn't wait for wwivd.
-+ wwivd warns callers before it stops (#1790). The BBS tells them how long
-  they have, tells them again with 5 minutes, 1 minute and 15 seconds left,
-  and logs them off when the time is up. wwivd takes no new calls meanwhile,
-  and stops as soon as everyone is off.
-  - They get 30 seconds. Change "Shutdown Wait" under wwivd in wwivconfig (at
-    most 3600, an hour; 0 hangs up at once, as before). With systemd, TimeoutStopSec in
-    /etc/systemd/system/wwivd.service has to be at least that plus 20
-    seconds; it's 90 if it isn't there.
++ wwivd warns callers before it stops (#1790). Each node gets a message that
+  the system is shutting down, and callers have 30 seconds to finish. wwivd
+  takes no new calls meanwhile, and stops as soon as everyone is off.
+  - To change the time, set "Shutdown Wait" under wwivd in wwivconfig (at
+    most 3600, an hour; 0 hangs up at once, as before). With systemd,
+    TimeoutStopSec in /etc/systemd/system/wwivd.service has to be at least
+    that plus 20 seconds; it's 90 if it isn't there.
   - Stop wwivd a second time (Ctrl-C again, say) to hang up without waiting.
-  - A caller in a door only sees the warning after leaving it. Callers on
-    other BBSes (@telnet:, @rlogin: or another program) aren't warned, but
-    get the same time.
+  - Like other messages between nodes, it isn't shown to a caller who is
+    logging on, writing a message, at a "More?" prompt or in a door. Callers
+    on other BBSes (@telnet:, @rlogin: or another program) aren't warned.
+    They all get the same time.
 ! Linux: when started as root, wwivd now exits if it can't switch to the
   user named by --wwiv_user (or WWIV_USER, default "wwiv"), instead of
   logging an error and running as root. It also takes on that user's

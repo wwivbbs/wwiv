@@ -63,7 +63,6 @@ char Output::GetKeyForPause() {
     ch = bin.bgetch();
     sleep_for(milliseconds(50));
     bus().invoke<CheckForHangupEvent>();
-    bus().invoke<CheckForShutdownEvent>();
   }
   const auto k = to_upper_case<int>(ch);
   switch (k) {
@@ -157,13 +156,6 @@ void Output::pausescr() {
       }
       sleep_for(milliseconds(50));
       bus().invoke<CheckForHangupEvent>();
-      const auto x = wherex();
-      bus().invoke<CheckForShutdownEvent>();
-      if (wherex() != x && !sess().hangup()) {
-        // It showed a warning and then the prompt again.
-        Left(stripped_size);
-        setc(saved_curatr);
-      }
     }
     ch = GetKeyForPause();
   } while (!ch && !sess().hangup());

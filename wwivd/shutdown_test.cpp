@@ -20,7 +20,7 @@
 #include "core/test/file_helper.h"
 #include "fmt/format.h"
 #include "sdk/config.h"
-#include "sdk/shutdown_time.h"
+#include "sdk/instance_message.h"
 #include "sdk/wwivd_config.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
@@ -76,7 +76,7 @@ protected:
   /** Runs WarnAndWait and returns how long it took. */
   milliseconds wait(const std::function<bool()>& hurry = [] { return false; }) {
     const auto start = steady_clock::now();
-    WarnAndWait(config_, c_, nodes_, sessions_, hurry, 0ms);
+    WarnAndWait(config_, c_, nodes_, sessions_, hurry);
     return duration_cast<milliseconds>(steady_clock::now() - start);
   }
 
@@ -95,24 +95,17 @@ TEST_F(WarnAndWaitTest, NobodyOnline) {
   EXPECT_FALSE(sessions_.stopping());
 }
 
-// The node is told, and wwivd goes on as soon as it exits.
+// The node is sent an instance message, and wwivd goes on as soon as it exits.
 TEST_F(WarnAndWaitTest, NodeIsTold) {
   start_node(fmt::format("until [ -e '{}' ]; do sleep 0.05; done",
-                         (scratch() / SHUTDOWN_WWIV).string()));
+                         (scratch() / "msg0.json").string()));
   EXPECT_LT(wait(), 4s);
   EXPECT_EQ(0u, sessions_.children());
-  // The next BBS on this node mustn't find it.
-  EXPECT_FALSE(TakeShutdownTime(scratch()));
-}
-
-// A BBS that's starting empties its scratch directory, so it's told again.
-TEST_F(WarnAndWaitTest, NodeIsToldAgain) {
-  const auto file = (scratch() / SHUTDOWN_WWIV).string();
-  start_node(fmt::format("until [ -e '{0}' ]; do sleep 0.05; done; rm '{0}'; "
-                         "until [ -e '{0}' ]; do sleep 0.05; done",
-                         file));
-  EXPECT_LT(wait(), 4s);
-  EXPECT_EQ(0u, sessions_.children());
+  const auto messages = read_all_instance_messages(config_, 1);
+  ASSERT_EQ(1u, messages.size());
+  EXPECT_EQ(instance_message_type_t::system, messages.front().message_type);
+  EXPECT_EQ("The system is shutting down in 5 seconds. Please finish up and log off.",
+            messages.front().message);
 }
 
 // A caller on @telnet: or at wwivd's menu has a thread, but no child.

@@ -316,22 +316,6 @@ public:
    */
   SavedLine SaveCurrentLine() const;
 
-  /** Shows a line of text that the caller didn't ask for. */
-  using notice_fn = std::function<void(const std::string&)>;
-  /**
-   * Sets how a full screen view shows a notice, since printing it at the cursor
-   * would garble the screen. Returns the previous one. See ScopedNotices.
-   */
-  notice_fn set_notice_fn(notice_fn fn) { return std::exchange(notice_fn_, std::move(fn)); }
-  /** Shows text on the full screen view, or returns false if there isn't one. */
-  bool show_notice(const std::string& text) {
-    if (!notice_fn_) {
-      return false;
-    }
-    notice_fn_(text);
-    return true;
-  }
-
   /**
    * Purges the inbound buffer of any unprocessed characters.
    */
@@ -465,7 +449,6 @@ private:
   std::string outchr_buffer_;
   std::vector<std::pair<char, uint8_t>> current_line_;
   std::function<void()> line_redrawer_;
-  notice_fn notice_fn_;
   int x_{0};
   // Means we need to reset the color before displaying our
   // next newline character.

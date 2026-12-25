@@ -25,10 +25,7 @@
 #include "core/scope_exit.h"
 #include "core/stl.h"
 #include "core/strings.h"
-#include <algorithm>
-#include <functional>
 #include <string>
-#include <utility>
 
 using namespace wwiv::common;
 using namespace wwiv::core;
@@ -125,27 +122,8 @@ void FullScreenView::DrawBottomBar(const std::string& text) {
 
 void FullScreenView::GotoContentAreaTop() { bout_.goxy(1, num_header_lines_ + 2); }
 
-ScopedNotices::ScopedNotices(FullScreenView& fs, std::function<void()> after_notice)
-    : out_(fs.out()) {
-  previous_ = out_.set_notice_fn([this, &fs, after = std::move(after_notice)](const auto& text) {
-    shown_ = true;
-    const auto color = out_.curatr();
-    out_.outchr('\a');
-    // One that wrapped would scroll the screen.
-    fs.PutsCommandLine("|12" + text.substr(0, std::max(1, fs.screen_width() - 1)));
-    out_.setc(color);
-    if (after) {
-      after();
-    }
-    out_.flush();
-  });
-}
-
-ScopedNotices::~ScopedNotices() { out_.set_notice_fn(std::move(previous_)); }
-
 int FullScreenView::bgetch() {
-  const ScopedNotices notices(*this);
-  const auto key = bin_.bgetch_event(Input::numlock_status_t::NUMBERS,
+  return bin_.bgetch_event(Input::numlock_status_t::NUMBERS,
                            [&](Input::bgetch_timeout_status_t status, int s) {
                              if (status == Input::bgetch_timeout_status_t::WARNING) {
                                PrintTimeoutWarning(s);
@@ -153,10 +131,6 @@ int FullScreenView::bgetch() {
                                ClearCommandLine();
                              }
                            });
-  if (notices.shown()) {
-    ClearCommandLine();
-  }
-  return key;
 }
 
 } // namespace wwiv::common
