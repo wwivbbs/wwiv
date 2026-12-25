@@ -25,7 +25,6 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
   - `readmail.cpp` (21 raw record reads/writes)
   - `email.cpp` (14)
   - `attach.cpp` (11)
-  - `multmail.cpp` (8)
 - [ ] **Votes:** `vote.cpp` and `voteedit.cpp` read `votingrec` directly. There is no sdk API for votes yet, so one needs to be added.
 
 **Why first:** two implementations of the same file format can drift apart and corrupt data. Moving `bbs/` onto the sdk APIs deletes several P1/P2 items in `todo-c-isms.md` instead of fixing them one by one: the static `gat`, the `subacc.cpp` buffers, and the `multmail.cpp` buffers.
@@ -53,4 +52,5 @@ The way out is already started: `common/context.h` defines `Context` and `Sessio
 
 ## Done
 
+- [x] `multmail.cpp` sends through `WWIVEmail::AddMultiMail` instead of writing `mailrec` itself. (#1921)
 - [x] Fix the four P0 overflows from `todo-c-isms.md` (`xferovl.cpp`, `dropfile.cpp`, `message_file.cpp`, `netsup.cpp`). These came first regardless of the structural work, since they were small and `netsup.cpp` was reachable from remote network input.

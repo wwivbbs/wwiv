@@ -23,7 +23,9 @@
 #include "sdk/msgapi/message.h"
 #include "sdk/msgapi/type2_text.h"
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace wwiv::sdk::msgapi {
 
@@ -66,6 +68,14 @@ public:
 
   bool AddMessage(EmailData& data);
 
+  /**
+   * Adds the same local mail for each of these users, sharing one copy of the text.
+   * data.user_number and data.system_number aren't used.
+   * Returns the users that it was added for, which is none of them if the text can't be saved.
+   */
+  [[nodiscard]] std::vector<uint16_t> AddMultiMail(const EmailData& data,
+                                                   const std::vector<uint16_t>& user_numbers);
+
   /** Total number of active email messages in the system. */
   [[nodiscard]] int number_of_messages();
   /** Total number of email records in the system. This includes any deleted messages. */
@@ -81,6 +91,9 @@ public:
   bool DeleteAllMailToOrFrom(int user_number);
 
 private:
+  // Fills in everything but the location of the text.
+  [[nodiscard]] mailrec create_mailrec(const EmailData& data) const;
+  [[nodiscard]] std::optional<messagerec> save_text(std::string text);
   bool add_email(const mailrec& m);
   const Config& config_;
   const std::filesystem::path data_filename_;

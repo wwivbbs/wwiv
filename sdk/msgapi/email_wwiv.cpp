@@ -93,16 +93,14 @@ static bool increment_email_counters(const Config& config, uint16_t email_usernu
   return modify_email_waiting(config, email_usernum, 1);
 }
 
-// Expects data.text is of the form:
-// SENDER_NAME<cr/lf>DATE_STRING<cr/lf>MESSAGE_TEXT.
-bool WWIVEmail::AddMessage(EmailData& data) {
+mailrec WWIVEmail::create_mailrec(const EmailData& data) const {
   mailrec m{};
   to_char_array(m.title, data.title);
-  m.anony = static_cast<unsigned char>(data.anony);
-  m.fromsys = static_cast<uint16_t>(data.from_system);
-  m.fromuser = static_cast<uint16_t>(data.from_user);
-  m.tosys = static_cast<uint16_t>(data.system_number);
-  m.touser = static_cast<uint16_t>(data.user_number);
+  m.anony = data.anony;
+  m.fromsys = data.from_system;
+  m.fromuser = data.from_user;
+  m.tosys = data.system_number;
+  m.touser = data.user_number;
   m.status = 0;
   m.daten = data.daten;
 
@@ -112,21 +110,58 @@ bool WWIVEmail::AddMessage(EmailData& data) {
     m.status |= status_new_net;
     m.network.network_msg.net_number = static_cast<int8_t>(data.from_network_number);
   }
+  return m;
+}
 
-  auto message_text = data.text;
+std::optional<messagerec> WWIVEmail::save_text(std::string text) {
   // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
   // does not, and removes it on read.
-  if (message_text.back() != CZ) {
-    message_text.push_back(CZ);
+  if (!text.ends_with(CZ)) {
+    text.push_back(CZ);
   }
+  return savefile(text);
+}
 
-  auto msg = savefile(message_text);
+// Expects data.text is of the form:
+// SENDER_NAME<cr/lf>DATE_STRING<cr/lf>MESSAGE_TEXT.
+bool WWIVEmail::AddMessage(EmailData& data) {
+  auto m = create_mailrec(data);
+  const auto msg = save_text(data.text);
   if (!msg) {
     return false;
   }
   m.msg = msg.value();
   increment_email_counters(config_, m.touser);
   return add_email(m);
+}
+
+std::vector<uint16_t> WWIVEmail::AddMultiMail(const EmailData& data,
+                                              const std::vector<uint16_t>& user_numbers) {
+  if (!open_ || user_numbers.empty()) {
+    return {};
+  }
+  auto m = create_mailrec(data);
+  m.tosys = 0;
+  m.status |= status_multimail;
+  const auto msg = save_text(data.text);
+  if (!msg) {
+    return {};
+  }
+  m.msg = msg.value();
+
+  std::vector<uint16_t> added;
+  for (const auto user_number : user_numbers) {
+    m.touser = user_number;
+    if (add_email(m)) {
+      increment_email_counters(config_, user_number);
+      added.push_back(user_number);
+    }
+  }
+  if (added.empty()) {
+    // Nothing uses the text.
+    (void)remove_link(m.msg);
+  }
+  return added;
 }
 
 static bool is_mailrec_deleted(const mailrec& h) {

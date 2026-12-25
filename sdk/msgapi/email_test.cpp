@@ -134,6 +134,57 @@ TEST_F(EmailTest, Delete_SharedText_FreedWithTheLastMail) {
   EXPECT_EQ(msg.stored_as, m.msg.stored_as);
 }
 
+TEST_F(EmailTest, AddMultiMail) {
+  UserManager um(helper.config());
+  ASSERT_TRUE(um.writeuser(User{}, 2));
+  ASSERT_TRUE(um.writeuser(User{}, 3));
+  // These deleted records at the end are used again.
+  ASSERT_TRUE(Add(1, 4, "Before", "Before"));
+  ASSERT_TRUE(Add(1, 4, "Deleted", "Deleted"));
+  ASSERT_TRUE(email->DeleteMessage(1));
+
+  EmailData e{};
+  e.title = "Title";
+  e.text = "Text";
+  e.daten = 915192000;
+  e.from_user = 1;
+  EXPECT_EQ((std::vector<uint16_t>{2, 3}), email->AddMultiMail(e, {2, 3}));
+  ASSERT_EQ(3, email->number_of_email_records());
+  mailrec m[2]{};
+  for (auto i = 0; i < 2; i++) {
+    std::string text;
+    ASSERT_TRUE(email->read_email_header_and_text(i + 1, m[i], text));
+    EXPECT_EQ("Text", text);
+    EXPECT_STREQ("Title", m[i].title);
+    EXPECT_EQ(i + 2, m[i].touser);
+    EXPECT_EQ(0, m[i].tosys);
+    EXPECT_EQ(1, m[i].fromuser);
+    EXPECT_EQ(915192000u, m[i].daten);
+    EXPECT_EQ(status_multimail, m[i].status);
+    EXPECT_EQ(1, um.readuser(i + 2).value().email_waiting());
+  }
+  EXPECT_EQ(m[0].msg.stored_as, m[1].msg.stored_as);
+}
+
+TEST_F(EmailTest, AddMultiMail_NoUsers) {
+  EXPECT_TRUE(email->AddMultiMail(EmailData{}, {}).empty());
+  EXPECT_EQ(0, email->number_of_email_records());
+}
+
+// The BBS creates an empty data file when it looks for mail and there's none yet.
+TEST_F(EmailTest, Open_EmptyDataFileOnly) {
+  email.reset();
+  ASSERT_TRUE(File::Remove(FilePath(helper.msgsdir(), EMAIL_DAT)));
+  email = api->OpenEmail();
+  ASSERT_TRUE(email);
+  EXPECT_TRUE(Add(1, 2, "Title", "Text"));
+
+  // With mail in it, the text is missing.
+  email.reset();
+  ASSERT_TRUE(File::Remove(FilePath(helper.msgsdir(), EMAIL_DAT)));
+  EXPECT_FALSE(api->OpenEmail());
+}
+
 // The count used to be set to 0 by adding mail, and to wrap to 255 by deleting it at 0.
 TEST_F(EmailTest, WaitingCount) {
   UserManager um(helper.config());

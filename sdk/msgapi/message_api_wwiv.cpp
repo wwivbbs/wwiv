@@ -164,7 +164,9 @@ std::unique_ptr<WWIVEmail> WWIVMessageApi::OpenEmail() {
       return {};
     }
 
-    if (!File::Exists(text)) {
+    // The BBS creates the data file by itself when it first looks for mail, so only a data file
+    // that has something in it should have a text file.
+    if (!File::Exists(text) && datafile.length() > 0) {
       LOG(ERROR) << "'" << data << "' exists, but '" << text << "' does not! ";
       return {};
     }

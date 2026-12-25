@@ -41,7 +41,6 @@ bool can_read_anonymous_posts(wwiv::common::Context& ctx, int subnum);
 bool sysop2();
 int  check_ansi();
 std::string YesNoString(bool bYesNo);
-void* BbsAllocA(size_t num_bytes);
 
 
 #endif  // __INCLUDED_BBS_BBSUTL_H__
