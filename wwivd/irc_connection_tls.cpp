@@ -29,6 +29,7 @@
 #include <chrono>
 #include <expected>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -56,24 +57,56 @@ bool init_cryptlib() {
   return cryptStatusOK(status);
 }
 
-// Tells cryptlib which authorities to trust. That's for the whole process, so
-// it's done once.
-void trust_certs(const std::string& ca_file) {
-  static const auto trusted = [&ca_file] {
-    auto count = 0;
-    for (const auto& data : load_trusted_certs(ca_file)) {
-      CRYPT_CERTIFICATE cert;
-      if (cryptStatusOK(cryptImportCert(data.data(), static_cast<int>(data.size()), CRYPT_UNUSED,
-                                        &cert))) {
-        if (cryptStatusOK(cryptSetAttribute(cert, CRYPT_CERTINFO_TRUSTED_IMPLICIT, 1))) {
-          ++count;
-        }
-        cryptDestroyCert(cert);
-      }
+// The subject or issuer of cert, or an empty string if it can't be read. This
+// only has the parts that tell authorities apart. The build of cryptlib that we
+// use can't return the whole name.
+std::string cert_name(CRYPT_CERTIFICATE cert, CRYPT_ATTRIBUTE_TYPE which) {
+  if (cryptStatusError(cryptSetAttribute(cert, CRYPT_ATTRIBUTE_CURRENT, which))) {
+    return {};
+  }
+  std::string name;
+  for (const auto part : {CRYPT_CERTINFO_ORGANIZATIONNAME, CRYPT_CERTINFO_ORGANIZATIONALUNITNAME,
+                          CRYPT_CERTINFO_COMMONNAME}) {
+    char buf[1024];
+    int len = 0;
+    if (cryptStatusOK(cryptGetAttributeString(cert, part, nullptr, &len)) && len > 0 &&
+        len <= static_cast<int>(sizeof(buf)) &&
+        cryptStatusOK(cryptGetAttributeString(cert, part, buf, &len))) {
+      name += StrCat(name.empty() ? "" : ", ", std::string(buf, static_cast<std::size_t>(len)));
     }
-    return count;
-  }();
-  VLOG(1) << "IRC: trusting " << trusted << " certificate authorities";
+  }
+  return name;
+}
+
+// Tells cryptlib to trust the authorities that chain says it comes from, if
+// they're ones to trust. Whether they really signed it is up to cryptCheckCert.
+// cryptlib has room for 256 objects, and a trusted certificate takes two of them
+// for good, so it can't be told about all of the system's authorities.
+void trust_issuers(CRYPT_CERTIFICATE chain, const std::string& ca_file) {
+  std::set<std::string> issuers;
+  auto status = cryptSetAttribute(chain, CRYPT_CERTINFO_CURRENT_CERTIFICATE, CRYPT_CURSOR_FIRST);
+  while (cryptStatusOK(status)) {
+    if (auto name = cert_name(chain, CRYPT_CERTINFO_ISSUERNAME); !name.empty()) {
+      issuers.insert(std::move(name));
+    }
+    status = cryptSetAttribute(chain, CRYPT_CERTINFO_CURRENT_CERTIFICATE, CRYPT_CURSOR_NEXT);
+  }
+
+  const auto authorities = load_trusted_certs(ca_file);
+  for (const auto& data : authorities) {
+    CRYPT_CERTIFICATE cert;
+    if (cryptStatusError(cryptImportCert(data.data(), static_cast<int>(data.size()), CRYPT_UNUSED,
+                                         &cert))) {
+      continue;
+    }
+    if (const auto name = cert_name(cert, CRYPT_CERTINFO_SUBJECTNAME); issuers.contains(name)) {
+      // Fails if it's trusted already.
+      cryptSetAttribute(cert, CRYPT_CERTINFO_TRUSTED_IMPLICIT, 1);
+      VLOG(1) << "IRC: the server's certificate names a trusted authority: " << name;
+    }
+    cryptDestroyCert(cert);
+  }
+  VLOG(1) << "IRC: looked through " << authorities.size() << " trusted authorities";
 }
 
 // When connecting again, cryptlib resumes the TLS session from last time if the
@@ -161,8 +194,12 @@ std::string check_cert(CRYPT_SESSION session, const sdk::irc_bridge_config_t& co
   } else if (cryptStatusError(self_signed_status) || self_signed) {
     // cryptCheckCert accepts these, though anyone can make one.
     why = "the server's certificate is self-signed";
-  } else if (const auto status = cryptCheckCert(cert, CRYPT_UNUSED); cryptStatusError(status)) {
-    why = StrCat("the server's certificate isn't trusted: ", crypt_error(cert, status));
+  } else {
+    trust_issuers(cert, config.ca_file);
+    cryptSetAttribute(cert, CRYPT_CERTINFO_CURRENT_CERTIFICATE, CRYPT_CURSOR_FIRST);
+    if (const auto status = cryptCheckCert(cert, CRYPT_UNUSED); cryptStatusError(status)) {
+      why = StrCat("the server's certificate isn't trusted: ", crypt_error(cert, status));
+    }
   }
   cryptDestroyCert(cert);
   if (why.empty()) {
@@ -218,7 +255,6 @@ irc_connect_result_t connect_irc_tls(const sdk::irc_bridge_config_t& config) {
   if (!init_cryptlib()) {
     return std::unexpected("unable to initialize cryptlib");
   }
-  trust_certs(config.ca_file);
   if (const auto why = resume_check().wait(); !why.empty()) {
     return std::unexpected(why);
   }
