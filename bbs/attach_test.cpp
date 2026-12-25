@@ -19,11 +19,13 @@
 #include "bbs/attach.h"
 
 #include "bbs/bbs.h"
+#include "bbs/email.h"
 #include "bbs/email_fixture.h"
 #include "core/datetime.h"
 #include "core/file.h"
 #include "core/strings.h"
 #include "sdk/config.h"
+#include "sdk/msgapi/email_wwiv.h"
 #include "sdk/protocols.h"
 
 #include <algorithm>
@@ -104,6 +106,20 @@ TEST_F(AttachFileTest, Read) {
   EXPECT_TRUE(out.contains("Text of hello"));
   EXPECT_TRUE(out.contains("file.txt (4 bytes)")) << out;
   EXPECT_EQ(status_file, mail()[0].status);
+}
+
+// Another node deletes the mail while the user is at the prompt, and new mail gets its place.
+TEST_F(AttachFileTest, Read_OtherMailNow) {
+  const auto m = SentMail("hello");
+  BeforeKey('R', [&] {
+    ASSERT_TRUE(OpenEmailApi()->DeleteMessage(0));
+    const auto secret = NewMail("secret", 3, 2, 0);
+    ASSERT_EQ(m.msg.stored_as, secret.msg.stored_as);
+    AddRecord(secret);
+  });
+  const auto out = Attach("RQ");
+  EXPECT_FALSE(out.contains("Text of")) << out;
+  EXPECT_TRUE(out.contains("has been deleted")) << out;
 }
 
 TEST_F(AttachFileTest, Read_AttachmentMissing) {
@@ -303,6 +319,15 @@ TEST_F(AttachUploadTest, Upload_Aborted) {
   SentMail("hello");
   Attach("AUP.TXT\rQQ");
   ExpectNotAttached("up.txt");
+}
+
+// These are devices on Windows.
+TEST_F(AttachUploadTest, Upload_DeviceName) {
+  SentMail("hello");
+  EXPECT_TRUE(Attach("ACOM1\rQ").contains("invalid filename"));
+  ExpectNotAttached("com1");
+  EXPECT_TRUE(Attach("APRN.TXT\rQ").contains("invalid filename"));
+  ExpectNotAttached("prn.txt");
 }
 
 TEST_F(AttachUploadTest, Upload_InvalidName) {

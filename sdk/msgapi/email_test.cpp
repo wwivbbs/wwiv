@@ -202,6 +202,23 @@ TEST_F(EmailTest, SetHasAttachment_OtherMailNow) {
   EXPECT_EQ(0, m.status);
 }
 
+TEST_F(EmailTest, RereadHeader) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  auto old = m;
+  ASSERT_TRUE(email->set_has_attachment(0, m, true));
+  ASSERT_TRUE(email->reread_email_header(0, old));
+  EXPECT_EQ(status_file, old.status);
+
+  // New mail uses the record and the text's place.
+  ASSERT_TRUE(email->DeleteMessage(0));
+  EXPECT_FALSE(email->reread_email_header(0, old));
+  ASSERT_TRUE(Add(1, 3, "Other", "Other"));
+  EXPECT_FALSE(email->reread_email_header(0, old));
+  EXPECT_EQ(2, old.touser);
+}
+
 // The user isn't told about mail at logon if the count of mail waiting is wrong.
 TEST_F(EmailTest, WaitingCount_WithoutStatusFile) {
   UserManager um(helper.config());

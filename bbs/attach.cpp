@@ -116,12 +116,28 @@ void show_header(const mailrec& m) {
   bout.nl();
 }
 
-void read_mail(mailrec& m) {
+// Reads the text while the mail file is open, so other nodes can't delete the mail. If it was
+// deleted since it was listed, its text may have been replaced by someone else's mail.
+std::optional<Type2MessageData> read_text(SentMail& mail) {
+  const auto email = OpenEmailApi();
+  if (!email) {
+    bout.outstr("Unable to open the mail file.\r\n");
+    return std::nullopt;
+  }
+  if (!email->reread_email_header(mail.number, mail.m)) {
+    bout.outstr("That mail has been deleted.\r\n");
+    return std::nullopt;
+  }
+  return read_type2_message(&mail.m.msg, mail.m.anony & 0x0f, false, "email", 0, 0);
+}
+
+void read_mail(SentMail& mail) {
   bout.nl(2);
-  auto msg = read_type2_message(&m.msg, m.anony & 0x0f, false, "email", 0, 0);
+  auto msg = read_text(mail);
   if (!msg) {
     return;
   }
+  const auto& m = mail.m;
   msg->title = m.title;
   auto fake_msgno = -1;
   auto next = false;
@@ -311,7 +327,7 @@ bool show_mail(SentMail& mail, bool allow_next) {
     case 'N':
       return true;
     case 'R':
-      read_mail(mail.m);
+      read_mail(mail);
       break;
     default:
       return false;

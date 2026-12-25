@@ -86,6 +86,13 @@ public:
   /** Temporary API to read the header and text from an email message. */
   bool read_email_header_and_text(int email_number, mailrec& m, std::string& text);
   /**
+   * Reads the header of an email again, to see whether it's still there. m is the header that was
+   * read before. If the record holds other mail now, because this email was deleted, this returns
+   * false and leaves m alone. Otherwise m is updated.
+   * Other nodes can't delete the email while this object is open, so read its text before closing.
+   */
+  [[nodiscard]] bool reread_email_header(int email_number, mailrec& m);
+  /**
    * Marks whether a file is attached to this email (see EmailAttachments).
    * m is the header that was read before. If the record holds other mail now, because this email
    * was deleted, this changes nothing and returns false. Otherwise m is updated.
