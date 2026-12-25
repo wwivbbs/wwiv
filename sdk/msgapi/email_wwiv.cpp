@@ -238,6 +238,39 @@ bool WWIVEmail::read_email_header_and_text(int email_number, mailrec& m, std::st
   return true;
 }
 
+static bool is_same_mail(const mailrec& a, const mailrec& b) {
+  // The status and title can change while someone looks at the mail.
+  return a.tosys == b.tosys && a.touser == b.touser && a.fromsys == b.fromsys &&
+         a.fromuser == b.fromuser && a.daten == b.daten &&
+         a.msg.storage_type == b.msg.storage_type && a.msg.stored_as == b.msg.stored_as;
+}
+
+bool WWIVEmail::reread_email_header(int email_number, mailrec& m) {
+  mailrec current{};
+  if (!read_email_header(email_number, current) || !is_same_mail(current, m)) {
+    return false;
+  }
+  m = current;
+  return true;
+}
+
+bool WWIVEmail::set_has_attachment(int email_number, mailrec& m, bool attached) {
+  auto current = m;
+  if (!reread_email_header(email_number, current)) {
+    return false;
+  }
+  if (attached) {
+    current.status |= status_file;
+  } else {
+    current.status &= ~status_file;
+  }
+  if (!mail_file_.Write(email_number, &current)) {
+    return false;
+  }
+  m = current;
+  return true;
+}
+
 /** Deletes an email by number */
 bool WWIVEmail::DeleteMessage(int email_number) {
   if (!open_) { return false; }

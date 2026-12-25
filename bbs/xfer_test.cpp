@@ -39,6 +39,10 @@ TEST(XferTest, Okfn) {
   EXPECT_TRUE(!okfn("PRN"));
   EXPECT_TRUE(!okfn("KBD$"));
   EXPECT_TRUE(okfn("COM1A"));
+  EXPECT_TRUE(!okfn("com1"));
+  EXPECT_TRUE(!okfn("prn.txt"));
+  EXPECT_TRUE(!okfn("Lpt1.Txt"));
+  EXPECT_TRUE(okfn("com1a"));
 }
 
 // The BBS's file mask prompt ignores spaces around the mask.
