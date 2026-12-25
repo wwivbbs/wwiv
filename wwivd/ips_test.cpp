@@ -415,3 +415,48 @@ TEST(BadIps, CommentsAndBlankLines) {
   EXPECT_FALSE(ip.IsBlocked("#"));
   EXPECT_FALSE(ip.IsBlocked(""));
 }
+
+#ifndef __OS2__
+
+TEST(IpBlockKeyTest, Smoke) {
+  EXPECT_EQ("1.2.3.4", IpBlockKey("1.2.3.4"));
+  EXPECT_EQ("1.2.3.4", IpBlockKey("::ffff:1.2.3.4"));
+  EXPECT_EQ("2001:db8:1:2::/64", IpBlockKey("2001:db8:1:2:3:4:5:6"));
+  EXPECT_EQ("???", IpBlockKey("???"));
+}
+
+TEST(GoodIps, IPv6) {
+  const GoodIp ip(std::vector<std::string>{"2001:DB8:0:0:0:0:0:1 # same as 2001:db8::1",
+                                           "2001:db8:1:2::/64", "2001:db8:5::/48"});
+  EXPECT_TRUE(ip.IsAlwaysAllowed("2001:db8::1"));
+  EXPECT_FALSE(ip.IsAlwaysAllowed("2001:db8::2"));
+  EXPECT_TRUE(ip.IsAlwaysAllowed("2001:db8:1:2:3:4:5:6"));
+  EXPECT_FALSE(ip.IsAlwaysAllowed("2001:db8:1:3::1"));
+  // Only /64 is supported.
+  EXPECT_FALSE(ip.IsAlwaysAllowed("2001:db8:5::1"));
+}
+
+// A caller can use any address in their /64.
+TEST(AutoBlockerTest, IPv6CountsTheNetwork) {
+  wwiv::core::test::FileHelper helper;
+  FakeClock clock(DateTime::now());
+  const auto bad = std::make_shared<BadIp>(helper.CreateTempFile("badip.txt", ""), clock);
+  wwivd_blocking_t b{};
+  b.auto_blocklist = true;
+  b.auto_bl_sessions = 3;
+  b.auto_bl_seconds = 30;
+  AutoBlocker blocker(bad, b, helper.TempDir(), clock);
+  EXPECT_TRUE(blocker.Connection("2001:db8:1:2::1"));
+  EXPECT_TRUE(blocker.Connection("2001:db8:1:3::1"));
+  EXPECT_TRUE(blocker.Connection("2001:db8:1:2::2"));
+  EXPECT_FALSE(blocker.Connection("2001:db8:1:2::3"));
+  EXPECT_TRUE(blocker.blocked("2001:db8:1:2::4"));
+  EXPECT_FALSE(blocker.blocked("2001:db8:1:3::1"));
+  // Three more blocks, and then it's in badip.txt for good.
+  for (auto i = 0; i < 4; i++) {
+    blocker.escalate_block("2001:db8:1:2::9");
+  }
+  EXPECT_TRUE(bad->IsBlocked("2001:db8:1:2::5"));
+}
+
+#endif // __OS2__

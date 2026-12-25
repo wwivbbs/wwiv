@@ -162,6 +162,21 @@ What's New in WWIV 5.10.0 (2026)
 * wwivd: in goodip.txt and badip.txt, a comment can follow the address
   directly (1.2.3.4#note) or after a tab, and lines starting with # are
   comments. Such addresses used to be ignored.
++ wwivd takes telnet, SSH and BinkP calls over IPv6 too, when the computer
+  has it. Set "Use IPv6?" to No under wwivd in wwivconfig to turn it off.
+  - Check that your firewall's IPv6 rules allow only what you want.
+  - goodip.txt and badip.txt can have IPv6 addresses, and networks written
+    as 2001:db8:1:2::/64. Auto-blocking and the limit on calls at once count
+    a whole /64 as one caller, since a home usually has that many. Computers
+    on your own network still count separately for the limit.
+  - Country blocking only knows IPv4 addresses.
++ wwivd: the telnet command of a matrix entry can be @rlogin:HOST[:PORT] to
+  send callers to another system with rlogin, like @telnet: (#1594, #1421).
+  The port is 513 if you leave it out. @rlogin:USER@HOST also sends a user
+  name; without it, the other system asks. It doesn't work as an SSH command.
+* wwivd: @telnet: tells the caller when it can't connect, works with an IPv6
+  address (@telnet:[2001:db8::1]:23), and works when the entry is set to use
+  pipes.
 - wwivd: the use_dns_rbl and dns_rbl_server settings in wwivd.json are
   gone. They never did anything.
 * WWIVnet: connection costs below 1 in connect.net (such as 0.10) are no
@@ -217,6 +232,14 @@ What's New in WWIV 5.10.0 (2026)
 * The text of mail sent to a network, including QWK replies, is now freed
   from msgs/email.dat once it's sent. It used to stay there, so the file
   grew with each one (#1908).
++ wwivutil email pack removes the text that no mail uses from
+  msgs/email.dat, such as what's left of network mail sent before this
+  version. It makes a backup first, unless you add --backup=N. Take the
+  BBS down before you run it. The backup still has the removed text.
+! wwivutil messages pack mixed up the sub's text: it threw away the packed
+  text but kept the new list of posts, so posts showed the text of other
+  posts, or none. If you packed a sub with an earlier version, its
+  .sub.backup and .dat.backup files have the sub from before that.
 * Carbon copies and private mail in QWK reply packets now follow the same
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding

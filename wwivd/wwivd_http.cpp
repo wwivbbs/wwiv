@@ -210,7 +210,7 @@ void StatusHandler(std::map<const std::string, std::shared_ptr<NodeManager>>* no
         l.node = node.node;
         l.status = node.description;
         l.connected = node.connected;
-        l.connect_time = node.connection_time;
+        l.connect_time = std::chrono::system_clock::to_time_t(node.connection_time);
         l.remote = node.peer;
         l.pid = node.pid;
         l.user_number = node.user_number;

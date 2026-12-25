@@ -50,6 +50,17 @@ struct ip_line_t {
  */
 [[nodiscard]] std::optional<ip_line_t> ParseIpLine(const std::string& line);
 
+/**
+ * What an address counts as for blocking and connection limits: itself for
+ * IPv4, and its /64 ("2001:db8:1:2::/64") for IPv6. A home or server usually
+ * has a whole /64, so it could use a new address for every call.
+ */
+[[nodiscard]] std::string IpBlockKey(const std::string& ip);
+
+/**
+ * goodip.txt. Lines are IPv4 addresses, IPv6 addresses (in any form), or IPv6
+ * /64 networks. Same for BadIp.
+ */
 class GoodIp {
 public:
   explicit GoodIp(const std::filesystem::path& fn);
@@ -86,7 +97,7 @@ struct auto_blocked_entry_t {
 };
 
 /**
- * Blocks addresses that connect too often. Connection threads call it at
+ * Blocks addresses (see IpBlockKey) that connect too often. Connection threads call it at
  * the same time, and the /blocking endpoint reads it, so every public
  * method takes mu_.
  */
@@ -95,7 +106,7 @@ public:
   AutoBlocker(std::shared_ptr<BadIp> bip, sdk::wwivd_blocking_t b, std::filesystem::path datadir, Clock& clock);
   ~AutoBlocker();
   void escalate_block(const std::string& ip);
-  bool Connection(const std::string& ip);
+  bool Connection(const std::string& address);
   bool Save();
 
   /** A copy, since connection threads keep changing it. */
@@ -106,7 +117,7 @@ public:
   [[nodiscard]] bool blocked(const std::string& ip) const;
 
 private:
-  // These expect mu_ to be held.
+  // These expect mu_ to be held, and ip to be an IpBlockKey.
   void escalate_block_locked(const std::string& ip);
   bool save_locked();
   [[nodiscard]] bool blocked_locked(const std::string& ip) const;

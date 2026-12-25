@@ -28,6 +28,7 @@
 #include "sdk/names.h"
 #include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/msgapi/msgapi.h"
+#include "sdk/msgapi/type2_pack.h"
 #include "sdk/net/networks.h"
 #include "wwivutil/util.h"
 
@@ -252,28 +253,19 @@ public:
   PackMessageCommand() : BaseMessagesSubCommand("pack", "Packs a WWIV type-2 message area.") {}
 
   bool AddSubCommands() override {
-    add_argument(BooleanCommandLineArgument{"backup", "make a backup of the subs", true});
-    add_argument({"delete_overflow",
-                  "Strategy for deleting excess messages when adding new ones. (none|one|all)",
-                  "none"});
+    add_argument(BooleanCommandLineArgument{"backup", "make a backup of the sub (--backup=N to skip)", true});
     return true;
   }
 
   [[nodiscard]] std::string GetUsage() const override {
     std::ostringstream ss;
     ss << "Usage:   pack <base sub filename>" << std::endl;
-    ss << "Example: post general" << std::endl;
+    ss << "Example: pack general" << std::endl;
+    ss << "Take the BBS down first." << std::endl;
     return ss.str();
   }
 
-  static bool backup(const Config& config, const std::string& name) {
-    const auto max_backups = config.max_backups();
-    const auto sb = backup_file(FilePath(config.datadir(), StrCat(name, ".sub")), max_backups);
-    const auto db = backup_file(FilePath(config.msgsdir(), StrCat(name, ".dat")), max_backups);
-    return sb && db;
-  }
-
-   int Execute() override {
+  int Execute() override {
     if (remaining().empty()) {
       std::clog << "Missing sub basename." << std::endl;
       std::cout << GetUsage() << GetHelp();
@@ -285,63 +277,8 @@ public:
       std::clog << "Error Creating message apis." << std::endl;
       return 1;
     }
-
-    // Ensure we can open it.
-    {
-      try {
-        auto area(api().CreateOrOpen(sub(), -1));
-      } catch (const bad_message_area&) {
-        std::clog << "Error opening message area: '" << basename << "'." << std::endl;
-        return 1;
-      }
-    }
-
-    if (barg("backup")) {
-      backup(*config()->config(), basename);
-    }
-
-    auto newsub = sub();
-    newsub.filename = StrCat(basename, ".new");
-    {
-      auto area(api().Open(sub(), -1));
-      if (!api().Create(newsub, -1)) {
-        std::clog << "Unable to create new area: " << newsub.filename;
-        return 1;
-      }
-      auto newarea(api().Open(newsub, -1));
-      const auto total = area->number_of_messages();
-      for (auto i = 1; i <= total; i++) {
-        auto message(area->ReadMessage(i));
-        if (!message) {
-          LOG(ERROR) << "Unable to load message #" << i;
-          continue;
-        }
-        if (!newarea->AddMessage(*message, {})) {
-          LOG(ERROR) << "Error adding message: " << message->header().title();
-        } else {
-          std::cout << "[" << i << "]";
-        }
-      }
-    }
-
-    // Copy "new" versions back to sub and dat
-    const auto orig_sub_fn = FilePath(config()->config()->datadir(), StrCat(basename, ".sub"));
-    const auto new_sub_fn =
-        FilePath(config()->config()->datadir(), StrCat(newsub.filename, ".sub"));
-    File::Remove(orig_sub_fn);
-    if (!File::Rename(new_sub_fn, orig_sub_fn)) {
-      std::clog << "Unable to move sub";
-    }
-    const auto orig_dat_fn =
-        FilePath(config()->config()->msgsdir(), StrCat(newsub.filename, ".dat"));
-    const auto new_dat_fn =
-        FilePath(config()->config()->msgsdir(), StrCat(newsub.filename, ".dat"));
-    File::Remove(orig_dat_fn);
-    if (!File::Rename(new_dat_fn, orig_dat_fn)) {
-      std::clog << "Unable to move dat";
-    }
-
-    return 0;
+    // The name as the sub has it, since the one entered may differ in case.
+    return show_pack_result(pack_sub(*config()->config(), sub().filename, barg("backup")));
   }
 };
 

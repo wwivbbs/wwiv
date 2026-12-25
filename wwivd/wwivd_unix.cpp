@@ -342,23 +342,15 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, NodeManager& node_manager,
   }
   VLOG(2) << pid << "after waitpid";
 
-  std::ostringstream errs;
-  errs << pid;
-  if (node_number > 0) {
-    errs << "Node #" << node_number << " (pid " << child_pid << ")";
-  } else {
-    errs << "cmd: " << cmd << " (pid " << child_pid << ")";
-  }
-  const auto err = errs.str();
   if (WIFEXITED(status)) {
     // Process exited.
-    LOG(INFO) << err << " exited with error code: " << WEXITSTATUS(status);
+    LOG(INFO) << pid << what << " exited with error code: " << WEXITSTATUS(status);
   }
   else if (WIFSIGNALED(status)) {
-    LOG(INFO) << err << " killed by signal: " << WTERMSIG(status);
+    LOG(INFO) << pid << what << " killed by signal: " << WTERMSIG(status);
   }
   else if (WIFSTOPPED(status)) {
-    LOG(INFO) << err << " stopped by signal: " << WSTOPSIG(status);
+    LOG(INFO) << pid << what << " stopped by signal: " << WSTOPSIG(status);
   }
 
   return true;

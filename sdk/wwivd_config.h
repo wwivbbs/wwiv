@@ -131,6 +131,8 @@ public:
     2323;
 #endif
   int ssh_port{-1};
+  /** Take calls (telnet, SSH and BinkP) over IPv6 too, if this computer has it. */
+  bool ipv6{true};
   /** Filename (under WWIV/GFILES) to display before showing the shuttle logon menu */
   std::string matrix_filename;
   /** Vector of BBS'es to display in the matrix logon. */

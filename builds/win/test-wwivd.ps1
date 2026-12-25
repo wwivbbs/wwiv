@@ -5,7 +5,7 @@
 .DESCRIPTION
   CI only compiles the Windows parts of wwivd. This script runs them: calls in
   socket mode and pipe mode, two callers at once, hanging up, a busy BBS, the
-  @telnet: proxy, the HTTP status server, and stopping wwivd with a caller on.
+  @telnet: and @rlogin: proxies, a call over IPv6, the HTTP status server, and stopping wwivd with a caller on.
 
   It works on a copy of the BBS in a temporary directory, on ports of its own,
   so the BBS in -BbsDir isn't changed and can be running. Downloads and logs
@@ -196,9 +196,9 @@ function Get-NodePids {
 
 function Test-Running([int]$id) { $null -ne (Get-Process -Id $id -ErrorAction SilentlyContinue) }
 
-function New-Call {
-  $client = New-Object Net.Sockets.TcpClient
-  $client.Connect('127.0.0.1', $TelnetPort)
+function New-Call([Net.IPAddress]$address = [Net.IPAddress]::Loopback) {
+  $client = New-Object Net.Sockets.TcpClient $address.AddressFamily
+  $client.Connect($address, $TelnetPort)
   return $client
 }
 
@@ -333,20 +333,25 @@ function Test-Calls([string]$dataMode, [string]$command) {
   }
 }
 
-function Test-Proxy {
+function Test-Proxy([string]$kind) {
   $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
   $listener.Start()
   $caller = $null; $remote = $null
   try {
     $port = $listener.LocalEndpoint.Port
-    if (-not (Start-Wwivd 'proxy' 'socket' "@telnet:127.0.0.1:$port" 2)) { return }
+    if (-not (Start-Wwivd "$kind proxy" 'socket' "@${kind}:127.0.0.1:$port" 2)) { return }
     $caller = New-Call
     if ((Wait-For 15 { $listener.Pending() }) -lt 0) {
-      Check $false '@telnet: connects to the other system'
+      Check $false 'connects to the other system'
       return
     }
     $remote = $listener.AcceptTcpClient()
-    Check $true '@telnet: connects to the other system'
+    Check $true 'connects to the other system'
+    if ($kind -eq 'rlogin') {
+      Check ((Read-Call $remote 10 'ansi/\d+') -match 'ansi/\d+') 'the other system gets the rlogin handshake'
+      # Its answer, which isn't for the caller.
+      $remote.GetStream().WriteByte(0)
+    }
     Send-Call $caller 'from caller'
     Check ((Read-Call $remote 10 'from caller') -match 'from caller') 'the other system gets what the caller types'
     Send-Call $remote 'from remote'
@@ -361,7 +366,26 @@ function Test-Proxy {
     if ($remote) { $remote.Close() }
     $listener.Stop()
     $null = Stop-Wwivd
-    Save-Logs 'proxy'
+    Save-Logs "$kind-proxy"
+  }
+}
+
+function Test-IPv6([string]$command) {
+  $caller = $null
+  try {
+    if (-not (Start-Wwivd 'ipv6' 'socket' $command 1)) { return }
+    try { $caller = New-Call ([Net.IPAddress]::IPv6Loopback) } catch {
+      Check $false "wwivd takes calls over IPv6: $_"
+      return
+    }
+    $text = Read-Call $caller 30 'WWIV'
+    Check ($text -match 'WWIV') 'the BBS answers a caller' "`"$($text.Substring(0, [math]::Min(50, $text.Length)))`""
+    $remote = @((Get-Json '/instances').status.lines | Where-Object { $_.remote })[0].remote
+    Check ($remote -eq '::1') "wwivd has the caller's address" $remote
+  } finally {
+    if ($caller) { $caller.Close() }
+    $null = Stop-Wwivd
+    Save-Logs 'ipv6'
   }
 }
 
@@ -378,7 +402,10 @@ try {
   Copy-Bbs
   Write-Report "wwivd: $((& $wwivd --version) -join ' ')"
   Write-Report "OS: $([Environment]::OSVersion.VersionString); PowerShell $($PSVersionTable.PSVersion)"
-  $tests = @({ Test-Calls 'socket' "`"$bbs`" -XT -H@H -N@N" }, { Test-Proxy })
+  $socketCommand = "`"$bbs`" -XT -H@H -N@N"
+  $tests = @({ Test-Calls 'socket' $socketCommand }, { Test-Proxy 'telnet' }, { Test-Proxy 'rlogin' })
+  if ([Net.Sockets.Socket]::OSSupportsIPv6) { $tests += { Test-IPv6 $socketCommand } }
+  else { Write-Report 'NOTE  ipv6: not tested, since this computer has no IPv6' }
   if ($onWindows) { $tests += { Test-Calls 'pipe' "`"$bbs`" -XP -N@N" } }
   foreach ($test in $tests) {
     # One that can't go on doesn't keep the others from running.

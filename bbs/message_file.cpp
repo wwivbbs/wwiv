@@ -42,7 +42,7 @@ template <class S>
 constexpr auto MSG_STARTING(S section) { return section * GATSECLEN + GAT_SECTION_SIZE; }
 
 static long gat_section = -1;
-static gati_t *gat = new gati_t[2048]();
+static gati_t *gat = new gati_t[GAT_NUMBER_ELEMENTS]();
 
 /**
 * Opens the message area file {messageAreaFileName} and returns the file handle.
@@ -176,7 +176,7 @@ bool savefile(const std::string& text, messagerec* msg, const std::string& fileN
     auto saved = false;
     auto file(OpenMessageFile(fileName));
     if (file->IsOpen()) {
-      for (int section = 0; section < 1024; section++) {
+      for (int section = 0; section < GAT_MAX_SECTIONS; section++) {
         set_gat_section(*file, section);
         int gatp = 0;
         int nNumBlocksRequired = static_cast<int>((contents.length() + 511L) / MSG_BLOCK_SIZE);
@@ -188,7 +188,7 @@ bool savefile(const std::string& text, messagerec* msg, const std::string& fileN
           ++i4;
         }
         if (gatp >= nNumBlocksRequired) {
-          gati[gatp] = static_cast<gati_t>(-1);
+          gati[gatp] = GAT_LAST_BLOCK;
           const auto text_len = ssize(contents);
           for (int i = 0; i < nNumBlocksRequired; i++) {
             char block[MSG_BLOCK_SIZE + 1];
@@ -282,7 +282,7 @@ void lineadd(const messagerec* msg, const std::string& sx, std::string fileName)
     auto i = static_cast<int>(msg->stored_as % GAT_NUMBER_ELEMENTS);
     auto found_last_block = false;
     for (auto steps = 0; steps < GAT_NUMBER_ELEMENTS && i > 0 && i < GAT_NUMBER_ELEMENTS; ++steps) {
-      if (gat[i] == 65535) {
+      if (gat[i] == GAT_LAST_BLOCK) {
         found_last_block = true;
         break;
       }
@@ -314,7 +314,7 @@ void lineadd(const messagerec* msg, const std::string& sx, std::string fileName)
     if (j + line.size() > MSG_BLOCK_SIZE && new1 != GAT_NUMBER_ELEMENTS) {
       message_file->Seek(MSG_STARTING(gat_section) + static_cast<long>(new1)  * MSG_BLOCK_SIZE, File::Whence::begin);
       message_file->Write(b.data() + MSG_BLOCK_SIZE, MSG_BLOCK_SIZE);
-      gat[new1] = 65535;
+      gat[new1] = GAT_LAST_BLOCK;
       gat[i] = static_cast<gati_t>(new1);
       save_gat(*message_file);
     }
