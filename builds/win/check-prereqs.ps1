@@ -61,7 +61,7 @@ function Write-Fail([string]$Name, [string]$Detail, [string[]]$Fix) {
 # default a missing major/minor/patch in cmakeMinimumRequired to 0, instead
 # of letting the [version] cast throw and silently dropping that minimum.
 function Get-MinCMakeVersion {
-  $min = [version]'3.15'
+  $min = [version]'3.21'
   $lists = Join-Path $RepoRoot 'CMakeLists.txt'
   if (Test-Path $lists) {
     $m = Select-String -Path $lists -Pattern 'cmake_minimum_required\s*\(\s*VERSION\s+([0-9.]+)' |
