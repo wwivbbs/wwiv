@@ -102,7 +102,9 @@ void show_header(const mailrec& m) {
   bout.nl();
   bout.print("|#1  To|#7: |#2{}\r\n", hidden ? ">UNKNOWN<" : recipient(m));
   bout.print("|#1Subj|#7: |#2{}\r\n", m.title);
-  const auto days_ago = (daten_t_now() - m.daten) / SECONDS_PER_DAY;
+  // Signed, because the clock may have been set back since.
+  const auto days_ago =
+      (static_cast<int64_t>(daten_t_now()) - static_cast<int64_t>(m.daten)) / SECONDS_PER_DAY;
   bout.print("|#1Sent|#7: |#2 {} days ago\r\n", days_ago);
   if (m.status & status_file) {
     if (const auto fsr = attachments().find(m.daten)) {
@@ -154,13 +156,17 @@ bool is_valid_filename(const std::string& name) {
 // Asks a sysop for a file on this computer. Empty if they don't choose one.
 std::string select_local_file() {
   bout.outstr("|#5Path/filename (wildcards okay) : \r\n");
-  auto path = bin.input(35, true);
+  // Not input_path, which makes the path lower case and doesn't allow wildcards.
+  auto path = bin.input_text(60);
   if (path.empty()) {
     return {};
   }
   bout.nl();
   if (path.find_first_of("*?") != std::string::npos) {
     path = get_wildlist(path);
+    if (path.empty()) {
+      return {};
+    }
   }
   if (!File::Exists(path) || !is_valid_filename(stripfn(path))) {
     bout.outstr("File doesn't exist or invalid filename.\r\n");

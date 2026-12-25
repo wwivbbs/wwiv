@@ -20,6 +20,7 @@
 
 #include "bbs/bbs.h"
 #include "bbs/email_fixture.h"
+#include "core/datetime.h"
 #include "core/file.h"
 #include "core/strings.h"
 #include "sdk/config.h"
@@ -152,6 +153,56 @@ TEST_F(AttachFileTest, SysopAttach_FromDisk) {
   EXPECT_EQ(0, records[0].status);
   EXPECT_EQ(status_file, records[1].status);
   ExpectAttached(m, "up.txt");
+}
+
+TEST_F(AttachFileTest, SysopAttach_KeepsCaseOfPath) {
+  MakeSysop();
+  helper.files().Mkdir("MixedDir");
+  helper.files().CreateTempFile("MixedDir/lower.txt", "data");
+  const auto m = SentMail("hello");
+  Attach("AMixedDir/lower.txt\rYYQ");
+  ExpectAttached(m, "lower.txt");
+}
+
+TEST_F(AttachFileTest, SysopAttach_Wildcard_OneFile) {
+  MakeSysop();
+  helper.files().Mkdir("files");
+  helper.files().CreateTempFile("files/one.txt", "data");
+  const auto m = SentMail("hello");
+  EXPECT_TRUE(Attach("Afiles/*.txt\rYYYQ").contains("One file found: one.txt"));
+  ExpectAttached(m, "one.txt");
+}
+
+TEST_F(AttachFileTest, SysopAttach_Wildcard_ManyFiles) {
+  MakeSysop();
+  helper.files().Mkdir("files");
+  for (const auto* name : {"f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt", "f6.txt"}) {
+    helper.files().CreateTempFile(StrCat("files/", name), name);
+  }
+  const auto m = SentMail("hello");
+  const auto out = Attach("Afiles/*.txt\rF2.TXT\rYYQ");
+  EXPECT_TRUE(out.contains("f1.txt")) << out;
+  EXPECT_TRUE(out.contains("f6.txt")) << out;
+  ExpectAttached(m, "f2.txt", 6);
+}
+
+TEST_F(AttachFileTest, SysopAttach_Wildcard_NothingPicked) {
+  MakeSysop();
+  helper.files().Mkdir("files");
+  SentMail("hello");
+  EXPECT_TRUE(Attach("Afiles/*.txt\rQ").contains("No files found"));
+  helper.files().CreateTempFile("files/one.txt", "data");
+  helper.files().CreateTempFile("files/two.txt", "data");
+  Attach("Afiles/*.txt\r\rQ");
+  ExpectNotAttached("one.txt");
+}
+
+// The clock can be set back after mail was sent.
+TEST_F(AttachFileTest, SentInTheFuture) {
+  auto m = NewMail("hello", 2, 1, 0);
+  m.daten = daten_t_now() + 3600;
+  AddRecord(m);
+  EXPECT_TRUE(Attach("Q").contains(" 0 days ago"));
 }
 
 TEST_F(AttachFileTest, SysopAttach_NoSuchFile) {

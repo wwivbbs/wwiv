@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <vector>
 #ifdef _WIN32
@@ -177,64 +178,41 @@ std::string stripfn(const std::string& file_name) {
   return orig;
 }
 
-std::string get_wildlist(const std::string& orig_file_mask) {
-  char file_mask[1024];
-  to_char_array(file_mask, orig_file_mask);
-  auto mark = 0;
-
-  FindFiles ff(file_mask, FindFiles::FindFilesType::any);
+std::string get_wildlist(const std::string& file_mask) {
+  const FindFiles ff(file_mask, FindFiles::FindFilesType::files, FindFiles::WinNameType::long_name);
   if (ff.empty()) {
     bout.outstr("No files found\r\n");
     return {};
   }
-  auto f = ff.begin();
-  bout.printf("%12.12s ", f->name);
-
-  if (strchr(file_mask, File::pathSeparatorChar) == nullptr) {
-    file_mask[0] = '\0';
-  } else {
-    for (int i = 0; i < ssize(file_mask); i++) {
-      if (file_mask[i] == File::pathSeparatorChar) {
-        mark = i + 1;
-      }
-    }
+  const auto dir = std::filesystem::path(file_mask).parent_path();
+  if (ff.size() == 1) {
+    const auto& name = ff.begin()->name;
+    bout.print("One file found: {}\r\n", name);
+    bout.outstr("Use this file? ");
+    return bin.yesno() ? (dir / name).string() : "";
   }
-  const auto m = file_mask[mark];
-  file_mask[mark] = 0;
-  auto* pszPath = file_mask;
-  file_mask[mark] = m;
-  const auto t = static_cast<int>(size(pszPath));
-  strcat(pszPath, f->name.c_str());
-  int i;
-  for (i = 1;; i++) {
-    if (i % 5 == 0) {
+
+  auto max_length = 0;
+  auto count = 0;
+  for (const auto& f : ff) {
+    bout.print("{:<12} ", f.name);
+    if (++count % 5 == 0) {
       bout.nl();
     }
-    if (f == ff.end()) {
-      break;
-    }
-    ++f;
-    bout.printf("%12.12s ", f->name);
-    if (bin.getkey() == SPACE) {
-      bout.nl();
-      break;
-    }
+    max_length = std::max(max_length, wwiv::stl::size_int(f.name));
   }
   bout.nl();
-  if (i == 1) {
-    bout.print("One file found: {}\r\n", f->name);
-    bout.outstr("Use this file? ");
-    if (bin.yesno()) {
-      return pszPath;
-    }
-    pszPath[0] = '\0';
-    return pszPath;
-  }
-  pszPath[t] = '\0';
   bout.outstr("Filename: ");
-  bin.input(file_mask, 12, true);
-  strcat(pszPath, file_mask);
-  return pszPath;
+  const auto name = bin.input_text(max_length);
+  // Prefer the exact name, since there can be others that only differ in case.
+  auto it = std::find_if(ff.begin(), ff.end(), [&](const auto& f) { return f.name == name; });
+  if (it == ff.end()) {
+    it = std::find_if(ff.begin(), ff.end(), [&](const auto& f) { return iequals(f.name, name); });
+  }
+  if (it == ff.end()) {
+    return {};
+  }
+  return (dir / it->name).string();
 }
 
 int side_menu(int* menu_pos, bool bNeedsRedraw, const std::vector<std::string>& menu_items, int xpos,
