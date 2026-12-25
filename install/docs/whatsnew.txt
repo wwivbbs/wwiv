@@ -41,6 +41,14 @@ What's New in WWIV 5.10.0 (2026)
   for aren't offered any more.
 - The built-in Xmodem (checksum) protocol, which wasn't offered, and the
   unused "error correcting" and "BiModem" protocol settings are gone.
++ A chat channel can be linked to a channel on an IRC server. wwivd makes
+  the connection, and everyone on the BBS shares its nickname. It's off
+  until you set it up in the new [IRC] section of chat.ini; copy that
+  section to your chat.ini if you're upgrading, then restart wwivd.
+  Callers are told when a channel is linked. Whispers, other channels and
+  secured channels aren't sent.
+* Messages between nodes, like the ones in chat, are shown in the order
+  they were sent.
 + Each protocol has its own exec mode, like chains. An external program
   can run in a socket mode (%Z), for example FDSZ under DOSBox-X through
   WWIVFOSS, next to native ones like sexyz (%h). Socket modes always run

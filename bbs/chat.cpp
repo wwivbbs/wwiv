@@ -525,7 +525,7 @@ void ChatRoom::ShowIrcNicks() const {
 
 // While this file exists, only chatops may enter the channel.
 std::filesystem::path ChatRoom::LockFile(int channel) const {
-  return FilePath(app_.bbspath(), StrCat("CHANNEL.", channel));
+  return chat_channel_lock_file(app_.bbspath(), channel);
 }
 
 void ChatRoom::Secure() const {

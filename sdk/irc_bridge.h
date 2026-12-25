@@ -46,6 +46,24 @@ struct irc_bridge_config_t {
   int chat_channel{0};
   /** The channel on IRC, like #wwiv. */
   std::string irc_channel;
+
+  // The rest is only for the bridge.
+
+  std::string server;
+  int port{6697};
+  /** Use an encrypted connection. */
+  bool tls{true};
+  /** The nickname that everyone on the BBS shares. */
+  std::string nick;
+  /** The password for the server, if it needs one. */
+  std::string password;
+  /**
+   * The SHA-256 fingerprint of the server's certificate, as lowercase hex. If
+   * it's set, only this certificate is accepted, whoever issued it.
+   */
+  std::string cert_fingerprint;
+  /** A PEM file of the authorities to trust instead of the system's. */
+  std::string ca_file;
 };
 
 /** Reads the [IRC] section. It's not enabled if it's missing or incomplete. */
@@ -68,6 +86,9 @@ bool save_irc_bridge_status(const Config& config, const irc_bridge_status_t& sta
  * bridge to still be running, it's not connected. The nicks are safe to display.
  */
 irc_bridge_status_t load_irc_bridge_status(const Config& config);
+
+/** While this file exists, the chat channel is secured, and is private to those in it. */
+std::filesystem::path chat_channel_lock_file(const std::filesystem::path& bbsdir, int channel);
 
 /** Leaves a line from the BBS for the bridge. Colors are removed. */
 bool send_to_irc_bridge(const Config& config, int from_user, int from_instance,

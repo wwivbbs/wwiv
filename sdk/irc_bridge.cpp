@@ -123,6 +123,20 @@ irc_bridge_config_t load_irc_bridge_config(const IniFile& ini) {
   c.enabled = ini.value<bool>("ENABLED", false);
   c.chat_channel = ini.value<int>("CHAT_CHANNEL", 0);
   c.irc_channel = ini.value<std::string>("CHANNEL");
+  // cryptlib only finds the name in the server's certificate if the case matches.
+  c.server = ToStringLowerCase(ini.value<std::string>("SERVER"));
+  c.port = ini.value<int>("PORT", 6697);
+  c.tls = ini.value<bool>("TLS", true);
+  c.nick = ini.value<std::string>("NICK");
+  c.password = ini.value<std::string>("PASSWORD");
+  c.ca_file = ini.value<std::string>("CA_FILE");
+  for (const auto ch : ini.value<std::string>("CERT_FINGERPRINT")) {
+    // They're often written like AB:CD:EF.
+    if (std::isxdigit(static_cast<unsigned char>(ch))) {
+      c.cert_fingerprint.push_back(
+          static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+  }
   if (c.enabled &&
       (c.chat_channel < 1 || c.chat_channel > NUM_CHAT_CHANNELS || c.irc_channel.empty())) {
     LOG(ERROR) << "The [IRC] section of chat.ini needs a CHAT_CHANNEL from 1 to "
@@ -130,6 +144,10 @@ irc_bridge_config_t load_irc_bridge_config(const IniFile& ini) {
     c.enabled = false;
   }
   return c;
+}
+
+std::filesystem::path chat_channel_lock_file(const std::filesystem::path& bbsdir, int channel) {
+  return FilePath(bbsdir, StrCat("CHANNEL.", channel));
 }
 
 std::filesystem::path irc_bridge_directory(const Config& config) {

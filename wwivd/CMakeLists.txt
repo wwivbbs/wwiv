@@ -4,6 +4,9 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 set(WWIVD_SOURCES 
 	ips.cpp
+    irc_bridge.cpp
+    irc_connection.cpp
+    irc_session.cpp
 	nets.cpp
     node_manager.cpp
     node_process.cpp
@@ -30,14 +33,26 @@ endif()
 add_library(wwivd_lib ${WWIVD_SOURCES})
 set_max_warnings(wwivd_lib)
 target_link_libraries(wwivd_lib sdk core sdk ${CMAKE_THREAD_LIBS_INIT})
+if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+  # For TLS to the IRC server.
+  target_sources(wwivd_lib PRIVATE irc_connection_tls.cpp)
+  target_link_libraries(wwivd_lib cryptlib)
+  target_compile_definitions(wwivd_lib PUBLIC WWIV_HAS_CRYPTLIB)
+endif()
 add_executable(wwivd ${WWIVD_MAIN})
 target_link_libraries(wwivd wwivd_lib)
+if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+  # Copies cl32.dll next to wwivd.exe on Windows.
+  wwiv_copy_runtime_dlls(wwivd)
+endif()
 
 ## Tests
 if (WWIV_BUILD_TESTS)
 
   set(test_sources
     ips_test.cpp
+    irc_bridge_test.cpp
+    irc_session_test.cpp
     nets_test.cpp
     node_manager_test.cpp
     node_process_test.cpp
@@ -52,7 +67,13 @@ if (WWIV_BUILD_TESTS)
 
   add_executable(wwivd_tests ${test_sources})
   set_max_warnings(wwivd_tests)
-  target_link_libraries(wwivd_tests wwivd_lib core_fixtures core sdk GTest::gtest)
+  target_link_libraries(wwivd_tests wwivd_lib sdk_fixtures core_fixtures core sdk GTest::gtest)
+  if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+    wwiv_copy_runtime_dlls(wwivd_tests)
+    # Both copy cl32.dll to the same directory, and vcpkg's post-link step
+    # opens the DLLs there, so don't do that at the same time.
+    add_dependencies(wwivd_tests wwivd)
+  endif()
   gtest_discover_tests(wwivd_tests)
 
 endif()

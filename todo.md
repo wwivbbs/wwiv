@@ -41,10 +41,6 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 - [ ] Figure out why the new networking stack doesn't work for mark.
 
-### IRC
-
-- [ ] Add the IRC connection to `wwivd`, for linking a chat channel to IRC. The BBS side is done: `sdk/irc_bridge.h` has what the two share, and `chat.cpp` leaves what callers say for the bridge. The bridge has to keep the status up to date, throw away lines left from before it connected, send lines (split to fit IRC's 512 bytes, and rate limited), and send what's said on IRC to the nodes in the channel with `send_instance_string`, using `irc_text_to_bbs` on the nick and text, and skipping secured channels. For TLS, cryptlib accepts a certificate from an unknown CA by default, so the certificate needs its own check. Add the `[IRC]` section to `install/inifiles/chat.ini` then.
-
 ### FTN
 
 - [ ] Add an option to save packets.
@@ -107,6 +103,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] Link a chat channel to an IRC channel, with the connection in `wwivd` (PR 1919). TLS uses cryptlib, so a server that only allows TLS 1.3 doesn't work. cryptlib also resumes the last TLS session when `wwivd` reconnects, and then has no certificate to check; see `ResumeCheck` in `wwivd/irc_connection_tls.cpp`.
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
 

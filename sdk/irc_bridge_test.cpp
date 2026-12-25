@@ -45,6 +45,19 @@ TEST_F(IrcBridgeTest, Config) {
   EXPECT_EQ("#wwiv", c.irc_channel);
 }
 
+TEST_F(IrcBridgeTest, Config_Server) {
+  auto c = LoadConfig("[IRC]\r\nSERVER = IRC.Example.com\r\n");
+  EXPECT_EQ("irc.example.com", c.server);
+  EXPECT_EQ(6697, c.port);
+  EXPECT_TRUE(c.tls);
+  c = LoadConfig("[IRC]\r\nPORT = 6667\r\nTLS = N\r\nNICK = MyBBS\r\n"
+                 "CERT_FINGERPRINT = AB:cd:01\r\n");
+  EXPECT_EQ(6667, c.port);
+  EXPECT_FALSE(c.tls);
+  EXPECT_EQ("MyBBS", c.nick);
+  EXPECT_EQ("abcd01", c.cert_fingerprint);
+}
+
 TEST_F(IrcBridgeTest, Config_OffUnlessComplete) {
   EXPECT_FALSE(LoadConfig("[CHAT]\r\nCH1A = x\r\n").enabled);
   EXPECT_FALSE(LoadConfig("[IRC]\r\nCHAT_CHANNEL = 2\r\nCHANNEL = #wwiv\r\n").enabled);
