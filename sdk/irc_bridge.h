@@ -90,12 +90,25 @@ irc_bridge_status_t load_irc_bridge_status(const Config& config);
 /** While this file exists, the chat channel is secured, and is private to those in it. */
 std::filesystem::path chat_channel_lock_file(const std::filesystem::path& bbsdir, int channel);
 
+/** A line from the BBS for IRC. */
+struct irc_line_t {
+  /**
+   * Says who it's from, like "<Rob> ". When the text is too long for one
+   * message on IRC, each of them starts with this, so that nobody can make one
+   * that looks like it's from someone else.
+   */
+  std::string prefix;
+  std::string text;
+
+  bool operator==(const irc_line_t&) const = default;
+};
+
 /** Leaves a line from the BBS for the bridge. Colors are removed. */
 bool send_to_irc_bridge(const Config& config, int from_user, int from_instance,
-                        const std::string& text);
+                        const irc_line_t& line);
 
 /** The lines waiting for the bridge as UTF-8, oldest first. Removes them. */
-std::vector<std::string> read_lines_for_irc(const Config& config);
+std::vector<irc_line_t> read_lines_for_irc(const Config& config);
 
 /** Converts text from the BBS to what's safe to send: UTF-8 without color or control codes. */
 std::string bbs_text_to_irc(const std::string& text);

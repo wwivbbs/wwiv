@@ -22,6 +22,7 @@
 #include "sdk/irc_bridge.h"
 #include "sdk/sdk_helper.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,12 @@ TEST_F(IrcBridgeTest, Status) {
   EXPECT_EQ((std::vector<std::string>{"rob", "a\xB3{b}"}), s.nicks);
 }
 
+TEST_F(IrcBridgeTest, Status_CantReplace) {
+  // A directory that isn't empty can't be replaced by a file.
+  std::filesystem::create_directories(irc_bridge_directory(helper.config()) / "status.json" / "x");
+  EXPECT_FALSE(save_irc_bridge_status(helper.config(), {true, daten_t_now(), {}}));
+}
+
 TEST_F(IrcBridgeTest, Status_TooOld) {
   ASSERT_TRUE(save_irc_bridge_status(helper.config(), {true, daten_t_now() - 300, {"rob"}}));
   const auto s = load_irc_bridge_status(helper.config());
@@ -86,9 +93,10 @@ TEST_F(IrcBridgeTest, Status_TooOld) {
 
 TEST_F(IrcBridgeTest, LinesForIrc) {
   EXPECT_TRUE(read_lines_for_irc(helper.config()).empty());
-  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, "|#9caf\x82"));
-  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, "two"));
-  EXPECT_EQ((std::vector<std::string>{"caf\xc3\xa9", "two"}), read_lines_for_irc(helper.config()));
+  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"<|#1Rob> ", "|#9caf\x82"}));
+  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"* Rob\r\n ", "t\nwo"}));
+  EXPECT_EQ((std::vector<irc_line_t>{{"<Rob> ", "caf\xc3\xa9"}, {"* Rob ", "two"}}),
+            read_lines_for_irc(helper.config()));
   EXPECT_TRUE(read_lines_for_irc(helper.config()).empty());
 }
 

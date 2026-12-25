@@ -25,13 +25,6 @@
 #include <string_view>
 #include <utility>
 
-#ifdef _WIN32
-#include <WinSock2.h>
-// After WinSock2.h.
-#include <wincrypt.h>
-#pragma comment(lib, "Crypt32.lib")
-#endif
-
 using namespace wwiv::strings;
 
 namespace wwiv::wwivd {
@@ -69,20 +62,21 @@ private:
 
 } // namespace
 
-irc_connect_result_t connect_irc_plain(const sdk::irc_bridge_config_t& config) {
-  auto sock = IrcSocket::connect(config.server, config.port);
+irc_connect_result_t connect_irc_plain(const sdk::irc_bridge_config_t& config,
+                                       const std::stop_token& st) {
+  auto sock = IrcSocket::connect(config.server, config.port, st);
   if (!sock) {
     return std::unexpected(sock.error());
   }
   return std::make_unique<PlainConnection>(std::move(*sock));
 }
 
-irc_connect_result_t connect_irc(const sdk::irc_bridge_config_t& config) {
+irc_connect_result_t connect_irc(const sdk::irc_bridge_config_t& config, const std::stop_token& st) {
   if (!config.tls) {
-    return connect_irc_plain(config);
+    return connect_irc_plain(config, st);
   }
 #ifdef WWIVD_HAS_TLS
-  return connect_irc_tls(config);
+  return connect_irc_tls(config, st);
 #else
   return std::unexpected("this wwivd was built without TLS");
 #endif
@@ -113,16 +107,7 @@ std::vector<std::string> load_trusted_certs(const std::string& ca_file) {
     return read_pem_file(ca_file);
   }
 #ifdef _WIN32
-  std::vector<std::string> out;
-  if (auto* const store = CertOpenSystemStoreW(0, L"ROOT")) {
-    const CERT_CONTEXT* cert = nullptr;
-    // Frees the one that it's passed.
-    while ((cert = CertEnumCertificatesInStore(store, cert)) != nullptr) {
-      out.emplace_back(reinterpret_cast<const char*>(cert->pbCertEncoded), cert->cbCertEncoded);
-    }
-    CertCloseStore(store, 0);
-  }
-  return out;
+  return {};
 #else
   // Debian and Arch; Fedora and RHEL; openSUSE; Alpine, macOS and the BSDs.
   for (const auto* path :

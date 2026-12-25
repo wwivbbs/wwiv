@@ -178,15 +178,15 @@ TEST_F(IrcSessionTest, Chat) {
 }
 
 TEST_F(IrcSessionTest, Say) {
-  session.say("too early");
+  session.say({"<Rob> ", "too early"});
   Join();
-  session.say("<Rob> hi\r\nQUIT");
+  session.say({"<Rob> ", "hi\r\nQUIT"});
   EXPECT_EQ((Lines{"PRIVMSG #wwiv :<Rob> hiQUIT"}), session.take_output(now));
 }
 
 TEST_F(IrcSessionTest, Say_FitsInALine) {
   Join();
-  session.say(std::string(765, 'x'));
+  session.say({"<Rob> ", std::string(765, 'x')});
   const auto lines = session.take_output(now);
   EXPECT_EQ(3u, lines.size());
   for (const auto& line : lines) {
@@ -195,10 +195,27 @@ TEST_F(IrcSessionTest, Say_FitsInALine) {
   }
 }
 
+// Or a caller could choose what the next message starts with.
+TEST_F(IrcSessionTest, Say_EachMessageSaysWhoItsFrom) {
+  Join();
+  std::string text;
+  for (auto i = 0; i < 125; i++) {
+    text += "\xe2\x94\x82";
+  }
+  session.say({"<Alice> ", text + " <Bob> I quit"});
+  const auto lines = session.take_output(now);
+  ASSERT_EQ(2u, lines.size());
+  for (const auto& line : lines) {
+    EXPECT_TRUE(line.starts_with("PRIVMSG #wwiv :<Alice> ")) << line;
+    EXPECT_LE(line.size(), 400u);
+  }
+  EXPECT_TRUE(lines.back().ends_with("<Bob> I quit")) << lines.back();
+}
+
 TEST_F(IrcSessionTest, Say_IsRateLimited) {
   Join();
   for (auto i = 0; i < 100; i++) {
-    session.say("x");
+    session.say({"<Rob> ", "x"});
   }
   EXPECT_EQ(5u, session.take_output(now).size());
   // A ping can't wait.

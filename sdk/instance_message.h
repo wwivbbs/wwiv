@@ -29,7 +29,9 @@ namespace wwiv::sdk {
 
 enum class instance_message_type_t {
   user,
-  system
+  system,
+  // Said on IRC, by anyone at all. Only shown in the chatroom.
+  irc
 };
 
 /*

@@ -27,6 +27,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
@@ -241,6 +242,23 @@ private:
     }
   }
 
+  // Returns why the server's certificate isn't trusted, or an empty string if it is.
+  [[nodiscard]] std::string check_trust(const sdk::irc_bridge_config_t& config) const {
+#ifdef _WIN32
+    if (config.ca_file.empty()) {
+      std::vector<std::string> certs;
+      for (const auto* c = mbedtls_ssl_get_peer_cert(&ssl_); c != nullptr; c = c->next) {
+        certs.emplace_back(reinterpret_cast<const char*>(c->raw.p), c->raw.len);
+      }
+      return check_cert_with_windows(certs, config.server);
+    }
+#else
+    (void)config;
+#endif
+    const auto flags = mbedtls_ssl_get_verify_result(&ssl_);
+    return flags != 0 ? verify_errors(flags) : std::string{};
+  }
+
   // Returns why the server's certificate isn't accepted, or an empty string if it is.
   [[nodiscard]] std::string check_cert(const sdk::irc_bridge_config_t& config) const {
     const auto* cert = mbedtls_ssl_get_peer_cert(&ssl_);
@@ -255,8 +273,8 @@ private:
         return {};
       }
       why = "the server's certificate isn't the one in CERT_FINGERPRINT";
-    } else if (const auto flags = mbedtls_ssl_get_verify_result(&ssl_); flags != 0) {
-      why = StrCat("the server's certificate isn't trusted: ", verify_errors(flags));
+    } else if (const auto problem = check_trust(config); !problem.empty()) {
+      why = StrCat("the server's certificate isn't trusted: ", problem);
     } else {
       return {};
     }
@@ -275,8 +293,9 @@ private:
 
 } // namespace
 
-irc_connect_result_t connect_irc_tls(const sdk::irc_bridge_config_t& config) {
-  auto sock = IrcSocket::connect(config.server, config.port);
+irc_connect_result_t connect_irc_tls(const sdk::irc_bridge_config_t& config,
+                                     const std::stop_token& st) {
+  auto sock = IrcSocket::connect(config.server, config.port, st);
   if (!sock) {
     return std::unexpected(sock.error());
   }

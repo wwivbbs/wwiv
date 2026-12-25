@@ -46,6 +46,7 @@ using clock = std::chrono::steady_clock;
 constexpr auto POLL_INTERVAL = 250ms;
 // The BBS takes a status older than 60 seconds to mean that wwivd is gone.
 constexpr auto STATUS_INTERVAL = 15s;
+constexpr auto STATUS_RETRY = 2s;
 constexpr auto FIRST_RETRY = 15s;
 constexpr auto LAST_RETRY = 600s;
 // A connection that lasted this long was a good one.
@@ -73,8 +74,7 @@ void send_to_chat_channel(const Config& config, int channel, const std::string& 
   Instances instances(config);
   for (const auto& ir : instances) {
     if (ir.node_number() > 0 && ir.online() && ir.loc_code() == INST_LOC_CH1 + channel - 1) {
-      // Not a user message, since it's not from one of the BBS's users.
-      send_instance_string(config, instance_message_type_t::system, ir.node_number(), 0, 0, text);
+      send_instance_string(config, instance_message_type_t::irc, ir.node_number(), 0, 0, text);
     }
   }
 }
@@ -139,10 +139,12 @@ std::string run_irc_connection(const std::stop_token& st, const Config& config,
     }
     if (now >= next_status) {
       status.updated = daten_t_now();
-      if (!save_irc_bridge_status(config, status)) {
+      if (save_irc_bridge_status(config, status)) {
+        next_status = now + STATUS_INTERVAL;
+      } else {
         LOG(ERROR) << "IRC: unable to save the status for the BBS.";
+        next_status = now + STATUS_RETRY;
       }
-      next_status = now + STATUS_INTERVAL;
     }
 
     std::string out;
@@ -172,13 +174,15 @@ static void irc_bridge_loop(const std::stop_token& st, const Config& config,
               << (irc.tls ? " with TLS" : " without encryption");
     const auto started = clock::now();
     std::string why;
-    if (const auto connection = connect_irc(irc); connection) {
+    if (const auto connection = connect_irc(irc, st); connection) {
       why = run_irc_connection(st, config, irc, **connection);
     } else {
       why = connection.error();
     }
     // Tell the BBS right away.
-    save_irc_bridge_status(config, {});
+    if (!save_irc_bridge_status(config, {})) {
+      LOG(ERROR) << "IRC: unable to tell the BBS that the link is down.";
+    }
     if (st.stop_requested()) {
       break;
     }

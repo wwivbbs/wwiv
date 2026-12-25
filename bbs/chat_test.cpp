@@ -134,6 +134,15 @@ protected:
     ASSERT_TRUE(save_irc_bridge_status(*a()->config(), {true, daten_t_now(), {"rob", "a|@N"}}));
   }
 
+  // What was left for the bridge since the last call.
+  static std::vector<std::string> SentToIrc() {
+    std::vector<std::string> out;
+    for (const auto& line : read_lines_for_irc(*a()->config())) {
+      out.push_back(line.prefix + line.text);
+    }
+    return out;
+  }
+
   static std::filesystem::path LockFile(int channel) {
     return FilePath(a()->bbspath(), StrCat("CHANNEL.", channel));
   }
@@ -438,7 +447,7 @@ TEST_F(ChatRoomTest, Action_OtherPercentSigns) {
 TEST_F(ChatRoomTest, Irc_NotLinked) {
   const auto out = Chat({"hello"});
   EXPECT_EQ(std::string::npos, out.find("IRC")) << out;
-  EXPECT_TRUE(read_lines_for_irc(*a()->config()).empty());
+  EXPECT_TRUE(SentToIrc().empty());
 }
 
 TEST_F(ChatRoomTest, Irc_NoticeAndNicks) {
@@ -455,7 +464,7 @@ TEST_F(ChatRoomTest, Irc_WhatIsSent) {
                        "<Alice> Bob Jones: yo",        "* Alice's cat purrs",
                        "* Alice smiles.",              "* Alice hugs Bob Jones.",
                        "* Alice has signed off."};
-  EXPECT_EQ(expected, read_lines_for_irc(*a()->config()));
+  EXPECT_EQ(expected, SentToIrc());
   // The BBS gets the same as ever.
   EXPECT_EQ("|#9From ALICE|#1: !|#2hi", Sent(1).front());
 }
@@ -464,14 +473,14 @@ TEST_F(ChatRoomTest, Irc_WhispersStayHere) {
   LinkToIrc(1);
   Chat({"/1 psst"});
   EXPECT_EQ((Lines{"* Alice is on the air.", "* Alice has signed off."}),
-            read_lines_for_irc(*a()->config()));
+            SentToIrc());
 }
 
 TEST_F(ChatRoomTest, Irc_OtherChannelsStayHere) {
   LinkToIrc(2);
   const auto out = Chat({"hi"});
   EXPECT_EQ(std::string::npos, out.find("IRC")) << out;
-  EXPECT_TRUE(read_lines_for_irc(*a()->config()).empty());
+  EXPECT_TRUE(SentToIrc().empty());
 }
 
 TEST_F(ChatRoomTest, Irc_SecuredChannelStaysHere) {
@@ -479,7 +488,7 @@ TEST_F(ChatRoomTest, Irc_SecuredChannelStaysHere) {
   Chat({"/c", "2", "one", "/s", "two", "/u", "three"});
   EXPECT_EQ((Lines{"* Alice is on the air.", "<Alice> one", "<Alice> three",
                    "* Alice has signed off."}),
-            read_lines_for_irc(*a()->config()));
+            SentToIrc());
 }
 
 TEST_F(ChatRoomTest, Irc_LinkIsDown) {
@@ -487,5 +496,5 @@ TEST_F(ChatRoomTest, Irc_LinkIsDown) {
   ASSERT_TRUE(save_irc_bridge_status(*a()->config(), {}));
   const auto out = Chat({"hi"});
   EXPECT_NE(std::string::npos, out.find("The link to IRC is down.")) << out;
-  EXPECT_TRUE(read_lines_for_irc(*a()->config()).empty());
+  EXPECT_TRUE(SentToIrc().empty());
 }

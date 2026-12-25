@@ -215,7 +215,8 @@ private:
   void ShowIrcNotice() const;
   void ShowIrcNicks() const;
   // Sends text to IRC, if this channel is linked to it and isn't secured.
-  void SendToIrc(const std::string& text) const;
+  // prefix says who it's from.
+  void SendToIrc(const std::string& prefix, const std::string& text) const;
   // How the user's name is written on IRC.
   std::string IrcName() const { return properize(user().name()); }
 
@@ -307,7 +308,7 @@ bool ChatRoom::HandleLine(const std::string& line) {
   } else {
     out_.outstr("|#1[|#9Message Sent|#1]\r\n");
     SendToChannel(fmt::format("|#9From {:.12}|#1: {}{}", user().name(), config_.color, line));
-    SendToIrc(fmt::format("<{}> {}", IrcName(), line));
+    SendToIrc(fmt::format("<{}> ", IrcName()), line);
   }
   return true;
 }
@@ -619,7 +620,8 @@ void ChatRoom::Direct(const std::string& line) const {
   }
   SendToChannel(fmt::format("|#9From {:.12}|#6 [to {}]|#1: {}{}", user().name(), to->user.name,
                             config_.color, to->text));
-  SendToIrc(fmt::format("<{}> {}: {}", IrcName(), properize(to->user.name), to->text));
+  SendToIrc(fmt::format("<{}> ", IrcName()),
+            fmt::format("{}: {}", properize(to->user.name), to->text));
   out_.print("|#1[|#9Message directed to {}|#1]\r\n", to->user.name);
 }
 
@@ -649,7 +651,7 @@ void ChatRoom::GenericAction(const std::string& text, bool possessive) const {
   }
   out_.outstr("|#1[|#9Generic Action Sent|#1]\r\n");
   SendToChannel(StrCat(config_.color, user().name(), possessive ? "'s" : "", " ", text));
-  SendToIrc(StrCat("* ", IrcName(), possessive ? "'s" : "", " ", text));
+  SendToIrc(StrCat("* ", IrcName(), possessive ? "'s" : "", " "), text);
 }
 
 void ChatRoom::ExecuteAction(const ChatAction& action, const std::string& recipient) const {
@@ -661,7 +663,7 @@ void ChatRoom::ExecuteAction(const ChatAction& action, const std::string& recipi
     }
     out_.pl(action.to_user);
     SendToChannel(StrCat(config_.color, expand_action(action.singular, {name})));
-    SendToIrc(StrCat("* ", expand_action(action.singular, {IrcName()})));
+    SendToIrc("* ", expand_action(action.singular, {IrcName()}));
     return;
   }
 
@@ -674,8 +676,7 @@ void ChatRoom::ExecuteAction(const ChatAction& action, const std::string& recipi
                 StrCat(config_.color, expand_action(action.to_recipient, {name})));
   SendToChannel(StrCat(config_.color, expand_action(action.to_others, {name, to->user.name})),
                 to->user.node);
-  SendToIrc(
-      StrCat("* ", expand_action(action.to_others, {IrcName(), properize(to->user.name)})));
+  SendToIrc("* ", expand_action(action.to_others, {IrcName(), properize(to->user.name)}));
 }
 
 void ChatRoom::ShowActionHelp(const ChatAction& action) const {
@@ -700,7 +701,7 @@ void ChatRoom::AnnounceMove(bool arriving) const {
   }
   const auto what = arriving ? "is on the air." : "has signed off.";
   SendToChannel(fmt::format("|#6{} {}", user().name(), what));
-  SendToIrc(fmt::format("* {} {}", IrcName(), what));
+  SendToIrc(fmt::format("* {} ", IrcName()), what);
 }
 
 void ChatRoom::SendToChannel(const std::string& message, int skip_node) const {
@@ -712,13 +713,14 @@ void ChatRoom::SendToChannel(const std::string& message, int skip_node) const {
   }
 }
 
-void ChatRoom::SendToIrc(const std::string& text) const {
+void ChatRoom::SendToIrc(const std::string& prefix, const std::string& text) const {
   // Nobody reads what's sent while the link is down.
   if (!OnIrc() || File::Exists(LockFile(channel_)) ||
       !load_irc_bridge_status(*app_.config()).connected) {
     return;
   }
-  send_to_irc_bridge(*app_.config(), context().session_context().user_num(), node(), text);
+  send_to_irc_bridge(*app_.config(), context().session_context().user_num(), node(),
+                     {prefix, text});
 }
 
 // Is someone online on this node, as far as the user may know?

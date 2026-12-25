@@ -21,6 +21,7 @@
 #include "sdk/irc_bridge.h"
 #include <expected>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -41,23 +42,39 @@ using irc_connect_result_t = std::expected<std::unique_ptr<IrcConnection>, std::
 
 /**
  * Connects to the server in config. With TLS, that includes checking its
- * certificate. Gives up after about 10 seconds for each step.
+ * certificate. Gives up after about 10 seconds for each step,
+ * or soon after st is stopped, which also ends any later wait to send.
  */
-[[nodiscard]] irc_connect_result_t connect_irc(const sdk::irc_bridge_config_t& config);
+[[nodiscard]] irc_connect_result_t connect_irc(const sdk::irc_bridge_config_t& config,
+                                               const std::stop_token& st);
 
 /** Connects without TLS. */
-[[nodiscard]] irc_connect_result_t connect_irc_plain(const sdk::irc_bridge_config_t& config);
+[[nodiscard]] irc_connect_result_t connect_irc_plain(const sdk::irc_bridge_config_t& config,
+                                                     const std::stop_token& st);
 
 #ifdef WWIVD_HAS_TLS
 /** Connects with TLS, using mbedTLS. */
-[[nodiscard]] irc_connect_result_t connect_irc_tls(const sdk::irc_bridge_config_t& config);
+[[nodiscard]] irc_connect_result_t connect_irc_tls(const sdk::irc_bridge_config_t& config,
+                                                   const std::stop_token& st);
 #endif
 
 /**
- * The certificates of the authorities to trust, each as PEM or DER: those in
- * ca_file, or if that's empty, the system's.
+ * The certificates of the authorities to trust, each as PEM: those in ca_file,
+ * or if that's empty, the system's. On Windows there are none for the system,
+ * since Windows checks the certificate itself: see check_cert_with_windows().
  */
 [[nodiscard]] std::vector<std::string> load_trusted_certs(const std::string& ca_file);
+
+#ifdef _WIN32
+/**
+ * Asks Windows if it trusts a server's certificate, which is the first of certs
+ * (each as DER); the server sent the others along with it. Windows only fetches
+ * many of the authorities it trusts once it needs them for this, so reading its
+ * store of them isn't enough. Returns why it doesn't, or an empty string if it does.
+ */
+[[nodiscard]] std::string check_cert_with_windows(const std::vector<std::string>& certs,
+                                                  const std::string& server);
+#endif
 
 } // namespace wwiv::wwivd
 

@@ -300,12 +300,14 @@ void IrcSession::receive(std::string_view line, clock::time_point now) {
   }
 }
 
-void IrcSession::say(const std::string& text) {
+void IrcSession::say(const sdk::irc_line_t& line) {
   if (!joined_) {
     return;
   }
-  const auto prefix = StrCat("PRIVMSG ", one_word(config_.irc_channel), " :");
-  for (const auto& piece : split_irc_text(text, MAX_LINE - MAX_PREFIX - 2 - prefix.size())) {
+  const auto start = StrCat("PRIVMSG ", one_word(config_.irc_channel), " :", line.prefix);
+  constexpr auto MAX_BYTES = MAX_LINE - MAX_PREFIX - 2;
+  const auto room = start.size() < MAX_BYTES ? MAX_BYTES - start.size() : 0;
+  for (const auto& piece : split_irc_text(line.text, room)) {
     if (chat_out_.size() >= MAX_CHAT_OUT) {
       if (!dropping_) {
         dropping_ = true;
@@ -315,9 +317,9 @@ void IrcSession::say(const std::string& text) {
     }
     dropping_ = false;
     std::string clean;
-    std::ranges::copy_if(piece, std::back_inserter(clean),
+    std::ranges::copy_if(StrCat(start, piece), std::back_inserter(clean),
                          [](char c) { return static_cast<unsigned char>(c) >= 32 && c != 127; });
-    chat_out_.push_back(StrCat(prefix, clean));
+    chat_out_.push_back(clean);
   }
 }
 

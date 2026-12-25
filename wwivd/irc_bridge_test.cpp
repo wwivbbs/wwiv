@@ -105,7 +105,10 @@ TEST_F(IrcBridgeLoopTest, Format) {
 
 TEST_F(IrcBridgeLoopTest, SendToChatChannel) {
   send_to_chat_channel(helper.config(), 2, "hi");
-  EXPECT_EQ(Lines{"hi"}, Received(1));
+  const auto m = read_all_instance_messages(helper.config(), 1);
+  ASSERT_EQ(1u, m.size());
+  EXPECT_EQ("hi", m.front().message);
+  EXPECT_EQ(instance_message_type_t::irc, m.front().message_type);
   EXPECT_TRUE(Received(2).empty());
   EXPECT_TRUE(Received(3).empty());
 }
@@ -125,12 +128,12 @@ TEST_F(IrcBridgeLoopTest, PassesLinesBothWays) {
                          ":srv 353 TestBBS = #wwiv :TestBBS @rob\r\n:rob!u@h PRIVMSG #wwiv :hi\r\n",
                          "x", "x"};
   // Left from before, so it isn't sent.
-  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, "old"));
+  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"<Rob> ", "old"}));
   irc_bridge_status_t status;
   connection.on_line = [&](std::size_t i) {
     if (i == 3) {
       status = load_irc_bridge_status(helper.config());
-      ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, "<Rob> new"));
+      ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"<Rob> ", "new"}));
     }
   };
   EXPECT_EQ("done", run_irc_connection(stop.get_token(), helper.config(), irc, connection));

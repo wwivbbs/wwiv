@@ -22,12 +22,14 @@
 #include "core/inifile.h"
 #include "core/jsonfile.h"
 #include "core/log.h"
+#include "core/os.h"
 #include "core/strings.h"
 #include "sdk/instance_message.h"
 
 #include <cctype>
 #include <cereal/types/string.hpp>
 #include <cereal/types/vector.hpp>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -58,6 +60,29 @@ bool make_bridge_directory(const Config& config) {
   }
   return true;
 }
+
+// Replaces path with temp. On Windows that fails while a node has path open to
+// read it, which is never for long.
+bool replace_file(const std::filesystem::path& temp, const std::filesystem::path& path) {
+  constexpr auto MAX_TRIES = 100;
+  std::error_code ec;
+  for (auto i = 0; i < MAX_TRIES; i++) {
+    std::filesystem::rename(temp, path, ec);
+    // What Windows calls a sharing violation is this too.
+    if (ec != std::errc::permission_denied) {
+      break;
+    }
+    wwiv::os::sleep_for(std::chrono::milliseconds(10));
+  }
+  if (ec) {
+    LOG(ERROR) << "Unable to replace " << path << ": " << ec.message();
+  }
+  return !ec;
+}
+
+// Between the prefix and the text of a line in a message. Neither can have one,
+// since control characters are removed from both.
+constexpr char PREFIX_END = '\n';
 
 bool is_control(char c) {
   const auto u = static_cast<unsigned char>(c);
@@ -165,9 +190,7 @@ bool save_irc_bridge_status(const Config& config, const irc_bridge_status_t& sta
     return false;
   }
   // Replaces the old one, so that a reader never sees half of a file.
-  std::error_code ec;
-  std::filesystem::rename(temp, path, ec);
-  return !ec;
+  return replace_file(temp, path);
 }
 
 irc_bridge_status_t load_irc_bridge_status(const Config& config) {
@@ -190,7 +213,7 @@ irc_bridge_status_t load_irc_bridge_status(const Config& config) {
 }
 
 bool send_to_irc_bridge(const Config& config, int from_user, int from_instance,
-                        const std::string& text) {
+                        const irc_line_t& line) {
   if (!make_bridge_directory(config)) {
     return false;
   }
@@ -199,14 +222,21 @@ bool send_to_irc_bridge(const Config& config, int from_user, int from_instance,
   m.from_instance = from_instance;
   m.from_user = from_user;
   m.daten = daten_t_now();
-  m.message = bbs_text_to_irc(text);
+  m.message = bbs_text_to_irc(line.prefix);
+  m.message.push_back(PREFIX_END);
+  m.message += bbs_text_to_irc(line.text);
   return send_message_to_directory(irc_bridge_directory(config), m);
 }
 
-std::vector<std::string> read_lines_for_irc(const Config& config) {
-  std::vector<std::string> lines;
+std::vector<irc_line_t> read_lines_for_irc(const Config& config) {
+  std::vector<irc_line_t> lines;
   for (const auto& m : read_messages_in_directory(irc_bridge_directory(config))) {
-    lines.push_back(m.message);
+    const auto end = m.message.find(PREFIX_END);
+    if (end == std::string::npos) {
+      LOG(WARNING) << "Skipping a line for IRC that doesn't say who it's from.";
+      continue;
+    }
+    lines.push_back({m.message.substr(0, end), m.message.substr(end + 1)});
   }
   return lines;
 }

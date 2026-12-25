@@ -89,8 +89,8 @@ public:
 
   /** Handles a line from the server. */
   void receive(std::string_view line, clock::time_point now);
-  /** Queues text to say in the channel. */
-  void say(const std::string& text);
+  /** Queues a line to say in the channel. Each message it takes starts with its prefix. */
+  void say(const sdk::irc_line_t& line);
   /** Does what's due: pings, timeouts and joining the channel again. */
   void tick(clock::time_point now);
 

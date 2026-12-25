@@ -38,6 +38,9 @@ if (NOT OS2)
   # For TLS to the IRC server.
   find_package(MbedTLS CONFIG REQUIRED)
   target_sources(wwivd_lib PRIVATE irc_connection_tls.cpp)
+  if (WIN32)
+    target_sources(wwivd_lib PRIVATE irc_cert_win32.cpp)
+  endif()
   target_link_libraries(wwivd_lib MbedTLS::mbedtls MbedTLS::mbedcrypto MbedTLS::mbedx509)
   target_compile_definitions(wwivd_lib PUBLIC WWIVD_HAS_TLS)
 endif()
@@ -50,6 +53,7 @@ if (WWIV_BUILD_TESTS)
   set(test_sources
     ips_test.cpp
     irc_bridge_test.cpp
+    irc_connection_test.cpp
     irc_session_test.cpp
     nets_test.cpp
     node_manager_test.cpp

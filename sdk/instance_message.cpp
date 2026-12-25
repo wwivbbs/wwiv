@@ -47,11 +47,11 @@ namespace cereal {
 
 template <class Archive>
 std::string save_minimal(Archive const&, const wwiv::sdk::instance_message_type_t& t) {
-  return to_enum_string<wwiv::sdk::instance_message_type_t>(t, {"user", "system"});
+  return to_enum_string<wwiv::sdk::instance_message_type_t>(t, {"user", "system", "irc"});
 }
 template <class Archive>
 void load_minimal(Archive const&, wwiv::sdk::instance_message_type_t& t, const std::string& s) {
-  t = from_enum_string<wwiv::sdk::instance_message_type_t>(s, {"user", "system"});
+  t = from_enum_string<wwiv::sdk::instance_message_type_t>(s, {"user", "system", "irc"});
 }
 
 template <class Archive> void serialize(Archive& ar, wwiv::sdk::instance_message_t& n) {
