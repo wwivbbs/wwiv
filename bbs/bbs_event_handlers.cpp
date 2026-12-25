@@ -26,6 +26,7 @@
 #include "core/strings.h"
 #include "instmsg.h"
 #include "multinst.h"
+#include "shutdown_warning.h"
 #include "utility.h"
 #include "common/datetime.h"
 #include "common/output.h"
@@ -61,6 +62,7 @@ static void CheckForHangup() {
 
 static void GiveupTimeSlices() {
   yield();
+  check_for_shutdown();
   if (inst_msg_waiting() && (!a()->sess().in_chatroom() || !a()->sess().chatline())) {
     process_inst_msgs();
   } else {
@@ -79,6 +81,7 @@ bool bbs_callbacks() {
   bus().add_handler<ResetProcessingInstanceMessages>([]() { setiia(std::chrono::seconds(5)); });
   bus().add_handler<PauseProcessingInstanceMessages>([]() { setiia(std::chrono::seconds(0)); });
   bus().add_handler<CheckForHangupEvent>(CheckForHangup);
+  bus().add_handler<CheckForShutdownEvent>(check_for_shutdown);
   bus().add_handler<HangupEvent>([]() { a()->Hangup(); });
   bus().add_handler<UpdateTopScreenEvent>([]() { a()->UpdateTopScreen(); });
   bus().add_handler<UpdateTimeLeft>(

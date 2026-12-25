@@ -721,6 +721,10 @@ void ConnectionHandler::HandleBinkPConnection() {
     }
     auto at_exit = finally([&] { data.concurrent_connections_->release(result.remote_peer); });
 
+    if (data.sessions && data.sessions->draining()) {
+      conn.send_line("BUSY (Shutting Down)\r\n", 10s);
+      return;
+    }
     auto& nodemgr = data.nodes->at("BINKP");
     if (!nodemgr->AcquireNode(result.remote_peer)) {
       LOG(INFO) << " BINKP BUSY (No Available Nodes): " << result.remote_peer;
@@ -809,6 +813,12 @@ void ConnectionHandler::HandleConnection() {
       return;
     }
     auto& nodemgr = data.nodes->at(bbs->name);
+
+    if (data.sessions && data.sessions->draining()) {
+      LOG(INFO) << "Not starting a node, since wwivd is shutting down: " << result.remote_peer;
+      conn.send_line("The system is shutting down. Please call back later.\r\n", 10s);
+      return;
+    }
 
     // Telnet or SSH connection.  Find open node number and launch the child.
     if (const auto node = nodemgr->AcquireNode(result.remote_peer)) {

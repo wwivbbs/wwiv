@@ -32,6 +32,7 @@
 #include "wwivd/nets.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
+#include "wwivd/shutdown.h"
 #include "wwivd/signals.h"
 #include "wwivd/wwivd_http.h"
 #include "wwivd/wwivd_non_http.h"
@@ -211,7 +212,10 @@ int Main(CommandLine& cmdline) {
     LOG(INFO) << "Error accepting client socket. " << errno;
     result = 2;
   }
-  LOG(INFO) << "wwivd is shutting down; hanging up every caller.";
+  LOG(INFO) << "wwivd is shutting down.";
+  // New callers are refused, rather than left waiting for an answer.
+  sockets.close();
+  WarnAndWait(config, c, nodes, sessions, exit_now_requested);
 
   if (srv_thread.joinable()) {
     svr->wait_until_ready();

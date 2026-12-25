@@ -378,6 +378,9 @@ void wwivd_ui(const Config& config) {
   items.add(new Label("Max Concurrent:"),
             new NumberEditItem<int>(&c.blocking.max_concurrent_sessions), 
     "Maximum number of concurrent sessions allowed per IP address.", 1, y);
+  items.add(new Label("Shutdown Wait:"),
+            new NumberEditItem<int>(&c.shutdown_grace_seconds),
+            "Seconds callers get to finish, after a warning, when wwivd stops (0: none).", 3, y);
   y+=2;
   items.add(new Label("Launch Minimized:"),
             new BooleanEditItem(&c.launch_minimized),

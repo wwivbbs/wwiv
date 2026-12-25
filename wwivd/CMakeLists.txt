@@ -9,6 +9,7 @@ set(WWIVD_SOURCES
     node_process.cpp
     proxy.cpp
     sessions.cpp
+    shutdown.cpp
     signals.cpp
     wwivd_http.cpp
     wwivd_non_http.cpp
@@ -48,7 +49,7 @@ if (WWIV_BUILD_TESTS)
     wwivd_non_http_test.cpp
   )
   if (UNIX)
-    list(APPEND test_sources wwivd_unix_test.cpp)
+    list(APPEND test_sources shutdown_test.cpp wwivd_unix_test.cpp)
   endif()
   list(APPEND test_sources wwivd_test_main.cpp)
 

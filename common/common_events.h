@@ -37,6 +37,10 @@ struct PauseProcessingInstanceMessages {};
 // The BBS Should check if the user hungup.
 struct CheckForHangupEvent {};
 
+// Sent while waiting for the user: the BBS should warn them if the system is
+// about to shut down, and log them off once it's time.
+struct CheckForShutdownEvent {};
+
 // Notify the BBS that the user has hungup, forcefully if needed.
 struct HangupEvent { hangup_type_t t{hangup_type_t::user_logged_off}; };
 

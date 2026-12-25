@@ -191,6 +191,9 @@ public:
    */
   bool Run(std::atomic<bool>& exit_signal);
 
+  /** Stops listening, so new connections are refused. */
+  void close();
+
 private:
   /** Runs the select/accept/execute loops once, returning false on error. */
   bool RunOnce();

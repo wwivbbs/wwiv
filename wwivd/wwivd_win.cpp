@@ -87,9 +87,9 @@ static BOOL WINAPI WWIVDConsoleHandlerRoutine(_In_ DWORD dwCtrlType) {
   const auto* name =
       dwCtrlType < std::size(consoleHandlerNames) ? consoleHandlerNames[dwCtrlType] : "???";
   std::cerr << "WWIVDConsoleHandlerRoutine: " << name << " (" << dwCtrlType << ")" << std::endl;
-  if (request_exit()) {
-    // Already asked to exit once and still running: let the default
-    // handler end the process.
+  // The second time, wwivd stops waiting for the callers to finish.
+  if (request_exit() >= 2) {
+    // Asked again and still running: let the default handler end the process.
     return FALSE;
   }
   return TRUE;

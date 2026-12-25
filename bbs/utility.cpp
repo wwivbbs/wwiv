@@ -21,6 +21,7 @@
 #include "bbs/bbs.h"
 #include "bbs/common.h"
 #include "bbs/connect1.h"
+#include "bbs/shutdown_warning.h"
 #include "common/input.h"
 #include "common/output.h"
 #include "common/workspace.h"
@@ -116,7 +117,10 @@ long nsl() {
   const auto extra_time = a()->user()->extra_time();
   const auto tld = std::chrono::duration_cast<seconds>(tpd - tot - timeontoday + extra_time);
   //VLOG(3) << "TLD: " << tld.count();
-  const auto tlt = std::min<seconds>(tlc, tld);
+  auto tlt = std::min<seconds>(tlc, tld);
+  if (const auto shutdown = wwiv::bbs::seconds_to_shutdown()) {
+    tlt = std::min(tlt, seconds(*shutdown));
+  }
   a()->sess().SetTimeOnlineLimited(false);
   const auto v = static_cast<int>(duration_cast<seconds>(tlt).count());
   return in_range<long>(0, 32767, v);
