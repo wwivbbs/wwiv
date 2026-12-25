@@ -22,6 +22,7 @@
 #include "bbs/runnable.h"
 #include "common/exceptions.h"
 #include "core/stl.h"
+#include "sdk/user.h"
 
 #include <chrono>
 #include <filesystem>
@@ -176,6 +177,13 @@ public:
   bool ReadCurrentUser(int user_number);
   bool WriteCurrentUser();
   bool WriteCurrentUser(int user_number);
+
+  /**
+   * Merges what a sysop changed in the current user's record on disk, since
+   * this session last read or wrote it, into the in-memory user. Changes this
+   * session has not saved yet are kept.
+   */
+  void MergeSysopEdits();
 
   void reset_effective_sl();
 
@@ -509,6 +517,10 @@ private:
   std::map<const std::string, uint32_t> spawn_opts_;
   bool full_screen_read_prompt_{true};
   int last_read_user_number_{0};
+  // The current user's record as this session last read or wrote it, and whose
+  // it is.
+  wwiv::sdk::User user_on_disk_;
+  int user_on_disk_number_{0};
   std::chrono::duration<double> extratimecall_{};
   std::unique_ptr<wwiv::common::Context> context_;
   std::unique_ptr<wwiv::common::PipeEval> pipe_eval_;

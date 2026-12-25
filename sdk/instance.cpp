@@ -21,7 +21,9 @@
 #include "bbs/instmsg.h"
 #include "core/datafile.h"
 #include "core/file.h"
+#include "core/log.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "fmt/format.h"
 #include "sdk/chains.h"
 #include "sdk/config.h"
@@ -315,6 +317,36 @@ bool Instances::upsert(size_type pos, const instancerec& ir) {
 
 bool Instances::upsert(size_type pos, const Instance& ir) {
   return upsert(pos, ir.ir());
+}
+
+bool is_user_online(const Config& config, int user_number) {
+  const Instances instances(config);
+  return std::any_of(instances.begin(), instances.end(), [=](const Instance& inst) {
+    return inst.online() && inst.user_number() == user_number;
+  });
+}
+
+int signal_user_changed(const Config& config, int user_number) {
+  const Instances instances(config);
+  if (!instances) {
+    // No node has run yet.
+    return 0;
+  }
+  auto num_signalled = 0;
+  for (const auto& inst : instances) {
+    if (!inst.online() || inst.user_number() != user_number) {
+      continue;
+    }
+    const auto fn = FilePath(config.scratch_dir(inst.node_number()), READUSER_SEMAPHORE);
+    TextFile tf(fn, "wt");
+    if (!tf) {
+      LOG(ERROR) << "Unable to write semaphore: " << fn;
+      continue;
+    }
+    tf.Write("User changed by the sysop");
+    ++num_signalled;
+  }
+  return num_signalled;
 }
 
 }
