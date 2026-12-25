@@ -23,6 +23,7 @@
 #include "core/strings.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/instance.h"
 #include "sdk/names.h"
 #include "sdk/phone_numbers.h"
 #include "sdk/ssm.h"
@@ -135,6 +136,21 @@ bool UserManager::writeuser(const std::optional<User>& user, int user_number) {
     return false;
   }
   return writeuser(user.value(), user_number);
+}
+
+bool UserManager::save_sysop_edits(int user_number, const User& before, const User& after) {
+  User user;
+  if (!readuser(&user, user_number)) {
+    return false;
+  }
+  if (!user.copy_sysop_edits(before, after)) {
+    return true;
+  }
+  if (!writeuser(&user, user_number)) {
+    return false;
+  }
+  signal_user_changed(config_, user_number);
+  return true;
 }
 
 // Deletes a record from NAMES.LST (DeleteSmallRec)
