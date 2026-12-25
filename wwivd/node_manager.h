@@ -109,10 +109,10 @@ public:
   [[nodiscard]] int nodes_used();
 
   /**
-   * Gives out a free node. A node left running by an earlier wwivd is freed
+   * Gives out a free node, or nullopt if there is none. A node left running by an earlier wwivd is freed
    * (and its nodeinuse file removed) first, once its process has exited.
    */
-  bool AcquireNode(int& node, const std::string& peer);
+  [[nodiscard]] std::optional<int> AcquireNode(const std::string& peer);
 
   /**
    * Keeps node for process, left running by an earlier wwivd, until it
@@ -157,7 +157,8 @@ public:
   ConcurrentConnections& operator=(const ConcurrentConnections&) = delete;
   ConcurrentConnections& operator=(ConcurrentConnections&&) = delete;
 
-  bool aquire(const std::string& peer);
+  /** Counts another connection from peer, or returns false if it has too many. */
+  [[nodiscard]] bool acquire(const std::string& peer);
   bool release(const std::string& peer);
 
 private:
