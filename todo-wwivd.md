@@ -6,10 +6,6 @@ Items marked *(likely)* were found by reading the code and still need a repro.
 
 ## Open
 
-### Phase 1: socket ownership and hung sessions (#1564)
-
-- [ ] **Test the Windows parts on a real Windows BBS** (`wwivd_win.cpp`, `core/pipe_win32.cpp`, pipe mode). CI compiles them, but they haven't been run. `builds/win/test-wwivd.ps1` runs them on a copy of a BBS; run it on Windows and fix what fails.
-
 ### Phase 2: thread lifetime and shutdown
 
 - [ ] **Windows, socket mode shutdown:** there's no signal to ask the BBS to hang up, so the node is ended with `TerminateProcess` after the grace period, without a clean logoff. Pipe mode is clean, since wwivd owns the socket there.
@@ -41,25 +37,7 @@ Items marked *(likely)* were found by reading the code and still need a repro.
 
 ## Done
 
-Finished phases (3) are in `docs/done/todo-wwivd.md`.
-
-### Phase 1: socket ownership and hung sessions (#1564)
-
-Done and tested on Linux. Testing on Windows is still open.
-
-- [x] **Single owner for each client socket.** The socket for a telnet session was closed in `ExecCommandAndWait`, in `launch_node`'s `finally`, and again by `SocketConnection conn(sock)` in `HandleConnection`. BinkP and the DENY paths closed twice. Between closes, another thread's `accept()` can reuse the number, and the next close hangs up a different caller. Added a move-only `SocketHandle` in `core/net.h` and pass ownership explicitly.
-- [x] **Children inherit every socket** *(likely root cause of #1564)*. Windows `CreateProcess(..., bInheritHandles=TRUE, ...)` passed every other caller's socket and the listening sockets to each child. On Unix, `accept()` doesn't set close-on-exec. Fixes:
-  - Windows: `STARTUPINFOEX` + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` with only the caller's socket.
-  - Unix: `accept4(SOCK_CLOEXEC)`, close-on-exec on listening sockets, and `posix_spawn_file_actions_adddup2(sock, sock)` to pass the one socket.
-- [x] **Pipe mode never tells the BBS the caller hung up** *(likely)*.
-  - When the caller hangs up, `socket_pipe_loop_one` returned without closing the data pipe.
-  - The outer loop then called `Create()` again and leaked the old handle.
-  - `Pipe::peek` couldn't tell "no data" from "broken pipe", so neither side ever saw the other go away.
-  - `tv_usec = 100; // 100ms` is 100 µs, so output to the caller went through a 200 ms sleep path.
-- [x] `DoMatrixLogon` called `conn.close()` on Quit or timeout, then `HandleConnection` wrote to the closed socket and closed it again.
-- [x] `telnet_to` called `in.close()`, which closes the socket, and then the caller closed it again.
-- [x] BinkP: when `AcquireNode` failed, the socket was leaked and no `BUSY` was sent.
-- [x] `SocketSet::RunOnce` passed `INVALID_SOCKET` to the handler when `accept()` failed (EMFILE under a flood).
+Finished phases (1 and 3) are in `docs/done/todo-wwivd.md`.
 
 ### Phase 2: thread lifetime and shutdown
 
