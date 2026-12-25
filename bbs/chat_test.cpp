@@ -26,6 +26,7 @@
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
+#include "sdk/names.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 
@@ -70,6 +71,7 @@ protected:
     User u;
     u.set_name(name);
     ASSERT_TRUE(a()->users()->writeuser(u, num));
+    a()->names()->Add(name, num);
   }
 
   void AddNode(int node, int user, int loc, int flags = INST_FLAGS_ONLINE) {
@@ -327,6 +329,38 @@ TEST_F(ChatRoomTest, Whisper_AmbiguousName) {
   EXPECT_TRUE(Sent(2).empty());
 }
 
+// Only one BOB is online in these, so BOB is enough to match.
+TEST_F(ChatRoomTest, Whisper_FullNameOfTheOnlyMatch) {
+  AddNode(2, 0, INST_LOC_WFC, 0);
+  Chat({"/bob  jones hi", "/bob hi there"});
+  EXPECT_EQ((Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi",
+                   "|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi there"}),
+            Sent(1));
+}
+
+TEST_F(ChatRoomTest, Whisper_SomeoneOffline_DoesNotGoToAnother) {
+  AddNode(2, 0, INST_LOC_WFC, 0);
+  const auto out = Chat({"/bob smith secret"});
+  EXPECT_NE(std::string::npos, out.find("Specified user is not online")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Direct_SomeoneInAnotherChannel_DoesNotGoToAnother) {
+  AddNode(2, 12, INST_LOC_CH2);
+  const auto out = Chat({">bob smith secret"});
+  EXPECT_NE(std::string::npos, out.find("That user is not in this chat channel")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Whisper_NameThatStartsAnotherName) {
+  AddUser(15, "BOB");
+  AddNode(4, 15, INST_LOC_CH1);
+  Chat({"/bob smith one", "/bob two"});
+  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !one"}, Sent(2));
+  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !two"}, Sent(4));
+  EXPECT_TRUE(Sent(1).empty());
+}
+
 TEST_F(ChatRoomTest, Whisper_OutsideOfChat_IsJustTheText) {
   Chat({"/dave hi there"});
   EXPECT_EQ(Lines{"hi there"}, Sent(4));
@@ -346,6 +380,14 @@ TEST_F(ChatRoomTest, SecuredChannel_EmptyOne_IsUnsecured) {
   const auto out = Chat({"/c", "3"});
   EXPECT_NE(std::string::npos, out.find("You are in Channel 3")) << out;
   EXPECT_FALSE(File::Exists(LockFile(3)));
+}
+
+TEST_F(ChatRoomTest, SecuredChannel_WithInvisibleUser_StaysSecured) {
+  Lock(2);
+  AddNode(3, 13, INST_LOC_CH2, INST_FLAGS_ONLINE | INST_FLAGS_INVIS);
+  const auto out = Chat({"/c", "2"});
+  EXPECT_NE(std::string::npos, out.find("Channel is secured.  You cannot enter it.")) << out;
+  EXPECT_TRUE(File::Exists(LockFile(2)));
 }
 
 // The search for an action read past the end of the list.
