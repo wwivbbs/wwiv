@@ -167,7 +167,8 @@ What's New in WWIV 5.10.0 (2026)
   - Check that your firewall's IPv6 rules allow only what you want.
   - goodip.txt and badip.txt can have IPv6 addresses, and networks written
     as 2001:db8:1:2::/64. Auto-blocking and the limit on calls at once count
-    a whole /64 as one caller, since a home usually has that many.
+    a whole /64 as one caller, since a home usually has that many. Computers
+    on your own network still count separately for the limit.
   - Country blocking only knows IPv4 addresses.
 + wwivd: the telnet command of a matrix entry can be @rlogin:HOST[:PORT] to
   send callers to another system with rlogin, like @telnet: (#1594, #1421).

@@ -115,4 +115,17 @@ TEST(ConcurrentConnectionsTest, IPv6CountsTheNetwork) {
   c.release("2001:db8:1:2::1");
   EXPECT_TRUE(c.acquire("2001:db8:1:2::2"));
 }
+
+// The computers on a LAN share a /64, but each is its own caller.
+TEST(ConcurrentConnectionsTest, IPv6PrivateCountsTheAddress) {
+  ConcurrentConnections c(1);
+  for (const std::string net : {"fd00:1::", "fe80::"}) {
+    EXPECT_TRUE(c.acquire(net + "a"));
+    EXPECT_FALSE(c.acquire(net + "a"));
+    EXPECT_TRUE(c.acquire(net + "b"));
+    c.release(net + "a");
+    EXPECT_TRUE(c.acquire(net + "a"));
+    EXPECT_FALSE(c.acquire(net + "b"));
+  }
+}
 #endif

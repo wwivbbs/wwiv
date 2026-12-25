@@ -159,8 +159,9 @@ public:
   ConcurrentConnections& operator=(ConcurrentConnections&&) = delete;
 
   /**
-   * Counts another connection from address (see IpBlockKey), or returns false
-   * if it has too many.
+   * Counts another connection from address, or returns false if it has too
+   * many. A public IPv6 address counts as its /64 (see IpBlockKey), and a
+   * private one as itself.
    */
   [[nodiscard]] bool acquire(const std::string& address);
   bool release(const std::string& address);

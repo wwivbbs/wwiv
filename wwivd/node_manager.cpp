@@ -23,6 +23,7 @@
 
 #include "core/file.h"
 #include "core/log.h"
+#include "core/net.h"
 #include "core/stl.h"
 #include "fmt/format.h"
 #include "wwivd/ips.h"
@@ -248,11 +249,19 @@ bool NodeManager::ReleaseNode(int node) {
   return true;
 }
 
+/**
+ * What address counts as for the connection limit. A whole LAN usually shares
+ * one private /64, so its computers count separately, as they do with IPv4.
+ */
+static std::string ConnectionLimitKey(const std::string& address) {
+  return wwiv::core::is_private_address(address) ? address : IpBlockKey(address);
+}
+
 ConcurrentConnections::ConcurrentConnections(int max_num) : max_num_(max_num) {}
 ConcurrentConnections::~ConcurrentConnections() = default;
 
 bool ConcurrentConnections::acquire(const std::string& address) {
-  const auto peer = IpBlockKey(address);
+  const auto peer = ConnectionLimitKey(address);
   VLOG(1) << "ConcurrentConnections::acquire: " << peer;
   std::lock_guard<std::mutex> lock(connection_mu_);
   const auto cur = map_[peer];
@@ -266,7 +275,7 @@ bool ConcurrentConnections::acquire(const std::string& address) {
 }
 
 bool ConcurrentConnections::release(const std::string& address) {
-  const auto peer = IpBlockKey(address);
+  const auto peer = ConnectionLimitKey(address);
   std::lock_guard<std::mutex> lock(connection_mu_);
   const auto cur = map_[peer] - 1;
   if (cur > 0) {
