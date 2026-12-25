@@ -26,6 +26,15 @@ WWIVconfig.
 
 Full documentation is avalable online: http://docs.wwivbbs.org
 
+Full-Screen Editor Macros
+~~~~~~~~~~~~~~~~~~~~~~~~~
+WWIV has three user macros: Macro A, Macro D, and Macro F. Users can view
+and change them with "Update macros" in the Defaults menu (or the user:macros
+menu command). In the full-screen editor, Ctrl-A, Ctrl-D, and Ctrl-F are
+editing commands, so press Ctrl-P first to run a macro: Ctrl-P Ctrl-A runs
+Macro A, Ctrl-P Ctrl-D runs Macro D, and Ctrl-P Ctrl-F runs Macro F. In the
+line editor, Ctrl-A, Ctrl-D, and Ctrl-F run the macros directly.
+
 *** Be sure to read WHATSNEW.TXT for a list of all the new major features and
 other changes that have happened since 5.0. ***
 
