@@ -80,7 +80,6 @@ static bool CreateNewUserRecord();
 
 bool CanCreateNewUserAccountHere();
 void noabort(const char* file_name);
-bool check_zip(const std::string& zipcode, int mode);
 void VerifyNewUserPassword();
 void SendNewUserFeedbackIfRequired();
 void ExecNewUserCommand();
@@ -773,7 +772,8 @@ static bool parse_zip_line(const std::string& line, const std::string& zipcode, 
   }
   state = words[1];
   words.erase(words.begin(), words.begin() + 2);
-  city = properize(JoinStrings(words, " ").substr(0, 30));
+  // JoinStrings also adds a space after the last word.
+  city = properize(StringTrim(JoinStrings(words, " ").substr(0, 30)));
   return true;
 }
 
