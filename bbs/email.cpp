@@ -39,6 +39,8 @@
 #include "fmt/printf.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/email_wwiv.h"
+#include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/names.h"
 #include "sdk/status.h"
 #include "sdk/user.h"
@@ -175,6 +177,14 @@ std::unique_ptr<File> OpenEmailFile(bool bAllowWrite) {
     LOG(ERROR) << "Unable to open email file: " << fn;
   }
   return file;
+}
+
+std::unique_ptr<msgapi::WWIVEmail> OpenEmailApi() {
+  // Another node may have the file open for a while, so wait for it like OpenEmailFile does.
+  if (const auto file = OpenEmailFile(true); !file->IsOpen()) {
+    return {};
+  }
+  return a()->msgapi_email()->OpenEmail();
 }
 
 bool sendout_email(EmailData& data) {

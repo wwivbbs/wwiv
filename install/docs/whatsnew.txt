@@ -254,6 +254,10 @@ What's New in WWIV 5.10.0 (2026)
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding
   too.
+* Multi-mail can load mailing lists (*.mml in the data directory) again. It
+  looked for the file without the .mml, so it never found one.
+* Multi-mail with "Show all recipients" lists all of them again. It showed
+  only the last name on each line.
 * Editing a user in wwivconfig, with the ! validator or with wwivutil users
   asv changes only what the sysop changed. It used to write back the whole
   record as it was when it was opened, which could undo a password change

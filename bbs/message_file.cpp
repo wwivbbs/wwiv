@@ -81,6 +81,10 @@ static std::unique_ptr<File> OpenMessageFile(const std::string messageAreaFileNa
       return file;
     }
   }
+  // An empty or short file doesn't fill the GAT, so don't leave another area's in it.
+  for (int i = 0; i < GAT_NUMBER_ELEMENTS; i++) {
+    gat[i] = 0;
+  }
   file->Seek(0L, File::Whence::begin);
   file->Read(gat, GAT_SECTION_SIZE);
 

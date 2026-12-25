@@ -71,6 +71,8 @@ void EmailFixture::SetUp() {
   helper.config().raw_config().userreclen = sizeof(userrec);
   a()->init_status_and_instances_for_test();
   a()->init_users_for_test();
+  // This reads the networks too, so add ours after it.
+  a()->init_message_areas_for_test();
   a()->users()->set_user_writes_allowed(true);
   for (const auto user_number : {1, 2, 3}) {
     User user;

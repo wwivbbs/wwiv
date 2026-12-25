@@ -25,8 +25,6 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 The tests for these pin down the wrong behavior, so update them with the fix.
 
-- [ ] Multi-mail with "Show all recipients" shows only the last name on each line, without "CC:". (`multmail.cpp`, `MultiMailTest.ShowRecipients`)
-- [ ] Multi-mail can't load a mailing list, because it looks for the file without `.mml`. (`multmail.cpp`, `MultiMailTest.MailingList_NotFound`)
 - [ ] A sysop can't attach a file from disk to mail, because the result of the copy is checked the wrong way around. (`attach.cpp`, `AttachFileTest.SysopAttach_FromDisk_Fails`)
 - [ ] The list of mail to attach a file to swaps the user and system numbers of network mail. (`attach.cpp`, `AttachFileTest.ListsNetworkMail`)
 
@@ -113,6 +111,8 @@ The tests for these pin down the wrong behavior, so update them with the fix.
 
 ## Done
 
+- [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
+- [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
 - [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
