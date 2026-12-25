@@ -78,6 +78,11 @@ TEST(IrcTextTest, Split_KeepsCharactersWhole) {
   EXPECT_EQ(s, joined);
 }
 
+TEST(IrcTextTest, Split_NotUtf8) {
+  EXPECT_EQ((Lines{std::string(4, '\x80'), std::string(4, '\x80'), "\x80"}),
+            split_irc_text(std::string(9, '\x80'), 1));
+}
+
 TEST(RateLimiterTest, BurstThenInterval) {
   RateLimiter limiter(2, 10s);
   const RateLimiter::clock::time_point t{1000s};
@@ -142,6 +147,31 @@ TEST_F(IrcSessionTest, NickInUse) {
     session.receive(":srv 433 * x :Nickname is already in use", now);
   }
   EXPECT_FALSE(session.error().empty());
+}
+
+TEST_F(IrcSessionTest, NickInUse_TriesAgainLater) {
+  session.receive(":srv 433 * TestBBS :Nickname is already in use", now);
+  session.receive(":srv 001 TestBBS_ :Welcome", now);
+  session.receive(":TestBBS_!u@h JOIN #wwiv", now);
+  (void)session.take_output(now);
+  session.tick(now + 59s);
+  EXPECT_TRUE(session.take_output(now).empty());
+  session.tick(now + 60s);
+  EXPECT_EQ((Lines{"NICK TestBBS"}), session.take_output(now));
+  // It still is, so that changes nothing.
+  session.receive(":srv 433 TestBBS_ TestBBS :Nickname is already in use", now + 60s);
+  EXPECT_TRUE(session.take_output(now).empty());
+  EXPECT_TRUE(session.error().empty());
+  EXPECT_EQ("TestBBS_", session.nick());
+
+  now += 120s;
+  session.tick(now);
+  EXPECT_EQ((Lines{"NICK TestBBS"}), session.take_output(now));
+  session.receive(":TestBBS_!u@h NICK :TestBBS", now);
+  EXPECT_EQ("TestBBS", session.nick());
+  EXPECT_TRUE(session.joined());
+  session.tick(now + 60s);
+  EXPECT_TRUE(session.take_output(now).empty());
 }
 
 TEST_F(IrcSessionTest, Nicks) {
@@ -251,6 +281,25 @@ TEST_F(IrcSessionTest, CantJoin_TriesAgainLater) {
   EXPECT_TRUE(session.error().empty());
   session.tick(now + 61s);
   EXPECT_EQ((Lines{"JOIN #wwiv"}), session.take_output(now));
+}
+
+TEST_F(IrcSessionTest, CantJoin_AnyReason) {
+  for (const auto* reply : {"437", "470", "476", "489", "520"}) {
+    IrcSession s(Config(), "BBS", now);
+    s.receive(":srv 001 TestBBS :Welcome", now);
+    (void)s.take_output(now);
+    // Trying again is put off from when the answer came.
+    s.receive(std::string(":srv ") + reply + " TestBBS #wwiv :No", now + 30s);
+    s.tick(now + 61s);
+    EXPECT_TRUE(s.take_output(now).empty()) << reply;
+    s.tick(now + 90s);
+    EXPECT_EQ((Lines{"JOIN #wwiv"}), s.take_output(now)) << reply;
+    EXPECT_TRUE(s.error().empty()) << reply;
+  }
+  // One about something else in the channel doesn't mean that we left it.
+  Join();
+  session.receive(":srv 404 TestBBS #wwiv :Cannot send to channel", now);
+  EXPECT_TRUE(session.joined());
 }
 
 TEST_F(IrcSessionTest, Timeouts) {

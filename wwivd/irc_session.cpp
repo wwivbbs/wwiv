@@ -44,6 +44,7 @@ constexpr int MAX_NICK_ATTEMPTS = 4;
 
 constexpr auto REGISTER_TIMEOUT = 60s;
 constexpr auto REJOIN_DELAY = 60s;
+constexpr auto NICK_RETRY = 60s;
 constexpr auto PING_AFTER = 120s;
 constexpr auto PING_TIMEOUT = 240s;
 
@@ -65,6 +66,11 @@ std::string irc_lower(std::string_view s) {
     }
   }
   return out;
+}
+
+// A numeric reply that says something failed.
+bool is_error_reply(const std::string& command) {
+  return command.size() == 3 && (command[0] == '4' || command[0] == '5');
 }
 
 // For one parameter in the middle of a line.
@@ -127,6 +133,10 @@ std::vector<std::string> split_irc_text(const std::string& text, std::size_t max
     // Back up to the start of a character.
     while (end > max_bytes - 4 && (static_cast<unsigned char>(rest[end]) & 0xC0) == 0x80) {
       --end;
+    }
+    if (end == max_bytes - 4) {
+      // No character is that long, so this isn't UTF-8. Any place will do.
+      end = max_bytes;
     }
     // Leave the space out, unless that makes for a very short piece.
     if (const auto space = rest.rfind(' ', end);
@@ -213,7 +223,17 @@ void IrcSession::receive(std::string_view line, clock::time_point now) {
       nick_ = m.param(0);
     }
     LOG(INFO) << "IRC: logged on as " << nick_;
+    if (nick_attempts_ > 0) {
+      // It's often our own last connection that has it, until the server
+      // notices that it's gone.
+      LOG(INFO) << "IRC: the nickname " << config_.nick << " is in use; will try it again.";
+      wants_nick_ = true;
+      next_nick_ = now + NICK_RETRY;
+    }
     join(now);
+  } else if (is_error_reply(c) && !joined_ && is_channel(m.param(1))) {
+    // There are many reasons, and servers have added their own.
+    left_channel(m.param(m.params.size() - 1), now);
   } else if (c == "433" || c == "436" || c == "437") {
     if (registered_) {
       return;
@@ -224,15 +244,10 @@ void IrcSession::receive(std::string_view line, clock::time_point now) {
     }
     nick_.push_back('_');
     send(StrCat("NICK ", nick_));
-  } else if (c == "432") {
+  } else if (c == "432" && !registered_) {
     error_ = StrCat("the server doesn't allow the nickname ", nick_);
   } else if (c == "464" || c == "465") {
     error_ = StrCat("the server refused the connection: ", m.param(m.params.size() - 1));
-  } else if (c == "403" || c == "405" || c == "471" || c == "473" || c == "474" || c == "475" ||
-             c == "477") {
-    if (is_channel(m.param(1))) {
-      left_channel(m.param(m.params.size() - 1), now);
-    }
   } else if (c == "JOIN") {
     if (!is_channel(m.param(0))) {
       return;
@@ -271,6 +286,9 @@ void IrcSession::receive(std::string_view line, clock::time_point now) {
   } else if (c == "NICK") {
     if (is_me(m.nick)) {
       nick_ = m.param(0);
+      // Either it's the one we want, or someone gave us another one.
+      wants_nick_ = false;
+      LOG(INFO) << "IRC: the nickname is now " << nick_;
     } else if (nicks_.contains(irc_lower(m.nick))) {
       remove_nick(m.nick);
       add_nick(m.param(0));
@@ -340,6 +358,10 @@ void IrcSession::tick(clock::time_point now) {
   }
   if (!joined_ && now >= next_join_) {
     join(now);
+  }
+  if (wants_nick_ && now >= next_nick_) {
+    send(StrCat("NICK ", one_word(config_.nick)));
+    next_nick_ = now + NICK_RETRY;
   }
 }
 

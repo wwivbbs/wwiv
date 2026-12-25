@@ -155,6 +155,24 @@ TEST_F(IrcBridgeLoopTest, AFloodIsCutShort) {
   EXPECT_EQ(30u, Received(1).size());
 }
 
+TEST_F(IrcBridgeLoopTest, ALongLineIsCutShort) {
+  connection.incoming = {":srv 001 TestBBS :x\r\n:TestBBS!u@h JOIN #wwiv\r\n"
+                         ":rob!u@h PRIVMSG #wwiv :" +
+                         std::string(60000, 'x') + "\r\n:rob!u@h PRIVMSG #wwiv :hi\r\n"};
+  EXPECT_EQ("done", run_irc_connection(stop.get_token(), helper.config(), irc, connection));
+  const auto lines = Received(1);
+  ASSERT_EQ(2u, lines.size());
+  EXPECT_LT(lines[0].size(), 1100u);
+  EXPECT_EQ("|#9From rob|#6 [IRC]|#1: hi", lines[1]);
+}
+
+TEST_F(IrcBridgeLoopTest, NameOfTheBbsIsUtf8) {
+  helper.config().system_name("Caf\x82");
+  connection.incoming = {"x"};
+  EXPECT_EQ("done", run_irc_connection(stop.get_token(), helper.config(), irc, connection));
+  EXPECT_NE(std::string::npos, connection.sent.find(" :Caf\xc3\xa9\r\n")) << connection.sent;
+}
+
 TEST_F(IrcBridgeLoopTest, Stop_SaysGoodbye) {
   connection.incoming = {""};
   stop.request_stop();

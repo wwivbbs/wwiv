@@ -91,7 +91,7 @@ public:
   void receive(std::string_view line, clock::time_point now);
   /** Queues a line to say in the channel. Each message it takes starts with its prefix. */
   void say(const sdk::irc_line_t& line);
-  /** Does what's due: pings, timeouts and joining the channel again. */
+  /** Does what's due: pings, timeouts, and trying the channel or nickname again. */
   void tick(clock::time_point now);
 
   /** The lines, without line endings, that may be sent now. */
@@ -129,6 +129,9 @@ private:
   clock::time_point last_received_;
   // When to try joining, if that's not joined_.
   clock::time_point next_join_;
+  // Was the nickname in the config taken? If so, when to try it again.
+  bool wants_nick_{false};
+  clock::time_point next_nick_;
   // By lowercase nickname.
   std::map<std::string, std::string> nicks_;
   // Answers to the server, which can't wait.

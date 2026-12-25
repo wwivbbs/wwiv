@@ -54,6 +54,9 @@ constexpr auto GOOD_CONNECTION = 300s;
 
 // Far longer than a line can be, so this isn't an IRC server.
 constexpr std::size_t MAX_BUFFER = 64 * 1024;
+// The rest of a longer line is left out. IRC's limit is 512 bytes, but some
+// servers allow a bit more.
+constexpr std::size_t MAX_LINE = 1024;
 
 } // namespace
 
@@ -81,7 +84,7 @@ void send_to_chat_channel(const Config& config, int channel, const std::string& 
 
 std::string run_irc_connection(const std::stop_token& st, const Config& config,
                                const irc_bridge_config_t& irc, IrcConnection& connection) {
-  IrcSession session(irc, config.system_name(), clock::now());
+  IrcSession session(irc, bbs_text_to_irc(config.system_name()), clock::now());
   // Someone could flood the channel, and each line is a file for every node.
   RateLimiter from_irc(30, 500ms);
   irc_bridge_status_t status;
@@ -97,7 +100,7 @@ std::string run_irc_connection(const std::stop_token& st, const Config& config,
     const auto now = clock::now();
     buffer += *data;
     for (auto end = buffer.find('\n'); end != std::string::npos; end = buffer.find('\n')) {
-      session.receive(std::string_view(buffer).substr(0, end), now);
+      session.receive(std::string_view(buffer).substr(0, std::min(end, MAX_LINE)), now);
       buffer.erase(0, end + 1);
     }
     if (buffer.size() > MAX_BUFFER) {
