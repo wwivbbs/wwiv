@@ -92,6 +92,15 @@ public:
    */
   bool remove_votes(User& user);
 
+  /**
+   * Sets the number of votes for every answer from the votes in the user records. A vote is in
+   * voting.dat right away, but the user record is only saved later, so the votes of users who are
+   * online can be missed.
+   *
+   * Returns false if voting.dat doesn't exist or can't be updated, or if there are no users.
+   */
+  bool recount(const UserManager& um);
+
 private:
   const std::filesystem::path path_;
 };

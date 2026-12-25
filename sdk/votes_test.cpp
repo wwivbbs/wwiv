@@ -236,3 +236,45 @@ TEST_F(VotesTest, DeleteUser) {
   EXPECT_EQ(0, num_votes(0, 1));
   EXPECT_EQ(0, um.readuser(2)->votes(0));
 }
+
+TEST_F(VotesTest, Recount) {
+  ASSERT_TRUE(votes.set_question(um, 0, color));
+  ASSERT_TRUE(votes.set_question(um, 19, color));
+  const auto size = std::filesystem::file_size(path());
+  // Neither count is right.
+  UpdateRecord(0, [](votingrec& v) { v.responses[0].numresponses = 65535; });
+  for (const auto user_number : {1, 2, 3}) {
+    User user;
+    user.set_name("USER");
+    user.votes(0, 2);
+    user.votes(19, user_number == 1 ? 1 : 0);
+    // There's no such question, or no such answer.
+    user.votes(5, 1);
+    if (user_number == 1) {
+      user.votes(0, 7);
+    }
+    if (user_number == 3) {
+      user.set_inact(User::userDeleted);
+    }
+    ASSERT_TRUE(um.writeuser(&user, user_number));
+  }
+  ASSERT_TRUE(votes.recount(um));
+  EXPECT_EQ(0, num_votes(0, 1));
+  EXPECT_EQ(1, num_votes(0, 2));
+  EXPECT_EQ(1, num_votes(19, 1));
+  EXPECT_FALSE(votes.question(5));
+  EXPECT_EQ(size, std::filesystem::file_size(path()));
+}
+
+TEST_F(VotesTest, Recount_NoFile) {
+  EXPECT_FALSE(votes.recount(um));
+  EXPECT_FALSE(File::Exists(path()));
+}
+
+TEST_F(VotesTest, Recount_NoUsers) {
+  ASSERT_TRUE(votes.set_question(um, 0, color));
+  UpdateRecord(0, [](votingrec& v) { v.responses[0].numresponses = 3; });
+  std::filesystem::remove(FilePath(helper.config().datadir(), USER_LST));
+  EXPECT_FALSE(votes.recount(um));
+  EXPECT_EQ(3, num_votes(0, 1));
+}

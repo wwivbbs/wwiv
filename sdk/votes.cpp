@@ -206,4 +206,46 @@ bool Votes::remove_votes(User& user) {
   return ok;
 }
 
+bool Votes::recount(const UserManager& um) {
+  DataFile<votingrec> file(path_, File::modeReadWrite | File::modeBinary);
+  if (!file) {
+    LOG(ERROR) << "Unable to open " << path_;
+    return false;
+  }
+  std::vector<votingrec> records;
+  if (!file.ReadVector(records, NUM_QUESTIONS)) {
+    LOG(ERROR) << "Unable to read " << path_;
+    return false;
+  }
+  const auto num_users = um.num_user_records();
+  if (num_users < 1) {
+    // Don't erase the counts because the user list is missing.
+    LOG(ERROR) << "There are no users to count the votes of.";
+    return false;
+  }
+
+  for (auto& v : records) {
+    for (auto& r : v.responses) {
+      r.numresponses = 0;
+    }
+  }
+  for (auto user_number = 1; user_number <= num_users; user_number++) {
+    const auto user = um.readuser(user_number, UserManager::mask::non_deleted);
+    if (!user) {
+      continue;
+    }
+    for (auto i = 0; i < stl::size_int(records); i++) {
+      auto& v = records[i];
+      if (const auto answer = user->votes(i); answer >= 1 && answer <= num_answers(v)) {
+        ++v.responses[answer - 1].numresponses;
+      }
+    }
+  }
+  if (!file.Seek(0) || !file.WriteVector(records)) {
+    LOG(ERROR) << "Unable to write to " << path_;
+    return false;
+  }
+  return true;
+}
+
 } // namespace wwiv::sdk

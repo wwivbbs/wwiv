@@ -224,9 +224,12 @@ What's New in WWIV 5.10.0 (2026)
   AddressSanitizer and UndefinedBehaviorSanitizer.
 * The voting booth now counts votes. It saved who voted for what, but not
   the number of votes for each answer, so the results always showed 0%.
-  Votes from before this version still aren't in the totals; VotePrint
-  lists all of them. You can also pick answers 10 and up now, and deleting
-  a user no longer makes the number of votes jump to 65535.
+  To add the votes from before this version, take the BBS down and run
+  wwivutil votes recount once. You can also pick answers 10 and up now, and
+  deleting a user no longer makes the number of votes jump to 65535.
++ wwivutil votes recount sets the number of votes for each answer from the
+  user records. It makes a backup of voting.dat first, unless you add
+  --backup=N.
 * VotePrint starts gfiles/voting.txt with the date instead of the file's
   own name, and no longer leaves the end of a longer, older report in it.
 * The ListPlus search help (gfiles/lpsearch) is now lpsearch.msg instead of
