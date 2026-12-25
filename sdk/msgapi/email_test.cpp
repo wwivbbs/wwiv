@@ -20,6 +20,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/file.h"
 #include <filesystem>
@@ -177,6 +178,15 @@ TEST_F(EmailTest, Open_EmptyDataFileOnly) {
   ASSERT_TRUE(File::Remove(FilePath(helper.msgsdir(), EMAIL_DAT)));
   email = api->OpenEmail();
   ASSERT_TRUE(email);
+  // The new text file starts with an empty GAT, even if no mail is added.
+  {
+    File file(FilePath(helper.msgsdir(), EMAIL_DAT));
+    ASSERT_TRUE(file.Open(File::modeReadOnly | File::modeBinary));
+    EXPECT_EQ(GAT_SECTION_SIZE + 75 * 1024, file.length());
+    std::vector<gati_t> gat(GAT_NUMBER_ELEMENTS, 1);
+    ASSERT_EQ(GAT_SECTION_SIZE, file.Read(gat.data(), GAT_SECTION_SIZE));
+    EXPECT_EQ(std::vector<gati_t>(GAT_NUMBER_ELEMENTS), gat);
+  }
   EXPECT_TRUE(Add(1, 2, "Title", "Text"));
 
   // With mail in it, the text is missing.

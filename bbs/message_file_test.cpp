@@ -201,6 +201,21 @@ TEST_F(MessageFileTest, SaveFile_OpenFailure_ReturnsFalse) {
   EXPECT_TRUE(std::filesystem::is_directory(path));
 }
 
+// An empty file has no GAT to read, and used to get the one of the last area opened.
+TEST_F(MessageFileTest, SaveFile_EmptyFile_DoesNotUseAnotherAreasGat) {
+  messagerec other{};
+  other.storage_type = 2;
+  ASSERT_TRUE(savefile("Other\r\n\x1a", &other, "other"));
+  {
+    File f(path());
+    ASSERT_TRUE(f.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite));
+    ASSERT_EQ(0, f.length());
+  }
+  const auto m = save("Hello\r\n\x1a");
+  EXPECT_EQ(1u, m.stored_as);
+  EXPECT_EQ("Hello\r\n", read(m));
+}
+
 // The largest message, including the ^Z that savefile adds, fills a section.
 TEST_F(MessageFileTest, SaveFile_LargestMessage) {
   const std::string text((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE - 1, 'x');
