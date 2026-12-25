@@ -35,6 +35,7 @@ The tests for these pin down the wrong behavior, so update them with the fix.
 - [ ] Check for no conferences.
 - [ ] Check for subs not part of any conference (dirs done in `wwivutil fix`).
 - [ ] Sub storage type != 2.
+- [ ] Free text in `msgs/email.dat` that no mail uses. Until #1908 was fixed, every mail sent to a network left its text there.
 
 ### config.json
 
