@@ -24,7 +24,9 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
 #if defined( _WIN32 )
 
@@ -73,17 +75,21 @@ SOCKET CreateListenSocket(int port);
 bool is_rfc1918_private_address(const std::string& address);
 
 /**
- * Returns true if address is contained in the DNSRBL rbl_address.
- */
-bool on_dns_dbl(const std::string& address, const std::string& rbl_address);
-
-/**
  * Gets the DNS country code using rbl_address
  */
 int get_dns_cc(const std::string& address, const std::string& rbl_address);
 
 /** Sets the socket to blocking mode. */
 bool SetBlockingMode(SOCKET sock);
+
+/**
+ * Waits until one of socks has something to read (for a listening socket, a
+ * connection to accept) or has been closed by the other side, and returns the
+ * ones that do. Returns an empty list if timeout passes or a signal arrives
+ * first, and nullopt on error. A negative timeout waits forever.
+ */
+[[nodiscard]] std::optional<std::vector<SOCKET>> WaitForInput(std::span<const SOCKET> socks,
+                                                              std::chrono::milliseconds timeout);
 
 /**
  * Owns a socket and closes it exactly once.
@@ -150,7 +156,7 @@ public:
   explicit SocketSet(std::chrono::milliseconds timeout);
   ~SocketSet();
 
-  typedef std::function<void(accepted_socket_t)> socketset_accept_fn;
+  using socketset_accept_fn = std::function<void(accepted_socket_t)>;
 
   /** 
    * Adds a port that the SocketSet will listen to and the function (fn)

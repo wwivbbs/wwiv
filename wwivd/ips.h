@@ -22,10 +22,13 @@
 #include "sdk/wwivd_config.h"
 #include <ctime>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -34,14 +37,26 @@ namespace wwiv::wwivd {
 
 using namespace wwiv::core;
 
+/** One line of goodip.txt or badip.txt: an address, then maybe a comment. */
+struct ip_line_t {
+  std::string ip;
+  /** What follows the '#', trimmed. Empty if there isn't one. */
+  std::string comment;
+};
+
+/**
+ * Parses a line of goodip.txt or badip.txt. The address ends at the first
+ * space, tab or '#'. Returns nullopt for blank lines and comment lines.
+ */
+[[nodiscard]] std::optional<ip_line_t> ParseIpLine(const std::string& line);
+
 class GoodIp {
 public:
   explicit GoodIp(const std::filesystem::path& fn);
   explicit GoodIp(const std::vector<std::string>& lines);
-  [[nodiscard]] bool IsAlwaysAllowed(const std::string& ip);
+  [[nodiscard]] bool IsAlwaysAllowed(const std::string& ip) const;
 
 private:
-  [[nodiscard]] bool LoadLines(const std::vector<std::string>& ips);
   std::unordered_set<std::string> ips_;
 };
 

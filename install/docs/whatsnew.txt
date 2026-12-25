@@ -152,6 +152,21 @@ What's New in WWIV 5.10.0 (2026)
   from laston.txt, instead of the highest user number on any node.
 * wwivd: SIGHUP reloads only the network callout and beginday settings.
   Restart wwivd for any other change in wwivd.json.
+! wwivd: the HTTP status server listens only on this computer (127.0.0.1)
+  when no address is set in wwivconfig. It used to listen on every
+  address, and it has no login and shows callers' addresses and names. If
+  another computer reads it, set "Status Address" to 0.0.0.0 (or to one of
+  this computer's addresses). wwivd now logs an error if it can't listen.
+* wwivd: names and other text with high ASCII characters no longer make
+  the /laston, /instances and /sysop HTTP endpoints fail.
+* wwivd: in goodip.txt and badip.txt, a comment can follow the address
+  directly (1.2.3.4#note) or after a tab, and lines starting with # are
+  comments. Such addresses used to be ignored.
+- wwivd: the use_dns_rbl and dns_rbl_server settings in wwivd.json are
+  gone. They never did anything.
+* WWIVnet: connection costs below 1 in connect.net (such as 0.10) are no
+  longer read as 0, so network3 takes them into account when it picks routes.
+* Linux: networkf skips empty bundles and packets, as it does on Windows.
 * cryptlib (used for SSH) updated from 3.4.5 to 3.4.9.6. It's now a git
   submodule (deps/cryptlib) of https://github.com/wwivbbs/cryptlib.
 ! Linux: the SSH server now offers aes128-ctr/aes256-ctr, so current

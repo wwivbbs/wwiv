@@ -125,6 +125,7 @@ set(test_sources
   "msgapi/type2_text_test.cpp"
   "net/callout_test.cpp"
   "net/callouts_test.cpp"
+  "net/connect_test.cpp"
   "net/contact_test.cpp"
   "net/ftn_msgdupe_test.cpp"
   "net/network_test.cpp"
