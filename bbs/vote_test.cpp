@@ -105,6 +105,8 @@ TEST_F(VoteTest, Vote) {
   EXPECT_TRUE(text.contains("Best color?")) << text;
   EXPECT_TRUE(text.contains("No Comment")) << text;
   EXPECT_EQ(2, a()->user()->votes(1));
+  // It's saved right away, like the count.
+  EXPECT_EQ(2, ReadUser(1).votes(1));
   const auto v = ReadQuestions().at(1);
   EXPECT_EQ(0, v.responses[0].numresponses);
   EXPECT_EQ(1, v.responses[1].numresponses);
@@ -186,6 +188,16 @@ TEST_F(VoteTest, Edit_NewQuestion) {
   EXPECT_EQ(0, ReadUser(2).votes(1));
   EXPECT_EQ(1, ReadUser(3).votes(0));
   EXPECT_EQ(0, a()->user()->votes(1));
+}
+
+TEST_F(VoteTest, Edit_NoAnswers_KeepsQuestion) {
+  WriteQuestions({Question("Best color?", {"Red", "Blue"})});
+  SetVote(2, 0, 1);
+  EXPECT_TRUE(Edit("1\rBest food?\r\rQ\r").contains("Nothing was changed."));
+  const auto v = ReadQuestions().at(0);
+  EXPECT_STREQ("Best color?", v.question);
+  EXPECT_EQ(2, v.numanswers);
+  EXPECT_EQ(1, ReadUser(2).votes(0));
 }
 
 TEST_F(VoteTest, Edit_Delete) {

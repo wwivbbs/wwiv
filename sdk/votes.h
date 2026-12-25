@@ -71,9 +71,9 @@ public:
   [[nodiscard]] std::optional<vote_question_t> question(int question_number) const;
 
   /**
-   * Replaces a question, creating voting.dat if needed, and clears every user's vote on it. The
-   * user who's online also has a copy of the user record in memory, which the caller has to clear.
-   * Use a question with no answers to delete it.
+   * Replaces a question, creating voting.dat if needed, and clears every user's vote on it, so
+   * num_votes is saved as 0 for every answer. The user who's online also has a copy of the user
+   * record in memory, which the caller has to clear. Use a question with no answers to delete it.
    */
   bool set_question(UserManager& um, int question_number, const vote_question_t& question);
 
@@ -93,9 +93,9 @@ public:
   bool remove_votes(User& user);
 
   /**
-   * Sets the number of votes for every answer from the votes in the user records. A vote is in
-   * voting.dat right away, but the user record is only saved later, so the votes of users who are
-   * online can be missed.
+   * Sets the number of votes for every answer from the votes in the user records. Don't use this
+   * while users are voting: a vote is counted in voting.dat before the user record is saved, so it
+   * can be missed.
    *
    * Returns false if voting.dat doesn't exist or can't be updated, or if there are no users.
    */

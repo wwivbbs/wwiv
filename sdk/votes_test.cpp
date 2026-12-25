@@ -113,6 +113,18 @@ TEST_F(VotesTest, SetQuestion_ClearsUsersVotes) {
   EXPECT_EQ(1, user->votes(4));
 }
 
+// Changing the text of a question also clears the votes, so the old counts can't stay.
+TEST_F(VotesTest, SetQuestion_ClearsCounts) {
+  ASSERT_TRUE(votes.set_question(um, 0, color));
+  User user;
+  ASSERT_TRUE(votes.vote(user, 0, 1));
+  auto q = votes.question(0);
+  q->question = "Best colour?";
+  ASSERT_TRUE(votes.set_question(um, 0, *q));
+  EXPECT_EQ("Best colour?", votes.question(0)->question);
+  EXPECT_EQ(0, votes.question(0)->num_votes());
+}
+
 TEST_F(VotesTest, SetQuestion_TooLong) {
   vote_question_t q{std::string(200, 'q'), {}};
   q.answers.resize(30, {std::string(200, 'a')});

@@ -57,13 +57,13 @@ static vote_question_t from_record(const votingrec& v) {
   return q;
 }
 
+// The record for a new question, which nobody has voted on.
 static votingrec to_record(const vote_question_t& q) {
   votingrec v{};
   to_char_array(v.question, q.question);
   v.numanswers = static_cast<uint8_t>(std::min(std::size(q.answers), std::size(v.responses)));
   for (auto i = 0; i < v.numanswers; i++) {
     to_char_array(v.responses[i].response, q.answers[i].text);
-    v.responses[i].numresponses = static_cast<uint16_t>(q.answers[i].num_votes);
   }
   return v;
 }

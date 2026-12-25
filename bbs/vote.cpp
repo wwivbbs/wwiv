@@ -134,7 +134,11 @@ static void vote_question(Context& ctx, Votes& votes, int num, int question_numb
   if (answer > num_answers || (answer == 0 && s != "0")) {
     return;
   }
-  if (!votes.vote(user, question_number, answer)) {
+  if (votes.vote(user, question_number, answer)) {
+    // The count is already saved. If this waited until logoff, and the user got disconnected in a
+    // crash, they could vote twice.
+    a()->WriteCurrentUser();
+  } else {
     bout.outstr("|#6Unable to save your vote.\r\n");
   }
   bout.nl(2);

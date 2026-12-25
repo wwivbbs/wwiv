@@ -87,6 +87,11 @@ static void set_question(Context& ctx, Votes& votes, int question_number) {
       }
       q.answers.push_back({answer});
     }
+    if (!q.in_use()) {
+      // Saving it would delete the old question, and everyone's votes on it.
+      bout.outstr("|#6A question needs at least one answer. Nothing was changed.\r\n");
+      return;
+    }
   }
 
   if (!votes.set_question(*a()->users(), question_number, q)) {
