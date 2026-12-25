@@ -50,15 +50,30 @@ function Find-Program([string]$name) {
   throw "Can't find $name$exe in $BinDir"
 }
 
-$BbsDir = (Resolve-Path -LiteralPath $BbsDir).ProviderPath
+$BbsDir = (Resolve-Path -LiteralPath $BbsDir).ProviderPath.TrimEnd('\', '/')
+
+# Makes full paths under $BbsDir in $text (JSON or INI) relative to it:
+# C:\wwiv\msgs is msgs. wwivd and the BBSes run in the copy's directory, so
+# there they lead to the copy.
+function ConvertTo-RelativePaths([string]$text) {
+  # A separator is \ or /, or \\ in JSON.
+  $sep = '(?:\\\\|\\|/)'
+  $prefix = (($BbsDir -split '[\\/]' | ForEach-Object { [regex]::Escape($_) }) -join $sep)
+  # Not in the middle of a longer path.
+  $start = '(?<![\w:\\/.])'
+  $text = [regex]::Replace($text, "$start$prefix$sep(?=[^\s`"\\/])", '', 'IgnoreCase')
+  # The BBS directory itself.
+  return [regex]::Replace($text, "$start$prefix${sep}?(?=[\s`"]|`$)", '.', 'IgnoreCase')
+}
+
 $configFile = Join-Path $BbsDir 'config.json'
 if (-not (Test-Path -LiteralPath $configFile)) { throw "There is no config.json in $BbsDir" }
-$config = (Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json).config
+$config = (ConvertTo-RelativePaths (Get-Content -LiteralPath $configFile -Raw) | ConvertFrom-Json).config
 # The copy must not lead back to the real BBS's files.
 foreach ($p in $config.PSObject.Properties) {
   if ($p.Name -match '(dir|dir_format)$' -and $p.Value -is [string]) {
     if ([IO.Path]::IsPathRooted($p.Value) -or $p.Value -match '\.\.') {
-      throw "$($p.Name) in config.json is '$($p.Value)', outside the BBS directory. Use a BBS whose directories are relative, such as a new install."
+      throw "$($p.Name) in config.json is '$($p.Value)', which isn't under $BbsDir, so the test could change files outside its copy. Use a BBS that has all of its directories under one, such as a new install."
     }
   }
 }
@@ -113,6 +128,15 @@ function Copy-Bbs {
   }
   foreach ($dir in @($config.dloadsdir, $config.logdir, 'logs')) {
     if ($dir) { New-Item -ItemType Directory -Force -Path (Join-Path $root $dir) | Out-Null }
+  }
+  # Latin-1 keeps every byte as it is, whatever the file's encoding.
+  $latin1 = [Text.Encoding]::GetEncoding(28591)
+  $files = @(Get-ChildItem -LiteralPath $root -File) +
+    @(Get-ChildItem -LiteralPath (Join-Path $root $config.datadir) -File)
+  foreach ($file in $files | Where-Object { $_.Extension -in '.json', '.ini' }) {
+    $text = [IO.File]::ReadAllText($file.FullName, $latin1)
+    $new = ConvertTo-RelativePaths $text
+    if ($new -cne $text) { [IO.File]::WriteAllText($file.FullName, $new, $latin1) }
   }
   # Left by nodes that are running in the real BBS.
   # instance.dat would show their callers as online here too, and wwivd doesn't
