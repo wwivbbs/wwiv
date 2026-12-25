@@ -34,6 +34,7 @@
 #include "core/strings.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
+#include "sdk/qscan.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/usermanager.h"
@@ -476,7 +477,6 @@ static void swap_subs(int sub1, int sub2) {
 }
 
 static void insert_sub(int n) {
-  int i2;
   if (n < 0 || n > size_int(a()->subs().subs())) {
     return;
   }
@@ -502,9 +502,7 @@ static void insert_sub(int n) {
   const auto pTempQScan_q = pTempQScan_n + (a()->config()->max_dirs() + 31) / 32;
   const auto pTempQScan_p = pTempQScan_q + (a()->config()->max_subs() + 31) / 32;
 
-  const uint32_t m1 = 1L << (n % 32);
-  const uint32_t m2 = 0xffffffff << ((n % 32) + 1);
-  const uint32_t m3 = 0xffffffff >> (32 - (n % 32));
+  qscan_bitset subs(pTempQScan_q, a()->config()->max_subs());
 
   for (auto i = 1; i <= num_user_records; i++) {
     read_qscn(i, pTempQScan.get(), true);
@@ -518,10 +516,8 @@ static void insert_sub(int n) {
     }
     pTempQScan_p[n] = 0;
 
-    for (i2 = size_int(a()->subs().subs()) / 32; i2 > n / 32; i2--) {
-      pTempQScan_q[i2] = (pTempQScan_q[i2] << 1) | (pTempQScan_q[i2 - 1] >> 31);
-    }
-    pTempQScan_q[i2] = m1 | (m2 & (pTempQScan_q[i2] << 1)) | (m3 & pTempQScan_q[i2]);
+    // Scan the new sub.
+    subs.insert(n, true);
 
     write_qscn(i, pTempQScan.get(), true);
   }
@@ -548,8 +544,7 @@ static void delete_sub(int n) {
   auto pTempQScan_q = pTempQScan_n + (a()->config()->max_dirs() + 31) / 32;
   unsigned* pTempQScan_p = pTempQScan_q + (a()->config()->max_subs() + 31) / 32;
 
-  auto m2 = 0xffffffff << (n % 32);
-  auto m3 = 0xffffffff >> (32 - (n % 32));
+  qscan_bitset subs(pTempQScan_q, a()->config()->max_subs());
 
   for (int i = 1; i <= num_user_records; i++) {
     read_qscn(i, pTempQScan.get(), true);
@@ -565,12 +560,7 @@ static void delete_sub(int n) {
       pTempQScan_p[i1] = pTempQScan_p[i1 + 1];
     }
 
-    pTempQScan_q[n / 32] = (pTempQScan_q[n / 32] & m3) | ((pTempQScan_q[n / 32] >> 1) & m2) |
-                           (pTempQScan_q[(n / 32) + 1] << 31);
-
-    for (auto i2 = (n / 32) + 1; i2 <= size_int(a()->subs().subs()) / 32; i2++) {
-      pTempQScan_q[i2] = (pTempQScan_q[i2] >> 1) | (pTempQScan_q[i2 + 1] << 31);
-    }
+    subs.erase(n);
 
     write_qscn(i, pTempQScan.get(), true);
   }

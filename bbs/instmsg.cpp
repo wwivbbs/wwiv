@@ -91,7 +91,7 @@ static void handle_inst_msg(const instance_message_t& ih) {
     bout.RestoreCurrentLine(line);
     return;
   }
-  if (ih.message_type == instance_message_type_t::system) {
+  if (ih.message_type == instance_message_type_t::user) {
     const auto from_user_name = a()->names()->UserName(ih.from_user);
     bout.printf("|#1%.12s (%d)|#0> |#2", from_user_name, ih.from_instance);
   } else {

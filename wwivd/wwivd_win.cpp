@@ -41,14 +41,14 @@ using namespace wwiv::sdk;
 using namespace wwiv::strings;
 using namespace wwiv::os;
 
-using namespace wwiv::wwivd;
+namespace wwiv::wwivd {
 
 // There's no signal to ask a Windows child to hang up. In pipe mode wwivd
 // owns the caller's socket, so shutting it down already hangs up the BBS;
 // otherwise the child is ended once the grace period is over.
-void wwiv::wwivd::HangupChild(child_process_t) {}
+void HangupChild(child_process_t) {}
 
-void wwiv::wwivd::KillChild(child_process_t child) {
+void KillChild(child_process_t child) {
   TerminateProcess(static_cast<HANDLE>(child), 1);
 }
 
@@ -113,13 +113,13 @@ bool SwitchToNonRootUser(const std::string&) { return true; }
 
 // A node's nodeinuse.N file is opened for delete on close here, so it's gone
 // once the wwivd that made it has exited: there's never one to check.
-std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int) {
+std::optional<node_process_t> IdentifyProcess(int) {
   return std::nullopt;
 }
 
-bool wwiv::wwivd::NodeProcessRunning(const node_process_t&) { return false; }
+bool NodeProcessRunning(const node_process_t&) { return false; }
 
-bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
+bool ExecCommandAndWait(const wwivd_config_t& wc, NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
                         Sessions* sessions, const std::function<void(int, child_id_t)>& started) {
@@ -231,3 +231,5 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
   }
   return true;
 }
+
+} // namespace wwiv::wwivd

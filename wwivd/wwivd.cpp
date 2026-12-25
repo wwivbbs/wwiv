@@ -166,22 +166,44 @@ int Main(CommandLine& cmdline) {
   std::unique_ptr<httplib::Server> svr;
   std::thread srv_thread;
   if (c.http_port > 0) {
-    using namespace std::placeholders;
-    svr = std::make_unique<httplib::Server>();    
+    svr = std::make_unique<httplib::Server>();
     // Register all status endpoints
-    svr->Get("/status", std::bind(StatusHandler, data.nodes, data.config, _1, _2));
-    svr->Get("/instances", std::bind(StatusHandler, data.nodes, data.config, _1, _2));
+    const auto status_fn = [&data](const httplib::Request& req, httplib::Response& res) {
+      StatusHandler(data.nodes, data.config, req, res);
+    };
+    svr->Get("/status", status_fn);
+    svr->Get("/instances", status_fn);
     // Register blocking endpoint
-    svr->Get("/blocking", std::bind(BlockingHandler, &data, _1, _2));
+    svr->Get("/blocking", [&data](const httplib::Request& req, httplib::Response& res) {
+      BlockingHandler(&data, req, res);
+    });
     // Register sysop endpoint
-    svr->Get("/sysop", std::bind(SysopHandler, &data, _1, _2));
+    svr->Get("/sysop", [&data](const httplib::Request& req, httplib::Response& res) {
+      SysopHandler(&data, req, res);
+    });
     // Register laston endpoint
-    svr->Get("/laston", std::bind(LastOnHandler, &data, _1, _2));
-    svr->set_logger(
-        [](const httplib::Request& req, const httplib::Response& res) { VLOG(1) << res.body; });
-    srv_thread = std::thread([&](const std::string http_address, int p) { 
-      svr->listen(http_address, p); 
-      }, c.http_address, c.http_port);
+    svr->Get("/laston", [&data](const httplib::Request& req, httplib::Response& res) {
+      LastOnHandler(&data, req, res);
+    });
+    svr->set_logger([](const httplib::Request& req, const httplib::Response& res) {
+      // Not the body, which has callers' addresses and handles.
+      VLOG(1) << "HTTP " << req.remote_addr << " " << req.method << " " << req.path << " "
+              << res.status << " (" << res.body.size() << " bytes)";
+    });
+    // An empty address would mean every one, and the server has no login.
+    const auto address = c.http_address.empty() ? std::string("127.0.0.1") : c.http_address;
+    // Bind here, so stopping the server can't come before it has started.
+    if (svr->bind_to_port(address, c.http_port)) {
+      LOG(INFO) << "Listening to HTTP on " << address << " port: " << c.http_port;
+      srv_thread = std::thread([&svr] {
+        if (!svr->listen_after_bind()) {
+          LOG(ERROR) << "The HTTP status server stopped unexpectedly.";
+        }
+      });
+    } else {
+      LOG(ERROR) << "Unable to listen to HTTP on " << address << " port: " << c.http_port
+                 << "; the status server is not running.";
+    }
   }
 
   int result = EXIT_SUCCESS;
@@ -191,7 +213,8 @@ int Main(CommandLine& cmdline) {
   }
   LOG(INFO) << "wwivd is shutting down; hanging up every caller.";
 
-  if (svr) {
+  if (srv_thread.joinable()) {
+    svr->wait_until_ready();
     svr->stop();
     srv_thread.join();
   }
