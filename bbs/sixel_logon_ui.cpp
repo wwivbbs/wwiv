@@ -542,23 +542,33 @@ void DrawOverlayText(int row, int col, int width, std::string_view text, const R
   SendRawRemote(AnsiMove(row, col) + AnsiFgBg(fg, bg, bold) + padded);
 }
 
+// Muted placeholder color: halfway between the hint color and the input
+// background, so it stays clearly dimmer than typed text in every theme.
+RgbColor PlaceholderColor(const RgbColor& bg, const SixelLogonPalette& pal) noexcept {
+  return LerpColor(bg, pal.hint_fg, 1, 2);
+}
+
 void DrawInputField(const CellRect& r, const std::string& value, bool masked, bool focused,
-                    const SixelLogonPalette& pal) {
+                    const SixelLogonPalette& pal, std::string_view placeholder = {}) {
   std::string shown = masked ? std::string(value.size(), '*') : value;
   const int inner_w = std::max(1, r.width - 2);
   if (static_cast<int>(shown.size()) > inner_w) {
     shown = shown.substr(shown.size() - static_cast<size_t>(inner_w));
   }
   const auto& bg = focused ? pal.input_focus_bg : pal.input_bg;
+  const bool show_placeholder = shown.empty() && !placeholder.empty();
+  RgbColor fg = pal.input_fg;
+  if (show_placeholder) {
+    shown = std::string(placeholder.substr(0, static_cast<size_t>(inner_w)));
+    fg = PlaceholderColor(bg, pal);
+  }
   const std::string padded = " " + shown +
                              std::string(static_cast<size_t>(std::max(0, r.width - 1 - static_cast<int>(shown.size()))), ' ');
-  SendRawRemote(AnsiMove(r.row, r.col) + AnsiFgBg(pal.input_fg, bg, focused) + padded);
+  SendRawRemote(AnsiMove(r.row, r.col) + AnsiFgBg(fg, bg, focused && !show_placeholder) + padded);
 }
 
 void PlaceCursorInField(const CellRect& r, const std::string& value) {
-  const int inner_w = std::max(1, r.width - 2);
-  const int cursor_off = std::min(static_cast<int>(value.size()), inner_w);
-  SendRawRemote(AnsiMove(r.row, r.col + 1 + cursor_off) + "\x1b[?25h");
+  SendRawRemote(AnsiMove(r.row, InputFieldCursorColumn(r, value)) + "\x1b[?25h");
 }
 
 void DrawButton(const CellRect& r, std::string_view label, bool primary, bool focused,
@@ -870,7 +880,9 @@ SixelLogonResult RunSixelNewUserCard(SixelLogonTheme theme) {
       const std::string lbl = fp.spec.required ? (fp.spec.label + " *") : fp.spec.label;
       DrawOverlayText(fp.label_row, fp.rect.col, fp.rect.width, lbl, pal.label_fg, pal.card_bg);
       const auto gidx = static_cast<size_t>(global_index_of(page_idx, static_cast<int>(i)));
-      DrawInputField(fp.rect, values[gidx], fp.spec.masked, focus == static_cast<int>(i), pal);
+      const auto ph = VisibleNewUserPlaceholder(fp.spec.id, values[gidx], nc,
+                                                CurrentPasswordMinLen());
+      DrawInputField(fp.rect, values[gidx], fp.spec.masked, focus == static_cast<int>(i), pal, ph);
     }
 
     const bool is_last = (page_idx + 1 == static_cast<int>(pages.size()));
@@ -882,7 +894,7 @@ SixelLogonResult RunSixelNewUserCard(SixelLogonTheme theme) {
     DrawOverlayText(page.status_line.row, page.status_line.col, page.status_line.width,
                     status_msg, pal.error_fg, pal.card_bg, true, true);
     DrawOverlayText(page.hint_line.row, page.hint_line.col, page.hint_line.width,
-                    "* Required   Tab: Next   Enter: Continue   Esc: Back", pal.hint_fg,
+                    NewUserCardFooterText(), pal.hint_fg,
                     pal.card_bg, false, true);
 
     if (focus < n_fields) {
@@ -894,12 +906,18 @@ SixelLogonResult RunSixelNewUserCard(SixelLogonTheme theme) {
   };
 
   auto refresh_controls = [&]() {
+    // Hide the cursor while the fields repaint so it does not sweep to the
+    // right edge of the box before being placed after the typed text.
+    SendRawRemote("\x1b[?25l");
     const auto& page = pages[static_cast<size_t>(page_idx)];
     const int n_fields = static_cast<int>(page.fields.size());
     for (int i = 0; i < n_fields; ++i) {
       const auto gidx = static_cast<size_t>(global_index_of(page_idx, i));
+      const auto& fspec = page.fields[static_cast<size_t>(i)].spec;
+      const auto ph = VisibleNewUserPlaceholder(fspec.id, values[gidx], nc,
+                                                CurrentPasswordMinLen());
       DrawInputField(page.fields[static_cast<size_t>(i)].rect, values[gidx],
-                     page.fields[static_cast<size_t>(i)].spec.masked, focus == i, pal);
+                     fspec.masked, focus == i, pal, ph);
     }
     const bool is_last = (page_idx + 1 == static_cast<int>(pages.size()));
     DrawButton(page.btn_primary, is_last ? "[ Create Account ]" : "[ Next -> ]", true,
@@ -1130,13 +1148,13 @@ LogonCardLayout BuildLogonCardLayout(bool show_sysop_password) {
     l.sysop_password_field = CellRect{19, 15, 44, 1};
     l.btn_logon = {21, 17, 18, 1};
     l.btn_newuser = {42, 17, 18, 1};
-    l.status_line = {17, 19, 48, 1};
+    l.status_line = {15, 19, 52, 1};
   } else {
     l.btn_logon = {21, 15, 18, 1};
     l.btn_newuser = {42, 15, 18, 1};
-    l.status_line = {17, 18, 48, 1};
+    l.status_line = {15, 18, 52, 1};
   }
-  l.hint_line = {17, 20, 48, 1};
+  l.hint_line = {15, 20, 52, 1};
   return l;
 }
 
@@ -1327,6 +1345,65 @@ std::optional<NewUserValidationError> ValidateNewUserFields(
   return std::nullopt;
 }
 
+std::string_view LogonCardFooterText() noexcept {
+  return "Tab: Next  Enter: Submit  Click: Select  Esc: Quit";
+}
+
+std::string_view NewUserCardFooterText() noexcept {
+  return "* Required   Tab: Next   Enter: Continue   Esc: Back";
+}
+
+std::string_view SysopPasswordPromptText() noexcept {
+  return "Enter System Password (SY) for sysop logon.";
+}
+
+std::string NewUserFieldPlaceholder(NewUserFieldId id, const newuser_config_t& nc,
+                                    int min_password_len) {
+  switch (id) {
+  case NewUserFieldId::real_name:
+    return nc.first_last_name_required == newuser_item_type_t::required ? "First and last name"
+                                                                       : "Your real name";
+  case NewUserFieldId::password:
+    return fmt::format("At least {} characters", std::max(1, min_password_len));
+  case NewUserFieldId::email:
+    return "you@example.com";
+  case NewUserFieldId::city_state:
+    return "e.g. Springfield, VA";
+  case NewUserFieldId::birthday:
+    return "MM/DD/YY";
+  case NewUserFieldId::voice_phone:
+  case NewUserFieldId::data_phone:
+    return "XXX-XXX-XXXX";
+  case NewUserFieldId::gender:
+    return "M / F / N";
+  case NewUserFieldId::zipcode:
+    return "12345";
+  case NewUserFieldId::callsign:
+    return "e.g. W1AW";
+  case NewUserFieldId::handle:
+  case NewUserFieldId::confirm_password:
+  case NewUserFieldId::street:
+  case NewUserFieldId::country:
+  case NewUserFieldId::computer_type:
+  default:
+    return {};
+  }
+}
+
+std::string VisibleNewUserPlaceholder(NewUserFieldId id, std::string_view value,
+                                      const newuser_config_t& nc, int min_password_len) {
+  if (!value.empty()) {
+    return {};
+  }
+  return NewUserFieldPlaceholder(id, nc, min_password_len);
+}
+
+int InputFieldCursorColumn(const CellRect& field, std::string_view value) noexcept {
+  const int inner_w = std::max(1, field.width - 2);
+  const int cursor_off = std::min(static_cast<int>(value.size()), inner_w);
+  return field.col + 1 + cursor_off;
+}
+
 std::string RenderLogonCardSixel(SixelLogonTheme theme, std::string_view system_name,
                                  std::string_view subtitle, const LogonCardLayout& layout,
                                  int cell_width_px, int cell_height_px) {
@@ -1466,7 +1543,7 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
     DrawOverlayText(layout.status_line.row, layout.status_line.col, layout.status_line.width,
                     status_msg, pal.error_fg, pal.card_bg, true, true);
     DrawOverlayText(layout.hint_line.row, layout.hint_line.col, layout.hint_line.width,
-                    "Tab: Next   Enter: Submit   Click: Select   Esc: Quit", pal.hint_fg,
+                    LogonCardFooterText(), pal.hint_fg,
                     pal.card_bg, false, true);
 
     if (focus == LogonControlId::handle) {
@@ -1481,6 +1558,9 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
   };
 
   auto refresh_controls = [&]() {
+    // Hide the cursor while the fields repaint so it does not sweep to the
+    // right edge of the box before being placed after the typed text.
+    SendRawRemote("\x1b[?25l");
     DrawInputField(layout.handle_field, handle, false, focus == LogonControlId::handle, pal);
     DrawInputField(layout.password_field, password, true, focus == LogonControlId::password, pal);
     if (show_sysop_pw && layout.sysop_password_field) {
@@ -1626,7 +1706,7 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
         show_sysop_pw = true;
         sysop_pw.clear();
         focus = LogonControlId::sysop_password;
-        status_msg = "Enter System Password (SY) to complete sysop logon.";
+        status_msg = std::string(SysopPasswordPromptText());
         draw_full_card();
         return std::nullopt;
       }
