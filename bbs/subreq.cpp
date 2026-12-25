@@ -35,7 +35,11 @@
 #include "sdk/net/networks.h"
 #include "sdk/net/subscribers.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -107,115 +111,97 @@ static void sub_req(uint16_t main_type, int tosys, const std::string& stype,
   bout.pausescr();
 }
 
-static constexpr short OPTION_AUTO = 0x0001;
-static constexpr short OPTION_NO_TAG = 0x0002;
-static constexpr short OPTION_GATED = 0x0004;
-static constexpr short OPTION_NETVAL = 0x0008;
-static constexpr short OPTION_ANSI = 0x0010;
-
-static int find_hostfor(const Network& net, const std::string& type, short* ui,
-                        char* description, short* opt) {
-  int rc = 0;
-
-  if (description) {
-    *description = 0;
+std::optional<subs_lst_entry_t> parse_subs_lst_line(const std::string& line) {
+  if (line.empty() || static_cast<unsigned char>(line.front()) <= ' ') {
+    return std::nullopt;
   }
-  *opt = 0;
+  constexpr std::string_view blank = " \t";
+  const std::string_view s{line};
+  const auto type_end = s.find_first_of(blank);
+  const auto host_start = s.find_first_not_of(blank, type_end);
+  if (host_start == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const auto host_end = s.find_first_of(blank, host_start);
+  if (host_end == std::string_view::npos || host_end + 1 == s.size()) {
+    return std::nullopt;
+  }
 
-  bool done = false;
-  for (int i = 0; i < 256 && !done; i++) {
-    std::filesystem::path fn;
-    if (i) {
-      fn = FilePath(net.dir, StrCat(SUBS_NOEXT, ".", i));
-    } else {
-      fn = FilePath(net.dir, StrCat(SUBS_LST));
+  subs_lst_entry_t e{};
+  e.stype = s.substr(0, type_end);
+  e.host = to_number<int16_t>(std::string(s.substr(host_start, host_end - host_start)));
+
+  auto rest = s.substr(host_end + 1);
+  const auto skip_blanks = [&] {
+    const auto n = std::min(rest.find_first_not_of(blank), rest.size());
+    rest.remove_prefix(n);
+    return n;
+  };
+  // With 4 or more blanks here the options column is empty.
+  if (skip_blanks() < 4) {
+    const auto options = rest.substr(0, rest.find_first_of(blank));
+    for (const auto c : options) {
+      switch (c) {
+      case 'T':
+        e.options |= OPTION_NO_TAG;
+        break;
+      case 'R':
+        e.options |= OPTION_AUTO;
+        break;
+      case 'G':
+        e.options |= OPTION_GATED;
+        break;
+      case 'N':
+        e.options |= OPTION_NETVAL;
+        break;
+      case 'A':
+        e.options |= OPTION_ANSI;
+        break;
+      default:
+        break;
+      }
     }
-    TextFile file(fn, "r");
+    rest.remove_prefix(options.size());
+    skip_blanks();
+  }
+  e.description = rest;
+  return e;
+}
+
+// Finds the entry for the sub type in the subs.lst files of net. If host is 0,
+// asks if each one found is the right one, otherwise it has to be for host.
+static std::optional<subs_lst_entry_t> find_hostfor(const Network& net, const std::string& type,
+                                                    int16_t host) {
+  for (auto i = 0; i < 256; i++) {
+    const std::string name = i ? StrCat(SUBS_NOEXT, ".", i) : SUBS_LST;
+    TextFile file(FilePath(net.dir, name), "r");
     if (!file) {
-      return rc;
+      return std::nullopt;
     }
-    char s[255];
-    while (!done && file.ReadLine(s, 160)) {
-      if (s[0] <= ' ') {
+    std::string line;
+    while (file.ReadLine(&line)) {
+      const auto entry = parse_subs_lst_line(line);
+      if (!entry || !iequals(entry->stype, type)) {
         continue;
       }
-      auto* ss = strtok(s, " \r\n\t");
-      if (!ss) {
-        continue;
-      }
-      if (!iequals(ss, type)) {
-        continue;
-      }
-      ss = strtok(nullptr, " \r\n\t");
-      if (!ss) {
-        continue;
-      }
-      auto h = to_number<short>(ss);
-      short o = 0;
-      ss = strtok(nullptr, "\r\n");
-      if (!ss) {
-        continue;
-      }
-      int i1 = 0;
-      while (*ss && ((*ss == ' ') || (*ss == '\t'))) {
-        ++ss;
-        ++i1;
-      }
-      if (i1 < 4) {
-        while (*ss && (*ss != ' ') && (*ss != '\t')) {
-          switch (*ss) {
-          case 'T':
-            o |= OPTION_NO_TAG;
-            break;
-          case 'R':
-            o |= OPTION_AUTO;
-            break;
-          case 'G':
-            o |= OPTION_GATED;
-            break;
-          case 'N':
-            o |= OPTION_NETVAL;
-            break;
-          case 'A':
-            o |= OPTION_ANSI;
-            break;
-          }
-          ++ss;
+      if (host) {
+        if (host == entry->host) {
+          return entry;
         }
-        while (*ss && ((*ss == ' ') || (*ss == '\t'))) {
-          ++ss;
-        }
+        continue;
       }
-      if (*ui) {
-        if (*ui == h) {
-          done = true;
-          *opt = o;
-          rc = h;
-          if (description) {
-            strcpy(description, ss);
-          }
-        }
-      } else {
-        bout.nl();
-        bout.print("Type: {}\r\n", type);
-        bout.print("Host: {}\r\n", h);
-        bout.print("Sub : {}\r\n", ss);
-        bout.nl();
-        bout.outstr("|#5Is this the sub you want? ");
-        if (bin.yesno()) {
-          done = true;
-          *ui = h;
-          *opt = o;
-          rc = h;
-          if (description) {
-            strcpy(description, ss);
-          }
-        }
+      bout.nl();
+      bout.print("Type: {}\r\n", type);
+      bout.print("Host: {}\r\n", entry->host);
+      bout.print("Sub : {}\r\n", entry->description);
+      bout.nl();
+      bout.outstr("|#5Is this the sub you want? ");
+      if (bin.yesno()) {
+        return entry;
       }
     }
   }
-
-  return rc;
+  return std::nullopt;
 }
 
 void sub_xtr_del(int n, int nn, int f) {
@@ -229,10 +215,8 @@ void sub_xtr_del(int n, int nn, int f) {
   const auto& net = a()->nets().at(xn.net_num);
 
   if (xn.host != 0 && valid_system(xn.host)) {
-    short opt;
-    const auto ok = find_hostfor(net, xn.stype, &xn.host, nullptr, &opt);
-    if (ok) {
-      if (opt & OPTION_AUTO) {
+    if (const auto entry = find_hostfor(net, xn.stype, xn.host)) {
+      if (entry->options & OPTION_AUTO) {
         bout.outstr("|#5Attempt automated drop request? ");
         if (bin.yesno()) {
           sub_req(main_type_sub_drop_req, xn.host, xn.stype, net);
@@ -399,19 +383,17 @@ bool sub_xtr_add(int n, int nn) {
     } while (!done && !a()->sess().hangup());
 
   } else {
-    char description[100];
-    short opt;
-    auto ok = find_hostfor(net, xnp.stype, &(xnp.host), description, &opt);
+    const auto entry = find_hostfor(net, xnp.stype, xnp.host);
 
-    if (!ok) {
+    if (entry) {
+      xnp.host = entry->host;
+    } else {
       bout.nl();
       bout.outstr("|#2Which system (number) is the host? ");
-      bin.input(description, 6);
-      xnp.host = to_number<uint16_t>(description);
-      description[0] = '\0';
+      xnp.host = to_number<uint16_t>(bin.input(6));
     }
-    if (!a()->subs().sub(n).desc[0]) {
-      a()->subs().sub(n).desc = description;
+    if (entry && a()->subs().sub(n).desc.empty()) {
+      a()->subs().sub(n).desc = entry->description;
     }
 
     if (xnp.host == net.sysnum) {
@@ -420,12 +402,12 @@ bool sub_xtr_add(int n, int nn) {
 
     if (xnp.host) {
       if (valid_system(xnp.host)) {
-        if (ok) {
-          if (opt & OPTION_NO_TAG) {
+        if (entry) {
+          if (entry->options & OPTION_NO_TAG) {
             a()->subs().sub(n).anony |= anony_no_tag;
           }
           bout.nl();
-          if (opt & OPTION_AUTO) {
+          if (entry->options & OPTION_AUTO) {
             bout.outstr("|#5Attempt automated add request? ");
             if (bin.yesno()) {
               sub_req(main_type_sub_add_req, xnp.host, xnp.stype, net);

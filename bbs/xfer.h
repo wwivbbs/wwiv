@@ -45,6 +45,14 @@ std::string file_mask();
 void listfiles();
 void nscandir(uint16_t nDirNum, bool& need_title, bool* abort);
 void nscanall();
+// Records that the user started an all-dirs (N) new file scan at daten.
+void record_new_file_scan(daten_t daten);
+// Session new file scan cutoff at logon: the stored nscan_daten, or, for a user
+// who has never run an all-dirs new file scan (nscan_daten == 0), 00:00:00 local time today.
+daten_t nscandate_for_logon(daten_t nscan_daten, daten_t now);
+// User's stored nscan_daten at logoff: the time of this session's all-dirs new
+// file scan if one was run, otherwise the stored value unchanged.
+daten_t nscan_daten_for_logoff(daten_t nscan_daten, bool scanned_files, daten_t scanned_daten);
 void searchall();
 int recno(const std::string& file_mask);
 int nrecno(const std::string& file_mask, int start_recno);
