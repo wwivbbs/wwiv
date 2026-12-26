@@ -18,6 +18,7 @@
 #ifndef INCLUDED_BBS_MSGBASE_H
 #define INCLUDED_BBS_MSGBASE_H
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include "common/message_editor_data.h"
@@ -56,9 +57,11 @@ public:
 
 bool ForwardMessage(uint16_t* user_number, uint16_t* system_number);
 [[nodiscard]] std::unique_ptr<wwiv::core::File> OpenEmailFile(bool allow_write);
-// Opens the mail with the SDK, or returns nullptr. Close it before waiting for the user, because
+// Opens the mail with the SDK, or returns nullptr. If another node has it open, this tries again a
+// few times, waiting for retry_delay in between. Close it before waiting for the user, because
 // other nodes can't open the mail until then.
-[[nodiscard]] std::unique_ptr<wwiv::sdk::msgapi::WWIVEmail> OpenEmailApi();
+[[nodiscard]] std::unique_ptr<wwiv::sdk::msgapi::WWIVEmail>
+OpenEmailApi(std::chrono::milliseconds retry_delay = std::chrono::seconds(9));
 // Returns false, after telling the user, when the mail could not be sent. Only local mail that
 // was sent uses the text in data.msg afterwards. Otherwise the caller must free it with
 // remove_link(), once no other mail needs it.

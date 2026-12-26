@@ -54,8 +54,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 static constexpr int NUM_ATTEMPTS_TO_OPEN_EMAIL = 5;
@@ -182,12 +184,34 @@ std::unique_ptr<File> OpenEmailFile(bool bAllowWrite) {
   return file;
 }
 
-std::unique_ptr<msgapi::WWIVEmail> OpenEmailApi() {
-  // Another node may have the file open for a while, so wait for it like OpenEmailFile does.
-  if (const auto file = OpenEmailFile(true); !file->IsOpen()) {
-    return {};
+std::unique_ptr<msgapi::WWIVEmail> OpenEmailApi(std::chrono::milliseconds retry_delay) {
+  const auto data_fn = FilePath(a()->config()->datadir(), EMAIL_DAT);
+  const auto text_fn = FilePath(a()->config()->msgsdir(), EMAIL_DAT);
+  if (!File::Exists(data_fn)) {
+    // Creates it. If that fails, there's nothing to wait for.
+    if (const auto file = OpenEmailFile(true); !file->IsOpen()) {
+      return {};
+    }
   }
-  return a()->msgapi_email()->OpenEmail();
+  // Another node may have the file open for a while, so wait for it like OpenEmailFile does.
+  // OpenEmail opens the files more than once, and another node can get in between, so only what it
+  // returns says whether the mail is open.
+  for (auto num = 0; num < NUM_ATTEMPTS_TO_OPEN_EMAIL; num++) {
+    if (num > 0) {
+      sleep_for(retry_delay);
+    }
+    if (auto mail = a()->msgapi_email()->OpenEmail(); mail && mail->is_open()) {
+      return mail;
+    }
+    // Waiting doesn't bring back a missing text file, or help if it's something else.
+    std::error_code ec;
+    if (File::Exists(text_fn) ? !std::filesystem::is_regular_file(text_fn, ec)
+                              : File(data_fn).length() > 0) {
+      return {};
+    }
+  }
+  LOG(ERROR) << "Unable to open the mail: " << data_fn;
+  return {};
 }
 
 bool sendout_email(EmailData& data) {
@@ -421,7 +445,8 @@ int num_pending(const std::vector<Recipient>& recipients, uint16_t user_number,
 }
 
 // Asks who else gets the mail, and adds them. The mail's own recipient is there already.
-void add_carbon_copies(std::vector<Recipient>& recipients) {
+// An anonymous mail can't be copied to a network, because packets always say who sent them.
+void add_carbon_copies(std::vector<Recipient>& recipients, bool anonymous) {
   bout.nl();
   bout.outstr("|#9Copy this mail to others? ");
   if (!bin.yesno()) {
@@ -446,6 +471,10 @@ void add_carbon_copies(std::vector<Recipient>& recipients) {
       if (!user_number && !system_number) {
         bout.outstr("Forwarded to unknown user.\r\n");
       }
+    }
+    if (anonymous && system_number) {
+      bout.outstr("\r\n|#6Anonymous mail can't be sent to another system.\r\n\n");
+      continue;
     }
     // The limits apply to every copy, even when the first mail is forced.
     if ((user_number || system_number) &&
@@ -473,8 +502,9 @@ std::string recipient_name(const Recipient& r) {
   return fmt::format("{}@{}{}", user, r.system_number, net);
 }
 
-// The lines that are added to a mail to show everyone who gets it.
-std::string recipients_text(const std::vector<Recipient>& recipients) {
+// The lines that are added to a mail to show everyone who gets it. show_first is false if the
+// sender may not know who the mail's own recipient is.
+std::string recipients_text(const std::vector<Recipient>& recipients, bool show_first) {
   // This counts the color codes too.
   constexpr auto max_line = 77;
   auto text = fmt::format("\003"
@@ -482,7 +512,7 @@ std::string recipients_text(const std::vector<Recipient>& recipients) {
                           "\003"
                           "6Original To: \003"
                           "1{}\r\n",
-                          recipient_name(recipients.front()));
+                          show_first ? recipient_name(recipients.front()) : ">UNKNOWN<");
   std::string line = "\003"
                      "6Carbon Copy: \003"
                      "1";
@@ -644,14 +674,14 @@ void email(const std::string& title, uint16_t user_number, uint16_t system_numbe
   std::vector<Recipient> recipients{{user_number, system_number, a()->net_num(),
                                      a()->network_name(), a()->net_email_name}};
   if (a()->IsCarbonCopyEnabled()) {
-    add_carbon_copies(recipients);
+    add_carbon_copies(recipients, (i & (anony_sender | anony_sender_da | anony_sender_pp)) != 0);
     if (recipients.size() > 1) {
       bout.outstr("|#9Show Recipients in message? ");
       if (bin.yesno()) {
         while (data.text.ends_with(wwiv::local::io::CZ)) {
           data.text.pop_back();
         }
-        data.text += recipients_text(recipients);
+        data.text += recipients_text(recipients, an);
       }
     }
   }

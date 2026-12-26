@@ -66,6 +66,9 @@ public:
 
   bool Close();
 
+  /** False if the mail could not be opened, such as when another node has it open. */
+  [[nodiscard]] bool is_open() const noexcept { return open_; }
+
   bool AddMessage(EmailData& data);
 
   /**
