@@ -85,7 +85,10 @@ std::optional<File> Type2Text::OpenMessageFile() const {
   // a()->status_manager()->reload_status();
 
   File message_file(path_);
-  if (!message_file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile)) {
+  if (const auto r =
+          message_file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+      !r) {
+    LOG(ERROR) << "Unable to open " << message_file << ": " << r.error().message();
     return std::nullopt;
   }
   return message_file;
