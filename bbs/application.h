@@ -439,7 +439,6 @@ public:
 
   // TODO(rushfan): All of these are moved from vars.h.
   // Figure out a better way
-  bool emchg_{false};
   bool no_hangup_{false};
   int modem_speed_{38400};
 

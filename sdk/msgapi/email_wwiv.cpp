@@ -254,21 +254,27 @@ bool WWIVEmail::reread_email_header(int email_number, mailrec& m) {
   return true;
 }
 
-bool WWIVEmail::set_has_attachment(int email_number, mailrec& m, bool attached) {
+bool WWIVEmail::change_status(int email_number, mailrec& m, uint8_t add, uint8_t remove) {
   auto current = m;
   if (!reread_email_header(email_number, current)) {
     return false;
   }
-  if (attached) {
-    current.status |= status_file;
-  } else {
-    current.status &= ~status_file;
-  }
+  current.status |= add;
+  current.status &= ~remove;
   if (!mail_file_.Write(email_number, &current)) {
     return false;
   }
   m = current;
   return true;
+}
+
+bool WWIVEmail::set_has_attachment(int email_number, mailrec& m, bool attached) {
+  return attached ? change_status(email_number, m, status_file, 0)
+                  : change_status(email_number, m, 0, status_file);
+}
+
+bool WWIVEmail::add_status(int email_number, mailrec& m, uint8_t status) {
+  return change_status(email_number, m, status, 0);
 }
 
 /** Deletes an email by number */

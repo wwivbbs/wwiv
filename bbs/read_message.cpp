@@ -431,6 +431,10 @@ static int legacy_display_header_text(Type2MessageData& msg) {
   }
   bout.print("|#9Subj|#7: |#{}{}\r\n", a()->GetMessageColor(), msg.title);
   num_header_lines++;
+  if (!msg.source_verified.empty()) {
+    bout.print("|#4-=> {}\r\n", msg.source_verified);
+    num_header_lines++;
+  }
 
   if (!msg.from_sys_name.empty()) {
     bout.print("|#9 Sys|#7: |#1{:<35.35}", msg.from_sys_name);

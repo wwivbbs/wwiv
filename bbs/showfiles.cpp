@@ -26,6 +26,7 @@
 #include "core/strings.h"
 #include "core/wwivport.h"
 #include "fmt/printf.h"
+#include <algorithm>
 #include <string>
 
 using namespace wwiv::core;
@@ -47,9 +48,10 @@ void show_files(const char *file_name, const char *directory_name) {
 #endif
   const auto stripped_fn = ToStringLowerCase(stripfn(file_name));
   const auto s = fmt::sprintf("|#7[|17|15 FileSpec: %s    Dir: %s%s |16|#7]", stripped_fn, drive, direc);
-  int i = (a()->user()->screen_width() - 1) / 2 - size_without_colors(s) / 2;
+  // The directory may be wider than the screen.
+  int i = std::max(0, (a()->user()->screen_width() - 1) / 2 - size_without_colors(s) / 2);
   bout.print("|#7{}{}", std::string(i, c), s);
-  i = a()->user()->screen_width() - 1 - i - size_without_colors(s);
+  i = std::max(0, a()->user()->screen_width() - 1 - i - size_without_colors(s));
   bout.print("|#7{}", std::string(i, c));
 
   auto full_pathname = FilePath(directory_name, ToStringLowerCase(stripfn(file_name)));

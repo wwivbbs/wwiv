@@ -18,12 +18,14 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 ### Cleanups
 
 - [ ] Make a SideMenu class so we don't need statics in the `side_menu` method.
-- [ ] Redo `readmail(...)`. It's a friggin mess. (See `todo-claude.md` #1, email.)
+- [ ] Redo `readmail(...)`. It's a friggin mess. (It no longer reads the mail file itself, and forwarding is a function of its own, but the rest is still one big loop.)
 - [ ] Make a nightly event, or fix the check for mail forwarded to a deleted user, and then fix that.
 
 ### Email bugs
 
 - [ ] Deleting mail in the sysop's mail reader never ends if the mail's attached file isn't in `attach.dat`, because the loop doesn't look at what it read. (`mailr` in `sysopf.cpp`, which has no tests yet)
+- [ ] Downloading mail in a QWK packet with the option to delete it leaves the mail's attached files behind, where nobody can get at them.
+- [ ] Nothing sets `status_source_verified` on incoming mail, so the mail reader shows "Source Verified" only for mail that the 4.x network software saved. That software ran `DE<method>.EXE` to check the signature of a packet with a `method`, rejected the packet if that failed, and otherwise saved `nh.method` as the type. 5.x has no such check: `read_packet` in `sdk/net/packets.cpp` just skips the signature of method 1. Check signatures first, and only then set the flag in `handle_email` (`network2/email.cpp`), since anyone can send a packet with a `method`.
 
 ### `wwivutil fix` checks to add
 
@@ -108,6 +110,12 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, all of it if the user leaves mail out of packets, and multi-mail, which was never put in. (#1931)
+- [x] A BBS without networks couldn't reply to local mail ("Deleted network."), and forwarded mail wasn't from its author. (#1931)
+- [x] The number picked from the list of new mail at logon was ignored. (#1931)
+- [x] Purging mail in the mail reader left the attached files behind. (#1931)
+- [x] A form letter told the sender who the anonymous receiver of their mail is. (#1931)
+- [x] `show_files` threw an exception if the directory was wider than the screen, and the mail reader never found form letters with lower case names on Linux. (#1931)
 - [x] Mail with too many carbon copies for one line hung the node if the recipients were shown in it. (#1928)
 - [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#1925)
 - [x] A file that a caller uploaded was never attached to mail. (#1925)
