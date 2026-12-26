@@ -33,6 +33,7 @@
 #include "core/datetime.h"
 #include "core/file.h"
 #include "core/inifile.h"
+#include "core/log.h"
 #include "core/scope_exit.h"
 #include "core/stl.h"
 #include "core/strings.h"
@@ -853,7 +854,12 @@ void chat_room() {
     bout.pausescr();
     return;
   }
-  ChatRoom room(*a(), bout, bin, ChatConfig(ini),
-                load_irc_bridge_config(IniFile(ini.path(), "IRC")));
+  ChatConfig config(ini);
+  auto irc = load_irc_bridge_config(IniFile(ini.path(), "IRC"));
+  if (irc.enabled && !config.HasChannel(irc.chat_channel)) {
+    LOG(ERROR) << "chat.ini links chat channel " << irc.chat_channel
+               << " to IRC, but that channel doesn't have a name.";
+  }
+  ChatRoom room(*a(), bout, bin, std::move(config), std::move(irc));
   room.Run();
 }

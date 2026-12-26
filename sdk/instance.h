@@ -228,9 +228,6 @@ public:
    */
   [[nodiscard]] int loc_code() const noexcept;
 
-  /**
-   * Is the caller in a numbered channel
-   */
   /** Is it in a channel of multi-user chat? */
   [[nodiscard]] bool in_channel() const noexcept;
 
