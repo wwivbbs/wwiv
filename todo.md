@@ -109,12 +109,12 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
-- [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, or all of it if the user leaves mail out of packets. (#PRNUM)
-- [x] A BBS without networks couldn't reply to local mail ("Deleted network."), and forwarded mail wasn't from its author. (#PRNUM)
-- [x] The number picked from the list of new mail at logon was ignored. (#PRNUM)
-- [x] Purging mail in the mail reader left the attached files behind. (#PRNUM)
-- [x] A form letter told the sender who the anonymous receiver of their mail is. (#PRNUM)
-- [x] `show_files` threw an exception if the directory was wider than the screen, and the mail reader never found form letters with lower case names on Linux. (#PRNUM)
+- [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, or all of it if the user leaves mail out of packets. (#1931)
+- [x] A BBS without networks couldn't reply to local mail ("Deleted network."), and forwarded mail wasn't from its author. (#1931)
+- [x] The number picked from the list of new mail at logon was ignored. (#1931)
+- [x] Purging mail in the mail reader left the attached files behind. (#1931)
+- [x] A form letter told the sender who the anonymous receiver of their mail is. (#1931)
+- [x] `show_files` threw an exception if the directory was wider than the screen, and the mail reader never found form letters with lower case names on Linux. (#1931)
 - [x] Mail with too many carbon copies for one line hung the node if the recipients were shown in it. (#1928)
 - [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#1925)
 - [x] A file that a caller uploaded was never attached to mail. (#1925)

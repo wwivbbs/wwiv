@@ -51,7 +51,7 @@ The way out is already started: `common/context.h` defines `Context` and `Sessio
 
 ### 1. `bbs/` duplicates the data layer that `sdk/` already provides
 
-- [x] `readmail.cpp` and `qwk_email.cpp` use `WWIVEmail` through a new `MailList`, which finds mail again when another node moved it. (#PRNUM)
+- [x] `readmail.cpp` and `qwk_email.cpp` use `WWIVEmail` through a new `MailList`, which finds mail again when another node moved it. (#1931)
 - [x] Sending mail in `email.cpp` adds the record through `WWIVEmail::AddRecord`, and builds the list of carbon copies before it saves the text, so `lineadd` is gone. `OpenEmailApi` tries all of `WWIVEmail`'s opens again when another node has the mail open, because waiting only for the first one lost mail. Carbon copies no longer reveal an anonymous recipient, and anonymous mail can't be copied to a network, because packets always name the sender. (#1928)
 - [x] `attach.cpp` uses `WWIVEmail`, and the new `sdk/msgapi/email_attachments.h` for `attach.dat`. `misccmd.cpp` and `sysopf.cpp` still read `attach.dat` directly. (#1925)
 - [x] `multmail.cpp` sends through `WWIVEmail::AddMultiMail` instead of writing `mailrec` itself. (#1921)
