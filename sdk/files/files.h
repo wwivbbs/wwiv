@@ -107,6 +107,9 @@ public:
   bool Load();
   // Saves all changes to Disk. Note that extended
   // description changes happen immediately.
+  // Only the changes made here since the last Load or Save are applied to what's
+  // on disk now, so what other nodes changed meanwhile is kept. This object
+  // doesn't show those until the next Load, so file numbers stay the same.
   bool Save();
   // Saves (if dirty and open) and marks this file areas as closed.
   bool Close();
@@ -163,6 +166,17 @@ public:
 protected:
   bool ValidateFileNum(const FileRecord& f, int num);
 
+  // One change that hasn't been saved yet.
+  struct Change {
+    // The record as it was here, or nullopt for a new file.
+    std::optional<uploadsrec> before;
+    // The new record, or nullopt for a deleted file.
+    std::optional<uploadsrec> after;
+    // Set only when the area was sorted.
+    std::optional<FileAreaSortType> sort;
+  };
+  static void ApplyChange(std::vector<uploadsrec>& files, const Change& change);
+
   // Not owned.
   FileApi* api_;
   const std::filesystem::path data_directory_;
@@ -173,6 +187,9 @@ protected:
   bool dirty_{false};
   bool open_{false};
   std::vector<uploadsrec> files_;
+  std::vector<Change> changes_;
+  // set_raw_files was called, so Save writes files_ over what's on disk.
+  bool replace_all_{false};
 
   std::unique_ptr<FileAreaHeader> header_;
   std::unique_ptr<FileAreaExtendedDesc> ext_desc_;
