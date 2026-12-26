@@ -36,7 +36,7 @@ submodules are present.
 * fork: https://github.com/wwivbbs/cryptlib
 * upstream: https://github.com/cryptlib/cryptlib
 * license: see `cryptlib/COPYING`
-* Provides SSH support when `WWIV_SSH_CRYPTLIB` is on. On Windows the
+* Provides SSH support when `WWIV_SSH` is `cryptlib` (the default). On Windows the
   prebuilt `cl32.lib`/`cl32.dll` that ship with cryptlib are used; elsewhere
   it is built with its own makefile. The CMake setup is in
   `cmake/Cryptlib.cmake`, outside the submodule.

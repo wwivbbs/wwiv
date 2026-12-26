@@ -246,8 +246,8 @@ void Application::CreateComm(unsigned int nHandle, unsigned int /* parent_pid*/,
                              CommunicationType type) {
   switch (type) {
   case CommunicationType::SSH: {
-#ifdef WWIV_HAS_SSH_CRYPTLIB
-    const auto key_fn = FilePath(config_->datadir(), "wwiv.key");
+#ifdef WWIV_HAS_SSH
+    const auto key_fn = FilePath(config_->datadir(), wwiv::bbs::Key::FILENAME);
     const File key_file(key_fn);
     const auto system_password = config()->system_password();
     wwiv::bbs::Key key(key_fn.string(), system_password);

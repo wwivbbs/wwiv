@@ -128,6 +128,7 @@ cmake | 3.21 or later (3.22 or later on arm64/aarch64)
 ninja-build | 1.8 or later
 g++ | 14 or later (`build-essential` on Debian/Ubuntu)
 make | used to build cryptlib
+perl | only for `WWIV_SSH=libssh`, to build OpenSSL
 ncurses | `libncurses-dev`, `ncurses-devel`, etc. depending on your distro
 zlib | `zlib1g-dev` or `zlib-devel` depending on your distro
 pkg-config, zip | used by the build and packaging
@@ -231,11 +232,27 @@ are working on also helps, e.g. `cmake --build --preset linux-debug --target bbs
   the *x86* Native Tools prompt, not the x64 one. Then delete
   `_build/<preset>` and configure again.
 * **Problems with cryptlib**: cryptlib is only used for SSH support in the BBS.
-  You can build without it by turning it off when you configure, e.g.
-  `cmake --preset windows-x86-debug -DWWIV_SSH_CRYPTLIB=OFF` (or
-  `cmake --preset linux-debug -DWWIV_SSH_CRYPTLIB=OFF`). Everything else builds
+  You can build without SSH by turning it off when you configure, e.g.
+  `cmake --preset windows-x86-debug -DWWIV_SSH=off` (or
+  `cmake --preset linux-debug -DWWIV_SSH=off`). Everything else builds
   and works as normal; the BBS just won't accept SSH connections. On Linux this
   also skips the cryptlib `make` step.
+
+### SSH library
+
+The `WWIV_SSH` setting picks the library that the BBS uses for SSH:
+
+Value | What it does
+----- | ------------
+`cryptlib` | The default. Uses the `deps/cryptlib` submodule.
+`libssh` | Uses [libssh](https://www.libssh.org) and OpenSSL, which vcpkg builds the first time you configure. This takes several minutes.
+`off` | No SSH.
+
+The `windows-x86-debug-libssh` and `linux-debug-libssh` presets are the debug
+presets with `WWIV_SSH=libssh`. They build in their own directories, so you can
+keep both. The two libraries can't read each other's key files, so a libssh
+build makes its own host key, `wwiv_ssh.key`, next to cryptlib's `wwiv.key`.
+SSH clients that have called the board before will warn that its key changed.
 
 ## Building on ChromeOS/ChromeBook 
 
