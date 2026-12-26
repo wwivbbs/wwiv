@@ -73,7 +73,9 @@ chat_line_t to_chat_line(const irc_chat_line_t& line) {
 
 void send_to_chat_channel(const Config& config, int channel, const chat_line_t& line) {
   if (!File::Exists(chat_channel_lock_file(config.root_directory(), channel))) {
-    send_chat_line(config, channel, line);
+    // Read each time, since the BBS uses changes to it without restarting wwivd.
+    const IniFile ini(FilePath(config.root_directory(), CHAT_INI), "CHAT");
+    send_chat_line(config, channel, line, chat_history_lines(ini, channel));
   }
 }
 

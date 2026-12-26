@@ -23,6 +23,9 @@ What's New in WWIV 5.10.0 (2026)
   are "/agree Rob" instead of "agree Rob".  Get the new chat.msg from
   gfiles.zip.  C1, C2, etc. in chat.ini are no longer used, since each person
   has their own color now.
++ Each channel in multi-user chat keeps its last 200 lines.  You see the last
+  few when you enter it, and /history shows more.  HISTORY_LINES in chat.ini
+  changes how many are kept, and 0 turns it off.
 * Multi-user chat shows the time, your own lines, and what others say while
   you're still typing.
 ! Every display file (gfiles, menu sets, and menus) can now have random
@@ -215,6 +218,11 @@ What's New in WWIV 5.10.0 (2026)
 ! Linux: the SSH server now offers aes128-ctr/aes256-ctr, so current
   OpenSSH clients connect without enabling legacy CBC ciphers (-c aes128-cbc).
   Windows still uses cryptlib's prebuilt DLL, which only offers CBC.
++ The BBS can be built with libssh in place of cryptlib for SSH (configure
+  with -DWWIV_SSH=libssh). cryptlib is still the default. SyncTERM 1.9
+  can log on to a libssh build without a saved password, which cryptlib
+  doesn't allow. A libssh build makes a new host key (wwiv_ssh.key), so
+  SSH clients will warn callers that the BBS's key has changed.
 ! Windows: NetFoss is no longer included with WWIV, since antivirus
   programs often flag it as malware (a false positive). If you use
   NetFoss doors, download NETF125.ZIP from the WWIV source tree (its

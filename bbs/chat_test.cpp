@@ -23,11 +23,13 @@
 #include "common/common_events.h"
 #include "common/input.h"
 #include "common/output.h"
+#include "core/datetime.h"
 #include "core/eventbus.h"
 #include "core/file.h"
 #include "core/os.h"
 #include "core/strings.h"
 #include "core/textfile.h"
+#include "fmt/format.h"
 #include "sdk/chat_line.h"
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
@@ -634,6 +636,90 @@ TEST_F(ChatRoomTest, Action_OtherPercentSigns) {
   actions_ = "NUM_ACTIONS = 1\r\n1A = 0\r\n1B = AGREE\r\n1F = %s agrees 100% %s%n\r\n";
   Chat({"/agree"});
   EXPECT_EQ(Lines{"* Alice agrees 100% %n"}, Sent(1));
+}
+
+TEST_F(ChatRoomTest, History_IsShownWhenEntering) {
+  helper.user()->set_flag(User::flag_ansi);
+  Chat({"one", "/me waves", "/msg 1 secret", "/join 2", "elsewhere"});
+  const auto out = Chat({});
+  EXPECT_TRUE(Has(out, "<Alice> one")) << out;
+  EXPECT_TRUE(Has(out, "* Alice waves")) << out;
+  EXPECT_FALSE(Has(out, "secret")) << out;
+  EXPECT_FALSE(Has(out, "elsewhere")) << out;
+  EXPECT_FALSE(Has(out, "joined")) << out;
+}
+
+TEST_F(ChatRoomTest, History_Command) {
+  for (auto i = 10; i < 40; i++) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, 1, "Rob", chat_source_t::local, StrCat("line", i)},
+                   200);
+  }
+  auto out = Chat({});
+  EXPECT_FALSE(Has(out, "line29")) << out;
+  EXPECT_TRUE(Has(out, "line30")) << out;
+  out = Chat({"/history 20"});
+  EXPECT_FALSE(Has(out, "line19")) << out;
+  EXPECT_TRUE(Has(out, "line20")) << out;
+  for (const auto* args : {"x", "0", "-1"}) {
+    EXPECT_TRUE(Has(Chat({StrCat("/history ", args)}), "Say how many lines")) << args;
+  }
+  EXPECT_TRUE(Has(Chat({"/join 2", "/history"}), "Nothing has been said here yet"));
+}
+
+TEST_F(ChatRoomTest, History_Off) {
+  // Still in the [CHAT] section.
+  actions_ += "HISTORY_LINES = 0\r\n";
+  const auto out = Chat({"hello", "/history"});
+  EXPECT_TRUE(Has(out, "This channel doesn't keep a history")) << out;
+  EXPECT_FALSE(Has(out, "Nothing has been said here yet")) << out;
+}
+
+TEST_F(ChatRoomTest, History_ShowsTheDate) {
+  const auto send = [](daten_t when, const std::string& text) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, when, "Rob", chat_source_t::local, text}, 200);
+  };
+  const auto old = date_to_daten("03/04/20");
+  send(old, "one");
+  send(old, "two");
+  send(daten_t_now(), "three");
+  const auto out = Chat({});
+  const auto date = out.find("03/04/2020");
+  ASSERT_NE(std::string::npos, date) << out;
+  EXPECT_LT(date, out.find("<Rob> one")) << out;
+  EXPECT_EQ(std::string::npos, out.find("03/04/2020", date + 1)) << out;
+  const auto today = out.find(DateTime::now().to_string("%m/%d/%Y"));
+  EXPECT_LT(out.find("<Rob> two"), today) << out;
+  EXPECT_LT(today, out.find("<Rob> three")) << out;
+}
+
+// It would take a key from what the caller types, and be drawn after each line.
+TEST_F(ChatRoomTest, History_DoesNotPause) {
+  helper.user()->set_flag(User::flag_ansi | User::pauseOnPage);
+  helper.sess().num_screen_lines(15);
+  for (auto day = 1; day <= 10; day++) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, date_to_daten(fmt::format("03/{:02}/20", day)),
+                    "Rob", chat_source_t::local, "hi"},
+                   200);
+  }
+  const auto out = Chat({"first words"});
+  EXPECT_FALSE(Has(out, "More?")) << out;
+  EXPECT_TRUE(Has(out, "<Alice> first words")) << out;
+}
+
+// It was sent after Alice entered, but before the history was read.
+TEST_F(ChatRoomTest, History_LineIsNotShownTwice) {
+  Listen();
+  const chat_line_t line{chat_line_type_t::message, daten_t_now(), "Carol", chat_source_t::local,
+                         "only once"};
+  ASSERT_TRUE(send_chat_line_to_node(*a()->config(), 42, line, 13, 3));
+  send_chat_line(*a()->config(), 1, line, 200);
+  const auto out = Chat({"hi"});
+  const auto first = out.find("only once");
+  ASSERT_NE(std::string::npos, first) << out;
+  EXPECT_EQ(std::string::npos, out.find("only once", first + 1)) << out;
 }
 
 TEST_F(ChatRoomTest, Messages_FromOutsideOfChat) {

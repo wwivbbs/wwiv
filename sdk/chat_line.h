@@ -21,8 +21,14 @@
 #include "core/datetime.h"
 #include "sdk/config.h"
 
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
+
+namespace wwiv::core {
+class IniFile;
+}
 
 /*
  * A line of multi-user chat. It's data, not finished text, so that each
@@ -69,9 +75,24 @@ std::optional<chat_line_t> chat_line_from_json(const std::string& json);
 bool send_chat_line_to_node(const Config& config, int node, const chat_line_t& line,
                             int from_user = 0, int from_node = 0);
 
-/** Sends line to every node in the chat channel, except for from_node. */
-void send_chat_line(const Config& config, int channel, const chat_line_t& line, int from_user = 0,
-                    int from_node = 0);
+/**
+ * Sends line to every node in the chat channel, except for from_node. Also adds
+ * it to the channel's history, which keeps the last history_lines. Notices, and
+ * what's said while the channel is secured, aren't kept.
+ */
+void send_chat_line(const Config& config, int channel, const chat_line_t& line, int history_lines,
+                    int from_user = 0, int from_node = 0);
+
+/** While this file exists, the chat channel is secured, and is private to those in it. */
+std::filesystem::path chat_channel_lock_file(const std::filesystem::path& bbsdir, int channel);
+
+/** How many lines to keep for channel. 0 is none. ini is the [CHAT] section of chat.ini. */
+int chat_history_lines(const wwiv::core::IniFile& ini, int channel);
+
+std::filesystem::path chat_history_file(const Config& config, int channel);
+
+/** The last lines said in channel, up to max of them, oldest first. */
+std::vector<chat_line_t> read_chat_history(const Config& config, int channel, int max);
 
 } // namespace wwiv::sdk
 
