@@ -73,8 +73,9 @@ void signal_handler(int mysignal) {
     break;
   case SIGINT:
   case SIGTERM:
-    if (request_exit()) {
-      // Asked twice: stop waiting for the callers to be hung up.
+    // The second time, wwivd stops waiting for the callers to finish.
+    if (request_exit() >= 2) {
+      // Asked again: stop waiting for them to be hung up too.
       signal(mysignal, SIG_DFL);
       raise(mysignal);
     }

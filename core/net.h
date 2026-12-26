@@ -163,6 +163,8 @@ class SocketSet final {
 public:
   SocketSet();
   explicit SocketSet(int timeout_seconds);
+  SocketSet(const SocketSet&) = delete;
+  SocketSet& operator=(const SocketSet&) = delete;
   /**
    * timeout is how long each select waits, so also how long Run takes to
    * notice exit_signal. Zero waits forever (exit_signal is then only seen
@@ -190,6 +192,9 @@ public:
    * returning false on error or true of signaled to exit.
    */
   bool Run(std::atomic<bool>& exit_signal);
+
+  /** Stops listening, so new connections are refused. */
+  void close();
 
 private:
   /** Runs the select/accept/execute loops once, returning false on error. */

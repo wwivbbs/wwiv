@@ -61,12 +61,6 @@ void signal_handler(int mysignal) {
     signal(mysignal, SIG_DFL);
     raise(mysignal);
   } break;
-  // Interrupts
-  case SIGINT: {
-    std::cerr << "SIGINT: " << mysignal << std::endl;
-    request_exit();
-    // call default handler
-  } break;
   default: {
     std::cerr << "Unknown signal: " << mysignal << std::endl;
   }
@@ -87,9 +81,9 @@ static BOOL WINAPI WWIVDConsoleHandlerRoutine(_In_ DWORD dwCtrlType) {
   const auto* name =
       dwCtrlType < std::size(consoleHandlerNames) ? consoleHandlerNames[dwCtrlType] : "???";
   std::cerr << "WWIVDConsoleHandlerRoutine: " << name << " (" << dwCtrlType << ")" << std::endl;
-  if (request_exit()) {
-    // Already asked to exit once and still running: let the default
-    // handler end the process.
+  // The second time, wwivd stops waiting for the callers to finish.
+  if (request_exit() >= 2) {
+    // Asked again and still running: let the default handler end the process.
     return FALSE;
   }
   return TRUE;
@@ -99,9 +93,9 @@ void BeforeStartServer() {
   // Not the best place, but this works.
   InitializeSockets();
   signal(SIGTERM, signal_handler);
-  signal(SIGINT, signal_handler);
 
-  // Set the console handler.
+  // Set the console handler, which also gets Ctrl-C. A SIGINT handler as well
+  // would keep the third Ctrl-C from ending wwivd.
   if (!SetConsoleCtrlHandler(WWIVDConsoleHandlerRoutine, TRUE)) {
     LOG(WARNING) << "SetConsoleCtrlHandler failed";
   }
