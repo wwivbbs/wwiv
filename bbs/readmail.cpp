@@ -52,6 +52,7 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/printf.h"
+#include "local_io/keycodes.h"
 #include "local_io/wconstants.h"
 #include "sdk/filenames.h"
 #include "sdk/names.h"
@@ -361,7 +362,6 @@ void readmail(bool newmail_only) {
   int i1, curmail = 0;
   bool done;
   mailrec m{};
-  mailrec m1{};
   char ch;
   filestatusrec fsr{};
 
@@ -428,7 +428,10 @@ void readmail(bool newmail_only) {
     bout.outstr("|#9(|#2Q|#9=|#2Quit|#9, |#2Enter|#9=|#2First Message|#9) \r\n");
     bout.outstr("|#9Enter message number: ");
     const auto res = bin.input_number_hotkey(curmail + 1, {'Q'}, curmail + 1, mw, true);
-    if (res.key == 'Q') { 
+    if (res.key == 'Q') {
+      // input_number_hotkey() does not echo the hotkey or move to a new line,
+      // so end the prompt line before returning to the menu.
+      bout.nl();
       return;
     }
     if (res.num > 0 && !newmail_only) {
@@ -489,28 +492,32 @@ void readmail(bool newmail_only) {
         // We need to get the full header before that and pass it into this
         // method to display it.
 
-        // TODO(rushfan): Should we fail here vs. value_or? I don't see any graceful way to do that.
-        auto msg = read_type2_message(&m.msg, m.anony & 0x0f, readit ? true : false, "email",
-                                      nFromSystem, nFromUser)
-                       .value_or(Type2MessageData{});
+        auto o = read_type2_message(&m.msg, m.anony & 0x0f, readit ? true : false, "email",
+                                    nFromSystem, nFromUser);
+        if (!o) {
+          // Leave it unread, so it stays in the new mail list.
+          bout.outstr("\r\n|#6Unable to read this message.\r\n");
+        } else {
+          auto& msg = o.value();
 
-        msg.message_area = "Personal E-Mail";
-        msg.title = m.title;
-        msg.message_number = curmail + 1;
-        msg.total_messages = mw;
-        // We set this to false since we do *not* want to use the
-        // command handling from the full screen reader.
-        msg.use_msg_command_handler = false;
-        if (a()->current_net().type == network_type_t::ftn) {
-          // Set email name to be the to address.
-          // This is also done above in grab_user_name, but we should stop using
-          // a()->net_email_name
-          a()->net_email_name = msg.from_user_name;
-        }
-        int fake_msgno = -1;
-        display_type2_message(fake_msgno, msg, &next);
-        if (!(m.status & status_seen)) {
-          read_same_email(mloc, mw, curmail, m, false, status_seen);
+          msg.message_area = "Personal E-Mail";
+          msg.title = m.title;
+          msg.message_number = curmail + 1;
+          msg.total_messages = mw;
+          // We set this to false since we do *not* want to use the
+          // command handling from the full screen reader.
+          msg.use_msg_command_handler = false;
+          if (a()->current_net().type == network_type_t::ftn) {
+            // Set email name to be the to address.
+            // This is also done above in grab_user_name, but we should stop using
+            // a()->net_email_name
+            a()->net_email_name = msg.from_user_name;
+          }
+          int fake_msgno = -1;
+          display_type2_message(fake_msgno, msg, &next);
+          if (!(m.status & status_seen)) {
+            read_same_email(mloc, mw, curmail, m, false, status_seen);
+          }
         }
       }
       found = false;
@@ -547,7 +554,6 @@ void readmail(bool newmail_only) {
 
     do {
       char mnu[81];
-      int delme;
       std::string allowable;
       write_inst(INST_LOC_RMAIL, 0, INST_FLAGS_NONE);
       auto [net, nn] = network_and_num(m);
@@ -597,7 +603,6 @@ void readmail(bool newmail_only) {
         bout.outstr("\r\nMail got deleted.\r\n\n");
         ch = 'R';
       }
-      delme = 0;
       switch (ch) {
         int num_mail1;
         int num_mail;
@@ -783,7 +788,13 @@ void readmail(bool newmail_only) {
               p.status |= status_pending_net;
             }
             p.msg.storage_type = static_cast<uint8_t>(a()->current_sub().storage_type);
-            savefile(b, &(p.msg), a()->current_sub().filename);
+            if (!savefile(b, &(p.msg), a()->current_sub().filename)) {
+              bout.outstr("\r\n|#6Unable to save the message to that sub.\r\n\n");
+              close_sub();
+              tmp_disable_conf(false);
+              iscan(a()->current_user_sub_num());
+              break;
+            }
             a()->status_manager()->Run([&](Status& status) {
               p.qscan = status.next_qscanptr();
             });
@@ -917,56 +928,44 @@ void readmail(bool newmail_only) {
             if (ok_to_mail(un, sn, false)) {
               bout.print("|#5Forward to {}? ", fwd_email_name);
               if (bin.yesno()) {
-                auto file = OpenEmailFile(true);
-                if (!file->IsOpen()) {
-                  break;
+                {
+                  auto file = OpenEmailFile(false);
+                  if (!file->IsOpen()) {
+                    break;
+                  }
+                  file->Seek(mloc[curmail].index * sizeof(mailrec), File::Whence::begin);
+                  file->Read(&m, sizeof(mailrec));
                 }
-                file->Seek(mloc[curmail].index * sizeof(mailrec), File::Whence::begin);
-                file->Read(&m, sizeof(mailrec));
                 if (!same_email(mloc[curmail], m)) {
                   bout.outstr("Error, mail moved.\r\n");
                   break;
                 }
                 bout.outstr("|#5Delete this message? ");
-                if (bin.yesno()) {
-                  if (m.status & status_file) {
-                    delete_attachment(m.daten, 0);
-                  }
-                  delme = 1;
-                  m1.touser = 0;
-                  m1.tosys = 0;
-                  m1.daten = 0xffffffff;
-                  m1.msg.storage_type = 0;
-                  m1.msg.stored_as = 0xffffffff;
-                  file->Seek(mloc[curmail].index * sizeof(mailrec), File::Whence::begin);
-                  file->Write(&m1, sizeof(mailrec));
-                } else {
-                  std::string b;
-                  if (auto o = readfile(&(m.msg), "email")) {
-                    savefile(o.value(), &(m.msg), "email");
-                  }
-                }
-                m.status |= status_forwarded;
-                m.status |= status_seen;
-                file->Close();
-
-                auto net_num = a()->net_num();
+                const auto delete_original = bin.yesno();
                 const auto fwd_user_name =
                     a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
-                auto s = fmt::sprintf("\r\nForwarded to %s from %s.", fwd_email_name, fwd_user_name);
+                // The forwarded mail always gets its own copy of the text. The original
+                // isn't changed, and is deleted only once the forward has been sent.
+                auto o = readfile(&(m.msg), "email");
+                if (o) {
+                  auto& text = o.value();
+                  while (!text.empty() && text.back() == wwiv::local::io::CZ) {
+                    text.pop_back();
+                  }
+                  text += fmt::format("\r\nForwarded to {} from {}.\r\n", fwd_email_name,
+                                      fwd_user_name);
+                  text.push_back(wwiv::local::io::CZ);
+                }
+                if (!o || !savefile(o.value(), &(m.msg), "email")) {
+                  bout.outstr("|#6Unable to copy the message, so it was not forwarded.\r\n");
+                  break;
+                }
+                const auto original_daten = m.daten;
+                const auto had_attachment = (m.status & status_file) != 0;
+                m.status |= status_forwarded;
+                m.status |= status_seen;
 
-                set_net_num(nn);
-                net = a()->nets()[nn];
-                lineadd(&m.msg, s, "email");
-                s = StrCat(fwd_user_name, " forwarded your mail to ", fwd_email_name);
-                if (!(m.status & status_source_verified)) {
-                  ssm(m.fromuser, m.fromsys, &net) << s;
-                }
-                set_net_num(net_num);
-                s = StrCat("Forwarded mail to ", fwd_email_name);
-                if (delme) {
-                  a()->user()->email_waiting(a()->user()->email_waiting() - 1);
-                }
+                auto net_num = a()->net_num();
                 bout.outstr("Forwarding: ");
                 ::EmailData email;
                 email.title = m.title;
@@ -975,19 +974,53 @@ void readmail(bool newmail_only) {
                 email.user_number = un;
                 email.system_number = sn;
                 email.an = true;
-                email.forwarded_code = delme; // this looks totally wrong to me...
+                email.forwarded_code = delete_original ? 1 : 0; // this looks totally wrong to me...
                 email.silent_mode = false;
 
+                bool sent;
                 if (nn != 255 && nn == a()->net_num()) {
                   email.from_user = m.fromuser;
                   email.from_system = m.fromsys ? m.fromsys : a()->nets()[nn].sysnum;
                   email.from_network_number = nn;
-                  sendout_email(email);
+                  sent = sendout_email(email);
                 } else {
                   email.set_from_user(a()->sess().user_num());
                   email.from_system = a()->current_net().sysnum;
                   email.from_network_number = a()->net_num();
-                  sendout_email(email);
+                  sent = sendout_email(email);
+                }
+                if (!sent || sn != 0) {
+                  // Only a local mail keeps using the copy. A network mail has its
+                  // text in the packet.
+                  remove_link(&m.msg, "email");
+                }
+                if (!sent) {
+                  bout.outstr("|#6The mail was not forwarded.\r\n");
+                  break;
+                }
+                if (delete_original) {
+                  auto file = OpenEmailFile(true);
+                  if (file->IsOpen()) {
+                    mailrec original{};
+                    file->Seek(mloc[curmail].index * sizeof(mailrec), File::Whence::begin);
+                    file->Read(&original, sizeof(mailrec));
+                    if (same_email(mloc[curmail], original)) {
+                      if (had_attachment) {
+                        delete_attachment(original_daten, 0);
+                      }
+                      delmail(*file, mloc[curmail].index);
+                      a()->user()->email_waiting(a()->user()->email_waiting() - 1);
+                    } else {
+                      LOG(ERROR) << "Forwarded mail moved before the original could be deleted.";
+                    }
+                  }
+                }
+                if (!(m.status & status_source_verified)) {
+                  set_net_num(nn);
+                  net = a()->nets()[nn];
+                  ssm(m.fromuser, m.fromsys, &net)
+                      << StrCat(fwd_user_name, " forwarded your mail to ", fwd_email_name);
+                  set_net_num(net_num);
                 }
                 ++curmail;
                 if (curmail >= mw) {
@@ -997,7 +1030,6 @@ void readmail(bool newmail_only) {
             }
           }
         }
-        delme = 0;
       } break;
       case 'A':
       case 'S':

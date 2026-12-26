@@ -19,11 +19,17 @@
 #ifndef INCLUDED_WWIVUTIL_UTIL_H
 #define INCLUDED_WWIVUTIL_UTIL_H
 
+#include "sdk/msgapi/type2_pack.h"
+#include <expected>
 #include <ostream>
+#include <string>
 
 namespace wwiv::wwivutil {
 
 void dump_char(std::ostream& out, char ch);
+
+// Displays the result of packing mail or a sub, and returns the exit code for it.
+int show_pack_result(const std::expected<sdk::msgapi::pack_result_t, std::string>& result);
 
 } // namespace 
 

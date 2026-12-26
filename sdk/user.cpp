@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstring>
 #include <random>
+#include <type_traits>
 
 using namespace std::chrono;
 using namespace wwiv::core;
@@ -337,39 +338,64 @@ int years_old(const User* u, Clock& clock) {
                          u->birthday_year(), clock);
 }
 
-void User::copy_sysop_editable_fields_from(const User& source) {
+// Calls f with a pointer to each userrec member that a sysop can change from
+// outside the user's session.
+template <typename F> static void for_each_sysop_editable_field(F f) {
   // Access and restrictions.
-  sl(source.sl());
-  dsl(source.dsl());
-  ar_int(source.ar_int());
-  dar_int(source.dar_int());
-  restriction(source.restriction());
-  exempt(source.exempt());
-  data.inact = source.data.inact;
+  f(&userrec::sl);
+  f(&userrec::dsl);
+  f(&userrec::ar);
+  f(&userrec::dar);
+  f(&userrec::restrict);
+  f(&userrec::exempt);
+  f(&userrec::inact);
 
-  // Name and password (see the rule in user.h).
-  set_name(source.name());
-  password(source.password());
+  // Name and password.
+  f(&userrec::name);
+  f(&userrec::pw);
 
   // Contact and personal information.
-  real_name(source.real_name_or_empty());
-  street(source.street());
-  city(source.city());
-  state(source.state());
-  zip_code(source.zip_code());
-  country(source.country());
-  data.month = source.data.month;
-  data.day = source.data.day;
-  data.year = source.data.year;
-  voice_phone(source.voice_phone());
-  data_phone(source.data_phone());
-  computer_type(source.computer_type());
-  data.sex = source.data.sex;
-  wwiv_regnum(source.wwiv_regnum());
-  email_address(source.email_address());
+  f(&userrec::realname);
+  f(&userrec::street);
+  f(&userrec::city);
+  f(&userrec::state);
+  f(&userrec::zipcode);
+  f(&userrec::country);
+  f(&userrec::month);
+  f(&userrec::day);
+  f(&userrec::year);
+  f(&userrec::phone);
+  f(&userrec::dataphone);
+  f(&userrec::comp_type);
+  f(&userrec::sex);
+  f(&userrec::wwiv_regnum);
+  f(&userrec::email);
 
   // Sysop note.
-  note(source.note());
+  f(&userrec::note);
+}
+
+// Text is compared up to its NUL, since what follows it is left over from
+// earlier values.
+template <typename T>
+static bool same_field(const userrec& a, const userrec& b, T userrec::*field) {
+  if constexpr (std::is_array_v<T>) {
+    return strncmp(reinterpret_cast<const char*>(a.*field),
+                   reinterpret_cast<const char*>(b.*field), sizeof(T)) == 0;
+  } else {
+    return a.*field == b.*field;
+  }
+}
+
+bool User::copy_sysop_edits(const User& before, const User& after) {
+  auto changed = false;
+  for_each_sysop_editable_field([&](auto field) {
+    if (!same_field(before.data, after.data, field)) {
+      memcpy(&(data.*field), &(after.data.*field), sizeof(data.*field));
+      changed = true;
+    }
+  });
+  return changed;
 }
 
 float User::ratio() const {

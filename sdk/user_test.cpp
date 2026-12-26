@@ -21,6 +21,7 @@
 #include "sdk/user.h"
 
 #include "gtest/gtest.h"
+#include <string>
 
 using namespace wwiv::sdk;
 
@@ -29,6 +30,27 @@ TEST(UserTest, Birthday) {
   u.birthday_mdy(2, 15, 1980);
 
   EXPECT_EQ("02/15/80", u.birthday_mmddyy());
+}
+
+// These used to be strcpy'd into the record, so long text overwrote the
+// fields after them.
+TEST(UserTest, LongTextIsTruncated) {
+  const std::string s(200, 'x');
+  User u{};
+  u.set_name(s);
+  EXPECT_EQ(s.substr(0, 30), u.name());
+  u.real_name(s);
+  EXPECT_EQ(s.substr(0, 20), u.real_name());
+  u.callsign(s);
+  EXPECT_EQ(s.substr(0, 6), u.callsign());
+  u.note(s);
+  EXPECT_EQ(s.substr(0, 60), u.note());
+  u.email_address(s);
+  EXPECT_EQ(s.substr(0, 64), u.email_address());
+  for (auto i = 0; i < 3; i++) {
+    u.macro(i, s.c_str());
+    EXPECT_EQ(s.substr(0, 80), u.macro(i));
+  }
 }
 
 TEST(UserTest, YearsOld) {
@@ -230,7 +252,7 @@ TEST(UserTest, FixZeroedColors_Color0Zero) {
   }
 }
 
-TEST(UserTest, CopySysopEditableFieldsFrom) {
+TEST(UserTest, CopySysopEdits_AllFields) {
   User session{};
   session.sl(10);
   session.dsl(10);
@@ -257,7 +279,8 @@ TEST(UserTest, CopySysopEditableFieldsFrom) {
   disk.logons(1);
   disk.messages_posted(1);
 
-  session.copy_sysop_editable_fields_from(disk);
+  const auto before = session;
+  EXPECT_TRUE(session.copy_sysop_edits(before, disk));
 
   // Sysop-editable fields come from disk.
   EXPECT_EQ(50, session.sl());
@@ -278,6 +301,40 @@ TEST(UserTest, CopySysopEditableFieldsFrom) {
   EXPECT_EQ(5, session.logons());
   EXPECT_EQ(7, session.messages_posted());
   EXPECT_EQ(1, session.uploaded());
+}
+
+TEST(UserTest, CopySysopEdits) {
+  User before{};
+  before.sl(10);
+  before.ar_int(0x0001);
+  before.set_name("HANDLE");
+  before.password("OLDPASS");
+  before.city("Springfield");
+  before.email_waiting(1);
+
+  // The sysop changed the SL and cleared the city.
+  auto after = before;
+  after.sl(50);
+  after.city("");
+  // Same text, with something else after the NUL.
+  after.data.name[10] = 'X';
+
+  // Meanwhile the user changed the password and AR, and got mail.
+  auto user = before;
+  user.password("NEWPASS");
+  user.ar_int(0x0003);
+  user.set_name("NEWHANDLE");
+  user.email_waiting(2);
+
+  EXPECT_TRUE(user.copy_sysop_edits(before, after));
+  EXPECT_FALSE(user.copy_sysop_edits(after, after));
+
+  EXPECT_EQ(50, user.sl());
+  EXPECT_EQ("", user.city());
+  EXPECT_EQ("NEWPASS", user.password());
+  EXPECT_EQ(0x0003, user.ar_int());
+  EXPECT_EQ("NEWHANDLE", user.name());
+  EXPECT_EQ(2, user.email_waiting());
 }
 
 TEST(UserTest, SessionScreenSize_NotSaved) {
@@ -329,36 +386,4 @@ TEST(UserTest, SessionScreenSize_RejectsUnusableSizes) {
   u.set_session_screen_size(20, 10);
   EXPECT_EQ(20, u.screen_width());
   EXPECT_EQ(10, u.screen_lines());
-}
-
-TEST(UserTest, ScopedScreenWidth_KeepsSavedAndSessionSize) {
-  User u{};
-  u.screen_width(80);
-  u.screen_lines(25);
-  // A user saved at 80x25 calling from a 132x50 terminal.
-  u.set_session_screen_size(132, 50);
-
-  {
-    const User::ScopedScreenWidth narrow(u, 52);
-    EXPECT_EQ(52, u.screen_width());
-    // The session height and the saved size are unchanged while narrowed.
-    EXPECT_EQ(50, u.screen_lines());
-    EXPECT_EQ(80, u.saved_screen_width());
-    EXPECT_EQ(25, u.saved_screen_lines());
-  }
-  EXPECT_EQ(132, u.screen_width());
-  EXPECT_EQ(50, u.screen_lines());
-  EXPECT_EQ(80, u.data.screenchars);
-  EXPECT_EQ(25, u.data.screenlines);
-
-  // Without a session size, the saved width comes back.
-  u.clear_session_screen_size();
-  {
-    const User::ScopedScreenWidth narrow(u, 52);
-    EXPECT_EQ(52, u.screen_width());
-    EXPECT_EQ(25, u.screen_lines());
-  }
-  EXPECT_EQ(80, u.screen_width());
-  EXPECT_EQ(25, u.screen_lines());
-  EXPECT_EQ(80, u.data.screenchars);
 }

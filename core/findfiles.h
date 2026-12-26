@@ -45,9 +45,9 @@ public:
 
 class FindFiles {
 public:
-  typedef std::set<FileEntry>::iterator iterator;
-  typedef std::set<FileEntry>::const_iterator const_iterator;
-  typedef std::set<FileEntry>::size_type size_type;
+  using iterator = std::set<FileEntry>::iterator;
+  using const_iterator = std::set<FileEntry>::const_iterator;
+  using size_type = std::set<FileEntry>::size_type;
 
   enum class FindFilesType { directories, files, any };
   enum class WinNameType { short_name, long_name };

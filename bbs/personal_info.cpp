@@ -172,7 +172,7 @@ bool edit_real_name(Context& ctx, PersonalInfoIo& io) {
   const auto required = is_required(nc.use_real_name);
   const auto msg = "|#6Sorry, you must enter your FULL real name.\r\n";
   while (!ctx.session_context().hangup()) {
-    const auto v = edit_personal_text(ctx, io, "|#3Enter your FULL real name.\r\n", current, 30,
+    const auto v = edit_personal_text(ctx, io, "|#3Enter your FULL real name.\r\n", current, 20,
                                       false, required, msg);
     // Same as input_realname(): when first and last name are required, that applies
     // to every name that is entered, not only when a real name is required.  A name

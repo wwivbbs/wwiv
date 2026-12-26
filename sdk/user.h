@@ -387,7 +387,7 @@ class User final {
   [[nodiscard]] int usernum() const noexcept;
 
   void set_name(const std::string& s) {
-    strcpy(reinterpret_cast<char*>(data.name), s.c_str());
+    strings::to_char_array(reinterpret_cast<char(&)[sizeof(data.name)]>(data.name), s);
   }
 
   /**
@@ -409,7 +409,7 @@ class User final {
    * Sets the real name for this user, use an empty string if none exists.
    */
   void real_name(const std::string& s) {
-    strcpy(reinterpret_cast<char*>(data.realname), s.c_str());
+    strings::to_char_array(reinterpret_cast<char(&)[sizeof(data.realname)]>(data.realname), s);
   }
 
   [[nodiscard]] std::string callsign() const {
@@ -417,7 +417,7 @@ class User final {
   }
 
   void callsign(const std::string& s) {
-    strcpy(data.callsign, s.c_str());
+    strings::to_char_array(data.callsign, s);
   }
 
   [[nodiscard]] std::string voice_phone() const {
@@ -494,15 +494,14 @@ class User final {
     return reinterpret_cast<const char*>(data.note);
   }
   void note(const std::string& s) {
-    strcpy(data.note, s.c_str());
+    strings::to_char_array(data.note, s);
   }
 
   [[nodiscard]] std::string macro(int line) const {
     return std::string(reinterpret_cast<const char*>(data.macros[line]));
   }
   void macro(int nLine, const char *s) {
-    memset(&data.macros[ nLine ][0], 0, 80);
-    strcpy(reinterpret_cast<char*>(data.macros[ nLine ]), s);
+    strings::to_char_array(reinterpret_cast<char(&)[sizeof(data.macros[0])]>(data.macros[nLine]), s);
   }
 
   [[nodiscard]] char gender() const {
@@ -521,7 +520,7 @@ class User final {
     return data.email;
   }
   void email_address(const std::string& s) {
-    strcpy(data.email, s.c_str());
+    strings::to_char_array(data.email, s);
   }
 
   [[nodiscard]] int age() const;
@@ -1128,18 +1127,16 @@ class User final {
   [[nodiscard]] float ratio() const;
 
   /**
-   * Copies the fields a sysop can change from outside this session (in
-   * wwivconfig or the ! validator) from 'source', which is this user's record
-   * as it is on disk, into this user. Everything else, including the counters
-   * and preferences this session changes, keeps its in-memory value.
+   * Copies the fields a sysop can change from outside the user's session (in
+   * wwivconfig or the ! validator, for example), but only those that differ
+   * between 'before' and 'after', two copies of this user's record from either
+   * side of an edit. A field the edit didn't touch keeps the value it has in
+   * this user, even if that changed since 'before' was read. If both changed,
+   * the one from 'after' wins, name and password included.
    *
-   * Rule for name and password: both are taken from disk. Only a sysop edit
-   * writes the readuser.wwiv semaphore that triggers this merge, so the disk
-   * copy is the sysop's intended value. The user's own password change is
-   * saved to disk when Defaults exits, so it is not lost unless the sysop
-   * saved an older copy of the record from wwivconfig.
+   * Returns true if there was anything to copy.
    */
-  void copy_sysop_editable_fields_from(const User& source);
+  bool copy_sysop_edits(const User& before, const User& after);
 
   ///////////////////////////////////////////////////////////////////////////
   // Static Helper Methods

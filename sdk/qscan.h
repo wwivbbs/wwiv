@@ -45,6 +45,12 @@ public:
 
   void flip(size_t n);
 
+  /** Moves the bits from n on up by one, and sets bit n to value. The last bit is lost. */
+  void insert(size_t n, bool value);
+
+  /** Removes bit n, and moves the bits after it down by one. */
+  void erase(size_t n);
+
   [[nodiscard]] size_t size() const noexcept;
 
 private:

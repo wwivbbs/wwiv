@@ -47,11 +47,11 @@ using namespace wwiv::sdk;
 using namespace wwiv::strings;
 using namespace wwiv::os;
 
-using namespace wwiv::wwivd;
+namespace wwiv::wwivd {
 
-void wwiv::wwivd::HangupChild(child_process_t) {}
+void HangupChild(child_process_t) {}
 
-void wwiv::wwivd::KillChild(child_process_t child) {
+void KillChild(child_process_t child) {
   DosKillProcess(DKP_PROCESSTREE, static_cast<PID>(child));
 }
 
@@ -87,13 +87,13 @@ void BeforeStartServer() {
 bool SwitchToNonRootUser(const std::string&) { return true; }
 
 // Not supported here: a leftover nodeinuse.N file is removed at startup.
-std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int) {
+std::optional<node_process_t> IdentifyProcess(int) {
   return std::nullopt;
 }
 
-bool wwiv::wwivd::NodeProcessRunning(const node_process_t&) { return false; }
+bool NodeProcessRunning(const node_process_t&) { return false; }
 
-bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
+bool ExecCommandAndWait(const wwivd_config_t& wc, NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
                         Sessions* sessions, const std::function<void(int, child_id_t)>& started) {
@@ -186,3 +186,5 @@ bool ExecCommandAndWait(const wwivd_config_t& wc, wwiv::wwivd::NodeManager& node
   }
   return true;
 }
+
+} // namespace wwiv::wwivd

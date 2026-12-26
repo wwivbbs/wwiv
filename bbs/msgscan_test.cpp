@@ -1,0 +1,161 @@
+/**************************************************************************/
+/*                                                                        */
+/*                              WWIV Version 5.x                          */
+/*                Copyright (C)2026, WWIV Software Services               */
+/*                                                                        */
+/*    Licensed  under the  Apache License, Version  2.0 (the "License");  */
+/*    you may not use this  file  except in compliance with the License.  */
+/*    You may obtain a copy of the License at                             */
+/*                                                                        */
+/*                http://www.apache.org/licenses/LICENSE-2.0              */
+/*                                                                        */
+/*    Unless  required  by  applicable  law  or agreed to  in  writing,   */
+/*    software  distributed  under  the  License  is  distributed on an   */
+/*    "AS IS"  BASIS, WITHOUT  WARRANTIES  OR  CONDITIONS OF ANY  KIND,   */
+/*    either  express  or implied.  See  the  License for  the specific   */
+/*    language governing permissions and limitations under the License.   */
+/*                                                                        */
+/**************************************************************************/
+#include "bbs/msgscan.h"
+
+#include "bbs/bbs.h"
+#include "bbs/bbs_helper.h"
+#include "bbs/message_file.h"
+#include "bbs/subacc.h"
+#include "common/common_helper.h"
+#include "core/file.h"
+#include "core/strings.h"
+#include "sdk/config.h"
+#include "sdk/filenames.h"
+#include "sdk/subxtr.h"
+#include "sdk/vardec.h"
+#include "gtest/gtest.h"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using namespace wwiv::core;
+using namespace wwiv::sdk;
+using namespace wwiv::strings;
+
+// Moves posts from the sub "general" (key 1) to "tech" (key 2).
+class MessageMoveTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    helper.SetUp();
+    ASSERT_TRUE(helper.files().Mkdir("msgs"));
+    a()->init_status_and_instances_for_test();
+    a()->init_file_areas_for_test();
+    a()->config()->max_subs(64);
+    Subs subs(a()->config()->datadir(), {}, 0);
+    for (const auto* name : {"general", "tech"}) {
+      subboard_t s{};
+      s.name = name;
+      s.filename = name;
+      s.maxmsgs = 3;
+      s.storage_type = 2;
+      subs.add(s);
+    }
+    ASSERT_TRUE(subs.Save());
+    a()->init_message_areas_for_test();
+    a()->init_conferences_for_test();
+    a()->sess().effective_sl(255);
+    a()->usub.clear();
+    for (int i = 0; i < 2; i++) {
+      usersubrec u{};
+      u.keys = std::to_string(i + 1);
+      u.subnum = static_cast<int16_t>(i);
+      a()->usub.push_back(u);
+    }
+    a()->set_current_user_sub_num(0);
+    ASSERT_TRUE(iscan(0));
+    for (const auto* title : {"one", "two", "three"}) {
+      AddPost(title);
+    }
+  }
+
+  void TearDown() override { close_sub(); }
+
+  void AddPost(const std::string& title) {
+    postrec p{};
+    to_char_array(p.title, title);
+    p.owneruser = 1;
+    p.daten = 915192000;
+    p.qscan = ++qscan_;
+    p.msg.storage_type = 2;
+    ASSERT_TRUE(savefile(StrCat("Text of ", title, "\r\n\x1a"), &p.msg, a()->current_sub().filename));
+    add_post(&p);
+  }
+
+  // The titles of the posts in sub, checking that each one's text can be read. Leaves the
+  // current sub as it was.
+  static std::vector<std::string> Titles(int sub) {
+    const auto current = a()->sess().GetCurrentReadMessageArea();
+    std::vector<std::string> titles;
+    EXPECT_TRUE(iscan1(sub));
+    for (int i = 1; i <= a()->GetNumMessagesInCurrentMessageArea(); i++) {
+      const auto p = *get_post(i);
+      titles.emplace_back(p.title);
+      const auto text = readfile(&p.msg, a()->current_sub().filename);
+      EXPECT_TRUE(text && text->starts_with(StrCat("Text of ", p.title))) << p.title;
+    }
+    EXPECT_TRUE(iscan1(current));
+    return titles;
+  }
+
+  // Answers the sub to move to and whether to delete the original.
+  void Move(int& msg_num, const std::string& keys) {
+    helper.io()->push_local_keys(keys);
+    HandleMessageMove(msg_num);
+  }
+
+  using Strings = std::vector<std::string>;
+  BbsHelper helper;
+  uint32_t qscan_{0};
+};
+
+TEST_F(MessageMoveTest, DeleteOriginal) {
+  auto msg_num = 2;
+  Move(msg_num, "2Y");
+  EXPECT_EQ(0, a()->sess().GetCurrentReadMessageArea());
+  EXPECT_EQ((Strings{"one", "three"}), Titles(0));
+  EXPECT_EQ((Strings{"two"}), Titles(1));
+  // The post after the one that was moved, as before.
+  EXPECT_EQ(2, msg_num);
+}
+
+TEST_F(MessageMoveTest, KeepOriginal) {
+  auto msg_num = 2;
+  Move(msg_num, "2N");
+  EXPECT_EQ((Strings{"one", "two", "three"}), Titles(0));
+  EXPECT_EQ((Strings{"two"}), Titles(1));
+  EXPECT_EQ(2, msg_num);
+}
+
+// The original used to be deleted before the copy was saved, so this lost the post.
+TEST_F(MessageMoveTest, SaveFails_KeepsOriginal) {
+  // The other sub's text file can't be opened.
+  std::filesystem::create_directories(a()->config()->msgsdir() / "tech.dat");
+  auto msg_num = 2;
+  Move(msg_num, "2Y");
+  EXPECT_EQ(0, a()->sess().GetCurrentReadMessageArea());
+  EXPECT_EQ((Strings{"one", "two", "three"}), Titles(0));
+  EXPECT_EQ(Strings{}, Titles(1));
+  EXPECT_EQ(2, msg_num);
+}
+
+// A move within a full sub must not delete another post to make room.
+TEST_F(MessageMoveTest, SameSub_Full) {
+  auto msg_num = 2;
+  Move(msg_num, "1Y");
+  EXPECT_EQ((Strings{"one", "three", "two"}), Titles(0));
+}
+
+TEST_F(MessageMoveTest, DeletePost_NotThere) {
+  auto gone = *get_post(2);
+  gone.daten++;
+  auto msg_num = 2;
+  EXPECT_FALSE(delete_post(&msg_num, gone));
+  EXPECT_EQ((Strings{"one", "two", "three"}), Titles(0));
+}

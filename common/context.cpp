@@ -97,6 +97,8 @@ void SessionContext::reset() {
   okmacro(true);
   terminal_caps(TerminalCaps{});
   sixel_pause_pending(false);
+  scanned_files(false);
+  nscan_scanned_daten(0);
 }
 
 void SessionContext::reset_local_io(LocalIO* io) { 

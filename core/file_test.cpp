@@ -442,6 +442,42 @@ TEST(FileTest, MoveFile) {
   EXPECT_FALSE(File::Exists(f1));
 }
 
+TEST(FileTest, RenameNoReplace_DestinationMissing) {
+  wwiv::core::test::FileHelper file;
+  const auto f1 = file.CreateTempFile("rnr1", "source");
+  const auto f2 = FilePath(file.TempDir(), "rnr2");
+  ASSERT_FALSE(File::Exists(f2));
+  EXPECT_TRUE(File::RenameNoReplace(f1, f2));
+  EXPECT_FALSE(File::Exists(f1));
+  EXPECT_EQ("source", file.ReadFile(f2));
+}
+
+TEST(FileTest, RenameNoReplace_DestinationExists) {
+  wwiv::core::test::FileHelper file;
+  const auto f1 = file.CreateTempFile("rnr1", "source");
+  const auto f2 = file.CreateTempFile("rnr2", "destination");
+  EXPECT_FALSE(File::RenameNoReplace(f1, f2));
+  // Neither file is changed.
+  EXPECT_EQ("source", file.ReadFile(f1));
+  EXPECT_EQ("destination", file.ReadFile(f2));
+}
+
+TEST(FileTest, RenameNoReplace_SourceMissing) {
+  wwiv::core::test::FileHelper file;
+  const auto f1 = FilePath(file.TempDir(), "rnr-missing");
+  const auto f2 = FilePath(file.TempDir(), "rnr2");
+  EXPECT_FALSE(File::RenameNoReplace(f1, f2));
+  EXPECT_FALSE(File::Exists(f1));
+  EXPECT_FALSE(File::Exists(f2));
+}
+
+TEST(FileTest, RenameNoReplace_SameName) {
+  wwiv::core::test::FileHelper file;
+  const auto f1 = file.CreateTempFile("rnr1", "source");
+  EXPECT_FALSE(File::RenameNoReplace(f1, f1));
+  EXPECT_EQ("source", file.ReadFile(f1));
+}
+
 TEST(FileTest, Remove_String) {
   static const std::string kHelloWorld = "Hello World";
   wwiv::core::test::FileHelper helper;

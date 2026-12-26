@@ -26,6 +26,9 @@
 #else
 
 #include <arpa/inet.h>
+#if defined(__linux__)
+#include <netinet/tcp.h>
+#endif  // __linux__
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -35,9 +38,13 @@
 #include "cryptlib.h"
 #include "core/log.h"
 #include "core/net.h"
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -156,6 +163,147 @@ static bool GetSSHUserNameAndPassword(CRYPT_HANDLE session, std::string& usernam
   return true;
 }
 
+// How long an SSH client has to send its first byte. Scanner bots often
+// connect to the SSH port and send nothing, or send something that is not
+// SSH and then hang up much later. cryptlib waits 30 seconds for the
+// client's identification string, and the activation loop below retries a
+// read timeout up to 10 times, so such a client can hold a BBS node for up
+// to 300 seconds. The whole handshake timeout cannot simply be shortened,
+// because it also covers a real user typing the SSH password, so only
+// connections that have not sent anything at all are cut off early.
+static constexpr int SSH_CLIENT_FIRST_BYTE_TIMEOUT_SECONDS = 15;
+
+// Returns the number of payload bytes the peer has sent on this TCP
+// connection so far, including bytes cryptlib has already read, or -1 if
+// that cannot be determined on this platform or socket.
+static int64_t tcp_bytes_received(int socket_handle) {
+#ifdef _WIN32
+  // SIO_TCP_INFO and TCP_INFO_v0 (Windows 10 1703 and later) are declared
+  // here so this builds whatever Windows SDK version WWIV targets.
+  constexpr DWORD sio_tcp_info = _WSAIORW(IOC_VENDOR, 39);
+  struct tcp_info_v0 {
+    int state;
+    ULONG mss;
+    ULONG64 connection_time_ms;
+    BOOLEAN timestamps_enabled;
+    ULONG rtt_us;
+    ULONG min_rtt_us;
+    ULONG bytes_in_flight;
+    ULONG cwnd;
+    ULONG snd_wnd;
+    ULONG rcv_wnd;
+    ULONG rcv_buf;
+    ULONG64 bytes_out;
+    ULONG64 bytes_in;
+    ULONG bytes_reordered;
+    ULONG bytes_retrans;
+    ULONG fast_retrans;
+    ULONG dup_acks_in;
+    ULONG timeout_episodes;
+    UCHAR syn_retrans;
+  };
+  tcp_info_v0 info{};
+  ULONG version = 0;
+  DWORD returned = 0;
+  if (WSAIoctl(static_cast<SOCKET>(socket_handle), sio_tcp_info, &version, sizeof(version),
+               &info, sizeof(info), &returned, nullptr, nullptr) != 0) {
+    return -1;
+  }
+  return static_cast<int64_t>(info.bytes_in);
+#elif defined(__linux__)
+  // The kernel's struct tcp_info has grown over time by appending fields.
+  // glibc's copy in <netinet/tcp.h> ends before tcpi_bytes_received, and
+  // <linux/tcp.h> cannot be included alongside it, so read the field from
+  // the raw bytes the kernel returns. tcpi_bytes_received is a 64-bit value
+  // at offset 128 in the kernel ABI.
+  constexpr size_t bytes_received_offset = 128;
+  alignas(8) unsigned char buf[256] = {};
+  socklen_t len = sizeof(buf);
+  if (getsockopt(socket_handle, IPPROTO_TCP, TCP_INFO, buf, &len) != 0) {
+    return -1;
+  }
+  if (len < bytes_received_offset + sizeof(uint64_t)) {
+    return -1;
+  }
+  uint64_t bytes_received = 0;
+  std::memcpy(&bytes_received, buf + bytes_received_offset, sizeof(bytes_received));
+  return static_cast<int64_t>(bytes_received);
+#else
+  (void)socket_handle;
+  return -1;
+#endif  // _WIN32
+}
+
+// Shuts down a connection whose client has not sent anything within
+// SSH_CLIENT_FIRST_BYTE_TIMEOUT_SECONDS, unless the handshake finishes
+// first. Clients that have sent data, such as a user still typing the SSH
+// password, are left to cryptlib's normal handshake timeout.
+class SilentClientWatchdog {
+public:
+  explicit SilentClientWatchdog(int socket_handle) : socket_handle_(socket_handle) {
+    if (tcp_bytes_received(socket_handle_) < 0) {
+      // Cannot tell whether the client has sent anything; do nothing.
+      return;
+    }
+    thread_ = std::thread([this] { Run(); });
+  }
+
+  ~SilentClientWatchdog() { Stop(); }
+
+  SilentClientWatchdog(const SilentClientWatchdog&) = delete;
+  SilentClientWatchdog& operator=(const SilentClientWatchdog&) = delete;
+
+  // True if the watchdog shut the connection down because the client sent
+  // nothing. On Windows, shutdown() from another thread may not wake a
+  // select() inside cryptlib, so the handshake can still end with a timeout.
+  bool fired() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return fired_;
+  }
+
+  void Stop() {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      stopped_ = true;
+    }
+    cv_.notify_all();
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+private:
+  void Run() {
+    std::unique_lock<std::mutex> lock(mu_);
+    if (cv_.wait_for(lock, std::chrono::seconds(SSH_CLIENT_FIRST_BYTE_TIMEOUT_SECONDS),
+                     [this] { return stopped_; })) {
+      return;
+    }
+    // Keep holding the lock so Stop() cannot run while the socket is checked
+    // and shut down. Stop() releases the lock before joining this thread.
+    if (stopped_) {
+      return;
+    }
+    if (tcp_bytes_received(socket_handle_) == 0) {
+      fired_ = true;
+      LOG(INFO) << "SSH client sent nothing within " << SSH_CLIENT_FIRST_BYTE_TIMEOUT_SECONDS
+                << " seconds; closing the connection.";
+#ifdef _WIN32
+      shutdown(static_cast<SOCKET>(socket_handle_), SD_BOTH);
+#else
+      shutdown(socket_handle_, SHUT_RDWR);
+#endif  // _WIN32
+    }
+  }
+
+  const int socket_handle_;
+  mutable std::mutex mu_;
+  std::condition_variable cv_;
+  bool stopped_{false};
+  bool fired_{false};
+  std::thread thread_;
+};
+
 SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socket_handle) {
   static bool once = ssh_once_init();
   // GCC 4.9 has issues with assigning this to false in the class.
@@ -182,6 +330,9 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
     return;
   }
 
+  // Started after the socket is attached, stopped once the handshake ends.
+  SilentClientWatchdog watchdog(socket_handle_);
+
   bool success = false;
   for (int i = 0; i < 10; i++) {
     VLOG(1) << "Looping to activate SSH Session" << status;
@@ -189,6 +340,10 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
     if (!OK(status)) {
       VLOG(1) << "Error setting CRYPT_SESSINFO_AUTHRESPONSE " << status;
       if (!is_retryable_ssh_status(status)) {
+        break;
+      }
+      if (status == CRYPT_ERROR_TIMEOUT && watchdog.fired()) {
+        LOG(INFO) << "SSH handshake timed out after the silent-client watchdog closed the connection.";
         break;
       }
       continue;
@@ -203,7 +358,13 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
     if (!is_retryable_ssh_status(status)) {
       break;
     }
+    if (status == CRYPT_ERROR_TIMEOUT && watchdog.fired()) {
+      LOG(INFO) << "SSH handshake timed out after the silent-client watchdog closed the connection.";
+      break;
+    }
   }
+
+  watchdog.Stop();
 
 #ifdef PAUSE_ON_SSH_CONNECT_FOR_DEBUGGER
   LOG(ERROR) << "Waiting for debugger..." <<;
@@ -218,6 +379,16 @@ SSHSession::SSHSession(int socket_handle, const Key& key) : socket_handle_(socke
       LOG(ERROR) << "Failed to activate SSH session; cryptlib status " << status << ": " << message;
     }
   } else {
+    // From here on reads never wait. reader_thread only calls PopData once the
+    // socket is readable, and what is readable may be packets that carry no data
+    // for us: a window adjust, a channel request, a keepalive. A read with a
+    // timeout consumes those and then waits the whole timeout for a data packet
+    // while mu_ is held, which stops all output to the caller for that long.
+    status = cryptSetAttribute(session_, CRYPT_OPTION_NET_READTIMEOUT, 0);
+    if (!OK(status)) {
+      LOG(ERROR) << "Unable to make SSH reads nonblocking; cryptlib status " << status;
+    }
+
     // Clear out any remaining control messages.
     int bytes_received = 0;
     char buffer[4096];
@@ -244,12 +415,43 @@ int SSHSession::PushData(const char* data, size_t size) {
   return bytes_copied;
 }
 
+// cryptlib reports a read timeout only after waiting at least a second for the
+// rest of a packet. One that comes back sooner than this was not a wait: it is
+// cryptlib giving up on the session, for example a failure it recorded earlier
+// and now returns on every call.
+static constexpr std::chrono::milliseconds MIN_SSH_READ_TIMEOUT_WAIT{500};
+
 int SSHSession::PopData(char* data, size_t buffer_size) {
   int bytes_copied = 0;
+  int status = CRYPT_OK;
+  bool waited = false;
   std::lock_guard<std::mutex> lock(mu_);
-  int status = cryptPopData(session_, data, buffer_size, &bytes_copied);
-  if (!OK(status)) return -1;
-  return bytes_copied;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    const auto start = std::chrono::steady_clock::now();
+    status = cryptPopData(session_, data, buffer_size, &bytes_copied);
+    waited = std::chrono::steady_clock::now() - start >= MIN_SSH_READ_TIMEOUT_WAIT;
+    if (status != CRYPT_ERROR_TIMEOUT || !waited) {
+      break;
+    }
+    // cryptlib waited and timed out. Usually the rest of a packet has not
+    // arrived yet; cryptlib keeps its place in it and the connection is still
+    // good. But the wait can also be a reply that could not be sent, which
+    // cryptlib records as a failure for good. Asking once more tells them apart:
+    // a recorded failure comes straight back, and otherwise this is a read that
+    // does not wait.
+  }
+  if (OK(status)) {
+    return bytes_copied;
+  }
+  if (status == CRYPT_ERROR_TIMEOUT && waited) {
+    // Still waiting for the rest of a packet. The caller reads again when the
+    // socket has more.
+    return 0;
+  }
+  // cryptlib keeps one message per session, so the text may come from a write.
+  LOG(INFO) << "SSH read ended; cryptlib status " << status << ": "
+            << crypt_error_message(session_);
+  return -1;
 }
 
 bool SSHSession::close() {
@@ -307,6 +509,10 @@ static void reader_thread(SSHSession& session, SOCKET socket) {
       if (num_read == -1) {
         // error.
         break;
+      }
+      if (num_read == 0) {
+        // Only packets with no data for us, or part of a packet.
+        continue;
       }
       int num_sent = send(socket, data.get(), num_read, 0);
       VLOG(1) << "reader_thread: sent " << num_sent;

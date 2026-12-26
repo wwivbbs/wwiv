@@ -25,6 +25,8 @@
 
 #include <map>
 #include <string>
+#include <thread>
+#include <vector>
 
 using namespace wwiv::core;
 using namespace wwiv::strings;
@@ -160,4 +162,37 @@ TEST(WFindFileTest, ReopenReplacesEntries) {
   EXPECT_EQ("two.dat", fnd.GetFileName());
   EXPECT_FALSE(fnd.next());
   EXPECT_TRUE(fnd.close());
+}
+
+TEST(FindFiles, Size) {
+  wwiv::core::test::FileHelper helper;
+  helper.CreateTempFile("a.txt", "");
+  helper.CreateTempFile("b.txt", "12345");
+  const FindFiles ff(FilePath(helper.TempDir(), "*.txt"), FindFiles::FindFilesType::files);
+  ASSERT_EQ(2u, ff.size());
+  auto f = ff.begin();
+  EXPECT_EQ(0, f->size);
+  ++f;
+  EXPECT_EQ(5, f->size);
+}
+
+// Searches on different threads don't affect each other.
+TEST(FindFiles, Concurrent) {
+  wwiv::core::test::FileHelper helper;
+  for (auto i = 0; i < 20; i++) {
+    helper.CreateTempFile(StrCat("a", i, ".txt"), "");
+    helper.CreateTempFile(StrCat("b", i, ".dat"), "");
+  }
+  std::vector<std::jthread> threads;
+  for (const std::string mask : {"a*.txt", "b*.dat"}) {
+    threads.emplace_back([&helper, mask] {
+      for (auto i = 0; i < 200; i++) {
+        const FindFiles ff(FilePath(helper.TempDir(), mask), FindFiles::FindFilesType::files);
+        ASSERT_EQ(20u, ff.size()) << mask;
+        for (const auto& f : ff) {
+          ASSERT_EQ(mask.front(), f.name.front());
+        }
+      }
+    });
+  }
 }

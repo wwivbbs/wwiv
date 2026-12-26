@@ -40,6 +40,12 @@ void input_city();
 void input_state();
 void input_country();
 void input_zipcode();
+/**
+ * Looks up zipcode in the zip-city files, and sets the city, state and country
+ * of the current user from it if found. Mode 2 does so without asking or
+ * displaying anything.
+ */
+bool check_zip(const std::string& zipcode, int mode);
 void input_sex();
 void input_age(wwiv::sdk::User* u);
 void input_comptype();

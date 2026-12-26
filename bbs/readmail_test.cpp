@@ -1,0 +1,429 @@
+/**************************************************************************/
+/*                                                                        */
+/*                              WWIV Version 5.x                          */
+/*                Copyright (C)2026, WWIV Software Services               */
+/*                                                                        */
+/*    Licensed  under the  Apache License, Version  2.0 (the "License");  */
+/*    you may not use this  file  except in compliance with the License.  */
+/*    You may obtain a copy of the License at                             */
+/*                                                                        */
+/*                http://www.apache.org/licenses/LICENSE-2.0              */
+/*                                                                        */
+/*    Unless  required  by  applicable  law  or agreed to  in  writing,   */
+/*    software  distributed  under  the  License  is  distributed on an   */
+/*    "AS IS"  BASIS, WITHOUT  WARRANTIES  OR  CONDITIONS OF ANY  KIND,   */
+/*    either  express  or implied.  See  the  License for  the specific   */
+/*    language governing permissions and limitations under the License.   */
+/*                                                                        */
+/**************************************************************************/
+#include "bbs/readmail.h"
+
+#include "bbs/bbs.h"
+#include "bbs/email_fixture.h"
+#include "bbs/message_file.h"
+#include "bbs/subacc.h"
+#include "core/file.h"
+#include "core/strings.h"
+#include "sdk/config.h"
+#include "sdk/filenames.h"
+#include "sdk/names.h"
+#include "sdk/net/packets.h"
+#include "sdk/subxtr.h"
+#include "sdk/user.h"
+#include "sdk/usermanager.h"
+
+#include <string>
+#include <vector>
+
+using namespace wwiv::core;
+using namespace wwiv::sdk;
+using namespace wwiv::sdk::net;
+using namespace wwiv::strings;
+
+// These pin down what readmail does today, so it can move to sdk/msgapi without changing it.
+class ReadMailTest : public EmailFixture {
+protected:
+  // Reads mail, answering the prompts with keys, and returns what was displayed.
+  std::string Read(const std::string& keys, bool newmail_only = false) {
+    return Run(keys, [&] { readmail(newmail_only); });
+  }
+
+  static bool seen(const mailrec& m) { return (m.status & status_seen) != 0; }
+};
+
+TEST_F(ReadMailTest, NoFile) {
+  a()->user()->email_waiting(5);
+  EXPECT_TRUE(Read("").contains("You have no mail"));
+  EXPECT_EQ(0, a()->user()->email_waiting());
+}
+
+TEST_F(ReadMailTest, OnlyOwnMail) {
+  AddRecord(NewMail("to user 2", 2, 3, 0));
+  auto outbound = NewMail("to another system", 1, 1, 0);
+  outbound.tosys = 2;
+  AddRecord(outbound);
+  a()->user()->email_waiting(5);
+  EXPECT_TRUE(Read("").contains("You have no mail"));
+  EXPECT_EQ(0, a()->user()->email_waiting());
+}
+
+// With one mail there's no list to pick from.
+TEST_F(ReadMailTest, One) {
+  AddRecord(NewMail("to user 2", 2, 3, 0));
+  AddMail("hello", 2);
+  a()->user()->email_waiting(5);
+  const auto out = Read("Q");
+  EXPECT_FALSE(out.contains("You have mail from"));
+  EXPECT_TRUE(out.contains("Text of hello")) << out;
+  EXPECT_EQ(1, a()->user()->email_waiting());
+  const auto m = mail();
+  ASSERT_EQ(2u, m.size());
+  EXPECT_FALSE(seen(m[0]));
+  EXPECT_TRUE(seen(m[1]));
+}
+
+TEST_F(ReadMailTest, List_PickOne) {
+  AddMail("first", 2);
+  AddMail("second", 3);
+  AddMail("third", 2, 2);
+  const auto out = Read("2\rQ");
+  EXPECT_TRUE(out.contains("You have mail from"));
+  EXPECT_TRUE(out.contains("User2 #2"));
+  EXPECT_TRUE(out.contains("User3 #3"));
+  EXPECT_TRUE(out.contains("2@2.NetA")) << out;
+  EXPECT_FALSE(out.contains("Text of first"));
+  EXPECT_TRUE(out.contains("Text of second"));
+  const auto m = mail();
+  EXPECT_FALSE(seen(m[0]));
+  EXPECT_TRUE(seen(m[1]));
+  EXPECT_FALSE(seen(m[2]));
+}
+
+TEST_F(ReadMailTest, List_Quit) {
+  AddMail("first", 2);
+  AddMail("second", 3);
+  Read("Q");
+  for (const auto& m : mail()) {
+    EXPECT_FALSE(seen(m));
+  }
+}
+
+// Leaves out the mail that was read before, and starts after it.
+TEST_F(ReadMailTest, NewMailOnly) {
+  auto old = NewMail("old", 1, 2, 0);
+  old.status |= status_seen;
+  AddRecord(old);
+  AddMail("new", 3);
+  const auto out = Read("\rQ", true);
+  EXPECT_FALSE(out.contains("User2 #2"));
+  EXPECT_FALSE(out.contains("Text of old"));
+  EXPECT_TRUE(out.contains("Text of new"));
+}
+
+TEST_F(ReadMailTest, Anonymous) {
+  auto m = NewMail("secret", 1, 2, 0);
+  m.anony = anony_sender;
+  AddRecord(m);
+  AddMail("other", 3);
+  const auto out = Read("1\rQ");
+  EXPECT_TRUE(out.contains(">UNKNOWN<"));
+  EXPECT_FALSE(out.contains("User2"));
+}
+
+TEST_F(ReadMailTest, Navigate) {
+  for (const auto* title : {"first", "second", "third"}) {
+    AddMail(title, 2);
+  }
+  const auto out = Read("1\r+-G3\r+");
+  // first, second, first, third, and then there's nothing after the last one.
+  std::vector<size_t> positions;
+  size_t pos = 0;
+  for (const auto* title : {"first", "second", "first", "third"}) {
+    pos = out.find(StrCat("Text of ", title), pos);
+    ASSERT_NE(std::string::npos, pos) << title;
+    ++pos;
+  }
+}
+
+TEST_F(ReadMailTest, TextMissing_StaysUnread) {
+  auto m = NewMail("broken", 1, 2, 0);
+  m.msg.stored_as = 0;
+  AddRecord(m);
+  EXPECT_TRUE(Read("Q").contains("Unable to read this message"));
+  EXPECT_FALSE(seen(mail()[0]));
+}
+
+TEST_F(ReadMailTest, Delete) {
+  AddMail("hello", 2);
+  Read("DY");
+  // The record stays in the file, marked as deleted.
+  const auto m = mail();
+  ASSERT_EQ(1u, m.size());
+  EXPECT_EQ(0, m[0].touser);
+  EXPECT_EQ(0, m[0].tosys);
+  EXPECT_EQ(0xffffffff, m[0].daten);
+  EXPECT_EQ(0xffffffff, m[0].msg.stored_as);
+  EXPECT_TRUE(text_file_is_empty());
+  EXPECT_EQ(0, ReadUser(1).email_waiting());
+  const auto messages = short_messages(2);
+  ASSERT_EQ(1u, messages.size());
+  EXPECT_TRUE(messages[0].starts_with("User1 #1 @1 read your mail on ")) << messages[0];
+}
+
+TEST_F(ReadMailTest, Delete_No) {
+  AddMail("hello", 2);
+  Read("DNQ");
+  EXPECT_EQ((Strings{"hello"}), titles(1));
+  EXPECT_TRUE(short_messages(2).empty());
+}
+
+TEST_F(ReadMailTest, Delete_FromNetwork_TellsSender) {
+  AddMail("hello", 2, 2);
+  Read("DY");
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_TRUE(short_messages(2).empty());
+  EXPECT_EQ((std::vector<std::pair<int, int>>{{main_type_ssm, 2}}), packets());
+}
+
+// Z deletes without telling the sender.
+TEST_F(ReadMailTest, Zap) {
+  MakeSysop();
+  AddMail("first", 2);
+  AddMail("second", 3);
+  Read("1\rZQ");
+  EXPECT_EQ((Strings{"second"}), titles(1));
+  EXPECT_TRUE(short_messages(2).empty());
+}
+
+TEST_F(ReadMailTest, Delete_SharedText_KeepsText) {
+  auto m = NewMail("everyone", 1, 3, 0);
+  m.status |= status_multimail;
+  AddRecord(m);
+  m.touser = 2;
+  AddRecord(m);
+  Read("DY");
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_EQ((Strings{"everyone"}), titles(2));
+  EXPECT_TRUE(text(mail()[1]).contains("Text of everyone"));
+  EXPECT_FALSE(text_file_is_empty());
+}
+
+TEST_F(ReadMailTest, Delete_RemovesAttachment) {
+  auto m = NewMail("hello", 1, 2, 0);
+  m.status |= status_file;
+  AddRecord(m);
+  AddAttachment(m, "file.txt");
+  const auto out = Read("DY");
+  EXPECT_TRUE(out.contains("file.txt"));
+  EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "file.txt")));
+  const auto fsr = attachments();
+  ASSERT_EQ(1u, fsr.size());
+  EXPECT_EQ(0, fsr[0].id);
+}
+
+TEST_F(ReadMailTest, Purge) {
+  MakeSysop();
+  AddMail("one", 2);
+  AddMail("two", 3);
+  AddMail("three", 2);
+  AddMail("same user number", 2, 2);
+  Read("1\rPYQ");
+  EXPECT_EQ((Strings{"two", "same user number"}), titles(1));
+  EXPECT_EQ(2, ReadUser(1).email_waiting());
+}
+
+TEST_F(ReadMailTest, Forward_DeleteOriginal) {
+  AddMail("hello", 2);
+  Read("F3\rYY");
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_EQ((Strings{"hello"}), titles(3));
+  for (const auto& m : mail()) {
+    if (m.touser == 3) {
+      // It's still from who wrote it.
+      EXPECT_EQ(2, m.fromuser);
+      EXPECT_EQ(0, m.fromsys);
+      EXPECT_EQ(0, m.status);
+      EXPECT_TRUE(text(m).contains("Text of hello"));
+      EXPECT_TRUE(text(m).contains("Forwarded to User3 #3 @1 from User1 #1 @1."));
+    }
+  }
+  EXPECT_EQ(1, ReadUser(3).email_waiting());
+  const auto messages = short_messages(2);
+  ASSERT_EQ(1u, messages.size());
+  EXPECT_EQ("User1 #1 @1 forwarded your mail to User3 #3 @1", messages[0]);
+}
+
+TEST_F(ReadMailTest, Forward_KeepOriginal) {
+  AddMail("hello", 2);
+  Read("F3\rYN");
+  EXPECT_EQ((Strings{"hello"}), titles(1));
+  EXPECT_EQ((Strings{"hello"}), titles(3));
+  for (const auto& m : mail()) {
+    EXPECT_EQ(m.touser == 3, text(m).contains("Forwarded to"));
+  }
+}
+
+TEST_F(ReadMailTest, Forward_ToNetwork) {
+  AddMail("hello", 2);
+  Read("F1@2.NetA\rYY");
+  EXPECT_TRUE(titles(1).empty());
+  // Since the original is deleted, it goes to the p1 file.
+  EXPECT_EQ((std::vector<std::pair<int, int>>{{main_type_email, 1}}), packets("p1"));
+  // Nothing uses the original or the copy.
+  EXPECT_TRUE(text_file_is_empty());
+}
+
+TEST_F(ReadMailTest, Forward_ToSelf) {
+  AddMail("hello", 2);
+  EXPECT_TRUE(Read("F1\rQ").contains("Can't forward to yourself"));
+  EXPECT_EQ((Strings{"hello"}), titles(1));
+}
+
+TEST_F(ReadMailTest, Forward_MultiMail) {
+  auto m = NewMail("everyone", 1, 3, 0);
+  m.status |= status_multimail;
+  AddRecord(m);
+  EXPECT_TRUE(Read("FQ").contains("Can't forward multimail"));
+  EXPECT_EQ((Strings{"everyone"}), titles(1));
+}
+
+// A sends a reply and deletes the mail. The Return accepts "Re: hello" as the title.
+TEST_F(ReadMailTest, Reply) {
+  AddMail("hello", 2);
+  SetEditorText("My answer");
+  Read("A\r");
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_EQ((Strings{"Re: hello"}), titles(2));
+  for (const auto& m : mail()) {
+    if (m.touser == 2) {
+      EXPECT_EQ(1, m.fromuser);
+      EXPECT_TRUE(text(m).contains("My answer"));
+    }
+  }
+  ASSERT_EQ(1u, short_messages(2).size());
+}
+
+// S sends a reply and keeps the mail.
+TEST_F(ReadMailTest, Reply_KeepMail) {
+  AddMail("hello", 2);
+  SetEditorText("My answer");
+  Read("S\r");
+  EXPECT_EQ((Strings{"hello"}), titles(1));
+  EXPECT_EQ((Strings{"Re: hello"}), titles(2));
+  EXPECT_NE(0, mail()[0].status & status_replied);
+  EXPECT_TRUE(short_messages(2).empty());
+}
+
+// The mailbox is full, so there's no reply, and the mail is kept.
+TEST_F(ReadMailTest, Reply_NotSent_KeepsMail) {
+  AddMail("hello", 2);
+  auto user = ReadUser(2);
+  user.email_waiting(100);
+  a()->users()->writeuser(&user, 2);
+  const auto out = Read("AQ");
+  EXPECT_TRUE(out.contains("No mail sent"));
+  EXPECT_EQ((Strings{"hello"}), titles(1));
+  EXPECT_TRUE(short_messages(2).empty());
+}
+
+TEST_F(ReadMailTest, MoveToSub) {
+  MakeSysop();
+  a()->init_file_areas_for_test();
+  a()->config()->max_subs(64);
+  Subs subs(a()->config()->datadir(), {}, 0);
+  subboard_t s{};
+  s.name = s.filename = "general";
+  s.maxmsgs = 10;
+  s.storage_type = 2;
+  subs.add(s);
+  ASSERT_TRUE(subs.Save());
+  a()->init_message_areas_for_test();
+  a()->init_conferences_for_test();
+  a()->usub.clear();
+  usersubrec u{};
+  u.keys = "1";
+  u.subnum = 0;
+  a()->usub.push_back(u);
+  a()->set_current_user_sub_num(0);
+
+  AddMail("hello", 2);
+  EXPECT_TRUE(Read("M1Q").contains("Message moved"));
+  // The mail is still there.
+  EXPECT_EQ((Strings{"hello"}), titles(1));
+  ASSERT_TRUE(iscan(0));
+  ASSERT_EQ(1, a()->GetNumMessagesInCurrentMessageArea());
+  const auto p = *get_post(1);
+  EXPECT_STREQ("hello", p.title);
+  EXPECT_EQ(1, p.owneruser);
+  EXPECT_TRUE(readfile(&p.msg, "general").value_or("").contains("Text of hello"));
+  close_sub();
+}
+
+TEST_F(ReadMailTest, CheckNewMail) {
+  EXPECT_EQ(0, check_new_mail(1));
+  AddMail("one", 2);
+  AddMail("two", 2);
+  auto old = NewMail("old", 1, 2, 0);
+  old.status |= status_seen;
+  AddRecord(old);
+  AddRecord(NewMail("other", 2, 1, 0));
+  EXPECT_EQ(2, check_new_mail(1));
+  EXPECT_EQ(1, check_new_mail(2));
+}
+
+class ReadSameEmailTest : public ReadMailTest {
+protected:
+  static tmpmailrec Location(int index) {
+    const auto m = mail()[index];
+    tmpmailrec r{};
+    r.index = static_cast<int16_t>(index);
+    r.fromsys = m.fromsys;
+    r.fromuser = m.fromuser;
+    r.daten = m.daten;
+    r.msg = m.msg;
+    return r;
+  }
+
+  static void WriteMail(const std::vector<mailrec>& records) {
+    File::Remove(FilePath(a()->config()->datadir(), EMAIL_DAT));
+    for (const auto& m : records) {
+      AddRecord(m);
+    }
+  }
+};
+
+// Another node may have changed the file since the mail was listed.
+TEST_F(ReadSameEmailTest, Moved) {
+  AddMail("one", 2);
+  AddMail("two", 3);
+  std::vector<tmpmailrec> mloc{Location(0), Location(1)};
+  const auto before = mail();
+  WriteMail({before[1]});
+
+  // It's only looked for elsewhere if the BBS knows that mail changed.
+  auto copy = mloc;
+  mailrec m{};
+  a()->emchg_ = false;
+  EXPECT_FALSE(read_same_email(copy, 2, 0, m, false, 0));
+  EXPECT_EQ(-1, copy[0].index);
+
+  a()->emchg_ = true;
+  EXPECT_FALSE(read_same_email(mloc, 2, 0, m, false, 0));
+  EXPECT_EQ(-1, mloc[0].index);
+  EXPECT_EQ(0, mloc[1].index);
+  EXPECT_TRUE(read_same_email(mloc, 2, 1, m, false, status_seen));
+  EXPECT_STREQ("two", m.title);
+  EXPECT_TRUE(seen(mail()[0]));
+}
+
+TEST_F(ReadSameEmailTest, Delete) {
+  AddMail("one", 2);
+  AddMail("two", 3);
+  std::vector<tmpmailrec> mloc{Location(0), Location(1)};
+  mailrec m{};
+  // False, since there's no mail there any more.
+  EXPECT_FALSE(read_same_email(mloc, 2, 0, m, true, 0));
+  EXPECT_STREQ("one", m.title);
+  EXPECT_EQ((Strings{"two"}), titles(1));
+  EXPECT_FALSE(read_same_email(mloc, 2, 0, m, false, 0));
+}

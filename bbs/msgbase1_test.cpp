@@ -101,7 +101,7 @@ protected:
     p.owneruser = 1;
     p.daten = 915192000;
     p.msg.storage_type = 2;
-    savefile(std::string(kText), &p.msg, sub_.filename);
+    EXPECT_TRUE(savefile(std::string(kText), &p.msg, sub_.filename));
     return p;
   }
 
