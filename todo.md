@@ -5,7 +5,7 @@ General backlog. Each file below has its open work at the top and a **Done** sec
 | File | Covers |
 |---|---|
 | `todo.md` (this file) | General backlog: FTN, file/message areas, infrastructure |
-| `todo-claude.md` | Structural `bbs/` work: move onto `sdk/`, tests, `Context&`. Start here for `bbs/` |
+| `todo-claude.md` | Structural `bbs/` work: move onto `sdk/`, tests, fewer `a()` calls. Start here for `bbs/` |
 | `todo-c-isms.md` | C-isms in `bbs/` and `core/` (`strtok`, `BbsAllocA`, fixed buffers, statics) |
 | `todo-cpp-modernization.md` | Moving `core/` to C++23 (phased) |
 | `todo-wwivd.md` | `wwivd/` robustness and cleanups (phased) |

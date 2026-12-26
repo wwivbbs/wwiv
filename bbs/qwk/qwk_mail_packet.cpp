@@ -271,6 +271,7 @@ void qwk_gather_sub(uint16_t bn, qwk_state* qwk_info) {
   if (!sd || sd > qscnptrx) {
     const auto os = a()->current_user_sub_num();
     a()->set_current_user_sub_num(bn);
+    auto restore_sub = finally([=] { a()->set_current_user_sub_num(os); });
     int i;
 
     // Get total amount of messages in base
@@ -322,7 +323,6 @@ void qwk_gather_sub(uint16_t bn, qwk_state* qwk_info) {
 
     const auto status = a()->status_manager()->get_status();
     a()->sess().qsc_p[a()->sess().GetCurrentReadMessageArea()] = status->qscanptr() - 1;
-    a()->set_current_user_sub_num(os);
   } 
   bout.ansic(0);
 }

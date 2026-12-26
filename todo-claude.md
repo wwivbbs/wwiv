@@ -9,7 +9,7 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 1. [ ] Email first: the sdk API already exists and the bbs code is messy.
    - Add characterization tests.
    - Move the code onto `sdk/msgapi`.
-   - Take `Context&` instead of calling `a()`.
+   - Take what each function uses as parameters instead of calling `a()` (see #3).
 2. [ ] Message text storage: `message_file.cpp`/`subacc.cpp` → `type2_text`.
 3. [ ] Clean up the remaining C-isms in each file as you pass through it, rather than as a separate sweep.
 
@@ -34,11 +34,11 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 
 ### 3. Global service locator: `a()`, `bout`, `bin`
 
-- [ ] Adopt a rule: new and refactored functions take `Context&` (and an output/input interface) as parameters rather than calling `a()`. (The rule is in `AGENTS.md`; this stays open until most of `bbs/` follows it.)
+- [ ] Adopt a rule: only top-level code calls `a()`, and new and refactored functions below it take what they use (`Config`, `User`, `Network`, and an output/input interface) as parameters. (The rule is in `AGENTS.md`; this stays open until most of `bbs/` follows it.)
 
 104 of the 115 `.cpp` files in `bbs/` call `a()`. In total there are about 3,800 `a()->` and 4,500 `bout.`/`bin.` uses. That hidden coupling is the main reason `bbs/` is hard to test (#2).
 
-The way out is already started: `common/context.h` defines `Context` and `SessionContext`, and `Application` exposes them. Don't do a big-bang rewrite; with the rule above, coverage improves file by file.
+The rule used to be to pass `Context&`. That suits `fsed`, which also runs outside the BBS, but `Context` offers only about half of what `bbs/` uses `a()` for, and adding the rest would make it a second `Application`. Functions that already take `Context&` can stay that way. The BBS runs one process per caller, which scales well enough, so the reasons to pass things in are clarity and testing, not threads. Don't do a big-bang rewrite; with the rule above, coverage improves file by file.
 
 ### 4. File layout left over from DOS overlays
 

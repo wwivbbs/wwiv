@@ -21,6 +21,9 @@
 #include "bbs/bbs.h"
 #include "bbs/bbs_helper.h"
 #include "bbs/message_file.h"
+#include "bbs/msgbase1.h"
+#include "bbs/qwk/qwk_mail_packet.h"
+#include "bbs/qwk/qwk_struct.h"
 #include "bbs/subacc.h"
 #include "common/common_helper.h"
 #include "core/file.h"
@@ -158,4 +161,31 @@ TEST_F(MessageMoveTest, DeletePost_NotThere) {
   auto msg_num = 2;
   EXPECT_FALSE(delete_post(&msg_num, gone));
   EXPECT_EQ((Strings{"one", "two", "three"}), Titles(0));
+}
+
+// Scanning a sub whose file can't be opened. These used to leave the user in that sub.
+class ScanBusySubTest : public MessageMoveTest {
+protected:
+  void SetUp() override {
+    MessageMoveTest::SetUp();
+    // Room for the scan flags and one last read pointer per sub.
+    a()->config()->qscn_len(1024);
+    a()->sess().InitalizeContext(*a()->config());
+    // There is no such directory, so opening or creating the file fails.
+    a()->subs().sub(1).filename = "missing/tech";
+    ASSERT_FALSE(iscan(1));
+    ASSERT_EQ(0, a()->current_user_sub_num());
+  }
+};
+
+TEST_F(ScanBusySubTest, QScan_RestoresCurrentSub) {
+  auto nextsub = true;
+  qscan(1, nextsub);
+  EXPECT_EQ(0, a()->current_user_sub_num());
+}
+
+TEST_F(ScanBusySubTest, QwkGatherSub_RestoresCurrentSub) {
+  wwiv::bbs::qwk::qwk_state state{};
+  wwiv::bbs::qwk::qwk_gather_sub(1, &state);
+  EXPECT_EQ(0, a()->current_user_sub_num());
 }
