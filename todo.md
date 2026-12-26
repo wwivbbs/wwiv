@@ -23,10 +23,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ### Email bugs
 
-The tests for these pin down the wrong behavior, so update them with the fix.
-
-- [ ] A sysop can't attach a file from disk to mail, because the result of the copy is checked the wrong way around. (`attach.cpp`, `AttachFileTest.SysopAttach_FromDisk_Fails`)
-- [ ] The list of mail to attach a file to swaps the user and system numbers of network mail. (`attach.cpp`, `AttachFileTest.ListsNetworkMail`)
+- [ ] Deleting mail in the sysop's mail reader never ends if the mail's attached file isn't in `attach.dat`, because the loop doesn't look at what it read. (`mailr` in `sysopf.cpp`, which has no tests yet)
 
 ### `wwivutil fix` checks to add
 
@@ -111,10 +108,14 @@ The tests for these pin down the wrong behavior, so update them with the fix.
 
 ## Done
 
-- [x] Link a chat channel to an IRC channel, with the connection in `wwivd` (PR 1919). TLS uses mbedTLS, because cryptlib can't connect to many IRC servers: it offers P-521 but refuses it from a server whose certificate has a P-256 key, and it stops at TLS 1.2. SSH still uses cryptlib. On Windows, Windows itself checks the server's certificate (`wwivd/irc_cert_win32.cpp`), because it only fetches many of the authorities it trusts when it needs them, so they aren't all in its ROOT store.
+- [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#1925)
+- [x] A file that a caller uploaded was never attached to mail. (#1925)
+- [x] An upload with the built-in Zmodem was lost if the caller's name for the file wasn't the one typed at the BBS. The sender could also save it outside the temp directory, by putting a path in the name. (#1925)
+- [x] The list of mail to attach a file to swapped the user and system numbers of network mail. (#1925)
 - [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
 - [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
 - [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)
+- [x] Link a chat channel to an IRC channel, with the connection in `wwivd` (PR 1919). TLS uses mbedTLS, because cryptlib can't connect to many IRC servers: it offers P-521 but refuses it from a server whose certificate has a P-256 key, and it stops at TLS 1.2. SSH still uses cryptlib. On Windows, Windows itself checks the server's certificate (`wwivd/irc_cert_win32.cpp`), because it only fetches many of the authorities it trusts when it needs them, so they aren't all in its ROOT store.
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
 
