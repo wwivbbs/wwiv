@@ -351,8 +351,8 @@ int WWIVMessageArea::DeleteExcess() {
       LOG(INFO) << "overflow_strategy is delete_one.";
       done = true;
     }
-    if (const auto num = number_of_messages(); num <= max_messages_) {
-      VLOG(1) << "No overflow messages. " << num << " <= " << max_messages_;
+    if (const auto num = number_of_messages(); num <= max_messages()) {
+      VLOG(1) << "No overflow messages. " << num << " <= " << max_messages();
       return result;
     }
     int i = 1;
@@ -704,6 +704,11 @@ Message WWIVMessageArea::CreateMessage() {
 
 bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_system,
                              uint16_t from_user) {
+  if (from_user == 0) {
+    // User 0 is anyone without a user number, so two different posts can match. networkf
+    // imports all FTN posts as user 0.
+    return false;
+  }
   DataFile<postrec> sub(sub_filename_);
   if (!sub) {
     return false;

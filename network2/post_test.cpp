@@ -218,6 +218,21 @@ TEST_F(Network2PostTest, Hosted_Duplicate_NotSentAgain) {
   EXPECT_EQ(1u, sent(0).size());
 }
 
+// Everyone on FTN is user 0, so two posts with the same title and date can be
+// different ones.
+TEST_F(Network2PostTest, UserZero_SameTitleAndDate_BothPosted) {
+  AddSub(0, 0);
+  auto one = Post("New files", "TEST", "Part 1\r\n");
+  one.nh.fromuser = 0;
+  auto two = Post("New files", "TEST", "Part 2\r\n");
+  two.nh.fromuser = 0;
+  two.nh.daten = one.nh.daten;
+  ASSERT_TRUE(handle_new_post(*context_, one));
+  ASSERT_TRUE(handle_new_post(*context_, two));
+
+  EXPECT_EQ(2, posts());
+}
+
 // A subscriber on one network has nobody to send a post on to.
 TEST_F(Network2PostTest, Subscriber_NotSent) {
   AddSub(0, 2);
