@@ -20,6 +20,7 @@
 
 #include "core/file.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/net/net.h"
@@ -110,4 +111,59 @@ TEST_F(NetworkTest, Networks_Contains) {
 
   EXPECT_TRUE(n.contains("one"));
   EXPECT_FALSE(n.contains("foo"));
+}
+
+// A networks.json written before indent_quotes existed has no
+// "indent_quotes" key, and must load with indent_quotes off (0).
+TEST(NetworkJsonTest, FidoIndentQuotesDefaultsOffWhenMissing) {
+  SdkHelper helper;
+  const std::string json = R"({
+    "version": 0,
+    "networks": [
+      {"type": "fido", "name": "fidonet", "dir": "nets/fidonet/", "sysnum": 0,
+       "fido": {"fido_address": "1:3634/12", "allow_any_pipe_codes": false}},
+      {"type": "fido", "name": "fsxnet", "dir": "nets/fsxnet/", "sysnum": 0,
+       "fido": {"fido_address": "21:1/100", "indent_quotes": 1}},
+      {"type": "fido", "name": "othernet", "dir": "nets/othernet/", "sysnum": 0,
+       "fido": {"fido_address": "99:1/1", "indent_quotes": 2}}
+    ]
+  })";
+  TextFile tf(FilePath(helper.datadir(), "networks.json"), "wt");
+  ASSERT_TRUE(tf.IsOpen());
+  tf.Write(json);
+  tf.Close();
+
+  Networks networks(helper.config());
+  ASSERT_TRUE(networks.IsInitialized());
+  ASSERT_EQ(3, networks.size());
+  EXPECT_EQ(0, networks.at("fidonet").fido.indent_quotes);
+  EXPECT_FALSE(networks.at("fidonet").fido.allow_any_pipe_codes);
+  EXPECT_EQ(1, networks.at("fsxnet").fido.indent_quotes);
+  EXPECT_EQ(2, networks.at("othernet").fido.indent_quotes);
+}
+
+// The first version of this mod stored indent_quotes as a bool, so an
+// existing networks.json can have "indent_quotes": true.  Record what
+// loading that into the int field does.
+TEST(NetworkJsonTest, FidoIndentQuotesLegacyBoolTrue) {
+  SdkHelper helper;
+  const std::string json = R"({
+    "version": 0,
+    "networks": [
+      {"type": "fido", "name": "fidonet", "dir": "nets/fidonet/", "sysnum": 0,
+       "fido": {"fido_address": "1:3634/12", "indent_quotes": true}}
+    ]
+  })";
+  TextFile tf(FilePath(helper.datadir(), "networks.json"), "wt");
+  ASSERT_TRUE(tf.IsOpen());
+  tf.Write(json);
+  tf.Close();
+
+  Networks networks(helper.config());
+  ASSERT_TRUE(networks.IsInitialized());
+  // The networks.json still loads, but SERIALIZE ignores the boolean value,
+  // so indent_quotes keeps its default of 0 (off).  Saving from wwivconfig
+  // writes it back as a number.
+  ASSERT_EQ(1, networks.size());
+  EXPECT_EQ(0, networks.at("fidonet").fido.indent_quotes);
 }

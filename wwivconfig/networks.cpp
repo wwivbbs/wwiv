@@ -235,6 +235,13 @@ public:
     items.add(new Label("Allow Pipe Codes:"), new BooleanEditItem(&n->allow_any_pipe_codes),
               "Allow pipe codes, don't strip outbound PIPE codes.", 3, dy);
     ++dy;
+    const std::vector<std::pair<int, std::string>> indentquoteslist = {
+        {0, "No"}, {1, "1"}, {2, "2"}};
+    items.add(new Label("Indent Quotes   :"),
+              new ToggleEditItem<int>(indentquoteslist, &n->indent_quotes),
+              "Leading spaces to prepend to outbound quoted lines.  Spacebar toggles No, 1, 2.", 3,
+              dy);
+    ++dy;
     window->GotoXY(x_, y_);
 
     items.add_aligned_width_column(1);

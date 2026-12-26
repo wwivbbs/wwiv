@@ -664,6 +664,7 @@ std::optional<std::string> NetworkF::create_ftn_packet(const FidoAddress& dest,
     opts.wwiv_heart_color_codes = net_.fido.wwiv_heart_color_codes;
     opts.wwiv_pipe_color_codes = net_.fido.wwiv_pipe_color_codes;
     opts.allow_any_pipe_codes = net_.fido.allow_any_pipe_codes;
+    opts.indent_quotes = net_.fido.indent_quotes;
     auto bbs_text = WWIVToFidoText(std::string(iter, raw_text.end()), opts);
     if (!is_email) {
       // A message that came in from FTN still has its AREA: line, which
