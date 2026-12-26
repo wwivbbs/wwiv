@@ -116,7 +116,7 @@ std::string ChatRoomTest::ChatWithSteps(std::vector<std::function<void()>> steps
       steps[next++]();
     }
   };
-  steps.push_back([this] { Type("x\r"); });
+  steps.push_back([this] { Type("/q\r"); });
   chat_room();
   on_idle = {};
   bout.flush();
@@ -163,7 +163,7 @@ std::string ChatRoomTest::Chat(const std::vector<std::string>& lines) {
   for (const auto& line : lines) {
     keys += StrCat(line, "\r");
   }
-  helper.io()->push_local_keys(StrCat(keys, "x\r"));
+  helper.io()->push_local_keys(StrCat(keys, "/q\r"));
   chat_room();
   bout.flush();
   return stripcolors(helper.io()->captured());

@@ -24,6 +24,7 @@
 #include "core/log.h"
 #include "core/os.h"
 #include "core/strings.h"
+#include "sdk/instance.h"
 #include "sdk/instance_message.h"
 
 #include <cctype>
@@ -44,8 +45,6 @@ namespace {
 
 // Three times as long as the bridge may take to update its status.
 constexpr daten_t MAX_STATUS_AGE_SECONDS = 60;
-
-constexpr int NUM_CHAT_CHANNELS = 10;
 
 std::filesystem::path status_path(const Config& config) {
   return FilePath(irc_bridge_directory(config), "status.json");
@@ -158,9 +157,9 @@ irc_bridge_config_t load_irc_bridge_config(const IniFile& ini) {
     }
   }
   if (c.enabled &&
-      (c.chat_channel < 1 || c.chat_channel > NUM_CHAT_CHANNELS || c.irc_channel.empty())) {
+      (c.chat_channel < 1 || c.chat_channel > MAX_CHAT_CHANNELS || c.irc_channel.empty())) {
     LOG(ERROR) << "The [IRC] section of chat.ini needs a CHAT_CHANNEL from 1 to "
-               << NUM_CHAT_CHANNELS << " and a CHANNEL.";
+               << MAX_CHAT_CHANNELS << " and a CHANNEL.";
     c.enabled = false;
   }
   return c;

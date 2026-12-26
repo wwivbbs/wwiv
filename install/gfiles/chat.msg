@@ -6,7 +6,7 @@
 |#1        Command               |#9What it does
 |#2        -------               ------------
 |#1        /help or /?           |#9Displays this menu
-|#1        /q or x               |#9Leaves chat
+|#1        /q or /quit           |#9Leaves chat
 |#1        /list                 |#9Lists the channels and who is in each
 |#1        /join name            |#9Changes channel, by its name or number
 |#1        /who                  |#9Shows who's online

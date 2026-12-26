@@ -101,6 +101,12 @@ TEST_F(ChatRoomTest, Quit) {
   EXPECT_TRUE(Sent(1).empty());
 }
 
+// Only what starts with a / is a command. This used to leave.
+TEST_F(ChatRoomTest, X_IsJustText) {
+  Chat({"x", "hello"});
+  EXPECT_EQ((Lines{"<Alice> x", "<Alice> hello"}), Sent(1));
+}
+
 TEST_F(ChatRoomTest, Action_NoRecipient) {
   const auto out = Chat({"/smile"});
   EXPECT_TRUE(Has(out, "* Alice smiles.")) << out;
@@ -281,8 +287,64 @@ TEST_F(ChatRoomTest, Join_NoSuchChannel) {
   EXPECT_EQ(Lines{"<Alice> hi"}, Sent(1));
 }
 
+TEST_F(ChatRoomTest, Join_ByShortName) {
+  actions_ += "CH2H = lounge\r\nCH3H = #music\r\n";
+  AddNode(5, 14, INST_LOC_CH3);
+  const auto out = Chat({"/join LOUNGE", "one", "/join #mus", "two", "/list"});
+  EXPECT_TRUE(Has(out, "You are in #lounge, Channel 2 with")) << out;
+  EXPECT_TRUE(Has(out, "3 - #music, Channel 3")) << out;
+  EXPECT_EQ(Lines{"<Alice> one"}, Sent(3));
+  EXPECT_EQ(Lines{"<Alice> two"}, Sent(5));
+}
+
+TEST_F(ChatRoomTest, Join_ShortNameBeforeName) {
+  actions_ += "CH2H = other\r\nCH3H = Channel\r\nCH11A = other\r\n";
+  EXPECT_TRUE(Has(Chat({"/join other"}), "You are in #other, Channel 2"));
+  EXPECT_TRUE(Has(Chat({"/join channel"}), "You are in #Channel, Channel 3"));
+}
+
+// A # in the full name, with no short name.
+TEST_F(ChatRoomTest, Join_ByNameWithHash) {
+  actions_ += "CH11A = #music\r\n";
+  for (const auto* name : {"#music", "music", "#mus", "mus"}) {
+    const auto out = Chat({StrCat("/join ", name)});
+    EXPECT_TRUE(Has(out, "You are in #music")) << name << ": " << out;
+  }
+}
+
+TEST_F(ChatRoomTest, InvalidShortNames) {
+  actions_ += "CH2H = two words\r\nCH3H = 4\r\nCH4H = a|b\r\n";
+  const auto out = Chat({"/list"});
+  EXPECT_TRUE(Has(out, "2 - Channel 2")) << out;
+  EXPECT_TRUE(Has(out, "3 - Channel 3")) << out;
+  EXPECT_TRUE(Has(out, "4 - Channel 4")) << out;
+}
+
+TEST_F(ChatRoomTest, MoreThanTenChannels) {
+  // Only the name is needed. 11 and 99 don't exist.
+  actions_ += "CH12A = Twelve\r\nCH100H = last\r\nCH101A = Too many\r\n";
+  AddNode(5, 14, INST_LOC_CH1 + 11);
+  AddNode(6, 14, INST_LOC_CH1 + 99);
+  const auto out =
+      Chat({"/list", "/join 12", "a", "/lock", "/join last", "b", "/join 11", "/join 101"});
+  EXPECT_TRUE(Has(out, "12 - Twelve")) << out;
+  EXPECT_TRUE(Has(out, "100 - #last")) << out;
+  EXPECT_FALSE(Has(out, "11 - ")) << out;
+  EXPECT_TRUE(Has(out, "There is no channel 11.")) << out;
+  EXPECT_TRUE(Has(out, "There is no channel 101.")) << out;
+  EXPECT_TRUE(File::Exists(LockFile(12)));
+  EXPECT_EQ((Lines{"<Alice> a", "* Alice secured the channel"}), Sent(5));
+  EXPECT_EQ(Lines{"<Alice> b"}, Sent(6));
+}
+
 TEST_F(ChatRoomTest, Join_AsksForAChannel) {
   Chat({"/join", "2", "hi"});
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
+}
+
+TEST_F(ChatRoomTest, Join_AsksAgain) {
+  // None of the first ones is a channel.
+  Chat({"/join", "", "nope", "0", "channel 2", "hi"});
   EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
 }
 
@@ -501,6 +563,39 @@ TEST_F(ChatRoomTest, History_DoesNotPause) {
   const auto out = Chat({"first words"});
   EXPECT_FALSE(Has(out, "More?")) << out;
   EXPECT_TRUE(Has(out, "<Alice> first words")) << out;
+}
+
+// Only the list does, so what's typed after it isn't taken by a pause.
+TEST_F(ChatRoomTest, List_Pauses) {
+  helper.user()->set_flag(User::flag_ansi | User::pauseOnPage);
+  helper.sess().num_screen_lines(10);
+  // Y goes on to the next screen, C to the end, and Q stops.
+  const auto yes = Chat({"/list", "Y/me waves"});
+  EXPECT_TRUE(Has(yes, "More?")) << yes;
+  EXPECT_TRUE(Has(yes, "10 - ")) << yes;
+  EXPECT_EQ(Lines{"* Alice waves"}, Sent(1));
+
+  const auto all = Chat({"/list", "Cone", "two", "three", "four", "five", "six"});
+  EXPECT_EQ(all.find("More?"), all.rfind("More?")) << all;
+  EXPECT_TRUE(Has(all, "10 - ")) << all;
+  EXPECT_EQ((Lines{"<Alice> one", "<Alice> two", "<Alice> three", "<Alice> four", "<Alice> five",
+                   "<Alice> six"}),
+            Sent(1));
+  EXPECT_TRUE(helper.user()->pause());
+
+  // Q only stops it if nothing was typed after it.
+  const auto quit = ChatWithSteps({[this] { Type("/list\rQ"); }});
+  EXPECT_TRUE(Has(quit, "More?")) << quit;
+  EXPECT_FALSE(Has(quit, "10 - ")) << quit;
+  EXPECT_TRUE(helper.user()->pause());
+}
+
+TEST_F(ChatRoomTest, List_NoPauseIfTurnedOff) {
+  helper.user()->clear_flag(User::pauseOnPage);
+  helper.sess().num_screen_lines(10);
+  const auto out = Chat({"/list", "hi"});
+  EXPECT_FALSE(Has(out, "More?")) << out;
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(1));
 }
 
 // It was sent after Alice entered, but before the history was read.
