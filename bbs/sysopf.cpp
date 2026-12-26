@@ -543,6 +543,39 @@ bool print_wwivnet_net_listing(const Network& net) {
   return false;
 }
 
+// Nodelists come from external networks. WWIV has no escape for pipe codes,
+// so remove them along with control characters before displaying this text.
+static std::string sanitize_nodelist_text(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char ch : text) {
+    const auto c = static_cast<unsigned char>(ch);
+    if (c == '\t') {
+      out += ' ';
+    } else if (c >= 0x20 && c < 0x7f && c != '|') {
+      out += ch;
+    }
+  }
+  return StringTrim(out);
+}
+
+static void print_ftn_nodelist_header(const std::string& text) {
+  constexpr std::size_t width = 79;
+  auto header = sanitize_nodelist_text(text);
+  while (header.size() > width) {
+    auto end = header.rfind(' ', width);
+    if (end == std::string::npos || end == 0) {
+      end = width;
+    }
+    bout.print("|#1{}\r\n", StringTrimEnd(header.substr(0, end)));
+    const auto next = header.find_first_not_of(' ', end);
+    header.erase(0, next == std::string::npos ? header.size() : next);
+  }
+  if (!header.empty()) {
+    bout.print("|#1{}\r\n", header);
+  }
+}
+
 static bool print_ftn_net_listing(Network& net) {
   if (!net.try_load_nodelist()) {
     return false;
@@ -551,6 +584,12 @@ static bool print_ftn_net_listing(Network& net) {
   bout.cls();
   bout.nl();
   bout.print("|#9Network|#2: |#1{}\r\n", net.name);
+  if (const auto filename = sanitize_nodelist_text(net.nodelist->filename()); !filename.empty()) {
+    bout.print("|#9Nodelist|#2: |#1{}\r\n", filename);
+  }
+  if (!net.nodelist->header().empty()) {
+    print_ftn_nodelist_header(net.nodelist->header());
+  }
   bout.nl();
 
   bout.outstr("|#21|#9) List All\r\n");

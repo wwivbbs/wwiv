@@ -21,6 +21,7 @@
 
 #include "core/stl.h"
 #include "core/strings.h"
+#include "core/test/file_helper.h"
 #include "sdk/fido/nodelist.h"
 #include <type_traits>
 
@@ -223,3 +224,121 @@ TEST(NodelistTest, RegionCoordinator_1_13_0) {
   EXPECT_TRUE(nl.contains(FidoAddress("1:109/0")));
   EXPECT_TRUE(nl.contains(FidoAddress("1:109/567")));
 }
+
+TEST(NodelistTest, CapturesFilenameAndHeaderFromFile) {
+  wwiv::core::test::FileHelper helper;
+  const auto path = helper.CreateTempFile(
+      "nodelist.359",
+      ";\r\n"
+      ";Another comment\r\n"
+      ";S Sysop comment\r\n"
+      ";A FidoNet Nodelist for Friday, December 25, 2026 -- Day number 359 : 12345\r\n"
+      ";A Later general comment\r\n"
+      "Zone,1,North_America,Slaterville_Springs_NY,Sysop_Name1,1-607-555-1212,9600,CM\r\n");
+  const Nodelist nl(path, "fidonet");
+  ASSERT_TRUE(nl);
+  EXPECT_EQ("nodelist.359", nl.filename());
+  EXPECT_EQ("FidoNet Nodelist for Friday, December 25, 2026 -- Day number 359 : 12345",
+            nl.header());
+  EXPECT_TRUE(nl.contains(FidoAddress("1:1/0")));
+}
+
+TEST(NodelistTest, CapturesHeaderFromLinesWithoutFilename) {
+  const std::vector<std::string> lines{
+      ";A   FidoNet Nodelist for Friday, December 25, 2026 -- Day number 359 : 12345  \r\n",
+      "Zone,1,North_America,Slaterville_Springs_NY,Sysop_Name1,1-607-555-1212,9600,CM"};
+  const Nodelist nl(lines, "fidonet");
+  ASSERT_TRUE(nl);
+  EXPECT_TRUE(nl.filename().empty());
+  EXPECT_EQ("FidoNet Nodelist for Friday, December 25, 2026 -- Day number 359 : 12345",
+            nl.header());
+}
+
+TEST(NodelistTest, MissingFilenameAndHeaderAreEmpty) {
+  const std::vector<std::string> lines{
+      ";", ";Another comment", ";A", ";A   ",
+      "Zone,1,North_America,Slaterville_Springs_NY,Sysop_Name1,1-607-555-1212,9600,CM"};
+  const Nodelist nl(lines, "fidonet");
+  ASSERT_TRUE(nl);
+  EXPECT_TRUE(nl.filename().empty());
+  EXPECT_TRUE(nl.header().empty());
+
+  const Nodelist empty(std::vector<std::string>{}, "fidonet");
+  EXPECT_FALSE(empty);
+  EXPECT_TRUE(empty.filename().empty());
+  EXPECT_TRUE(empty.header().empty());
+}
+
+TEST(NodelistTest, FileWithoutHeaderAndMissingFile) {
+  wwiv::core::test::FileHelper helper;
+  const auto path = helper.CreateTempFile(
+      "nodelist.359",
+      "Zone,1,North_America,Slaterville_Springs_NY,Sysop_Name1,1-607-555-1212,9600,CM\n");
+  const Nodelist nl(path, "fidonet");
+  ASSERT_TRUE(nl);
+  EXPECT_EQ("nodelist.359", nl.filename());
+  EXPECT_TRUE(nl.header().empty());
+
+  const Nodelist missing(helper.Dir("missing.359"), "fidonet");
+  EXPECT_FALSE(missing);
+  EXPECT_TRUE(missing.filename().empty());
+  EXPECT_TRUE(missing.header().empty());
+}
+
+TEST(NodelistTest, CapturesHeaderWithTabOrLowercasePrefix) {
+  const std::string zone =
+      "Zone,1,North_America,Slaterville_Springs_NY,Sysop_Name1,1-607-555-1212,9600,CM";
+  for (const std::string prefix : {";A\t", ";a ", ";a\t", ";A   "}) {
+    const Nodelist nl(
+        std::vector<std::string>{";Another comment", prefix + "Nodelist header\r\n", zone},
+        "fidonet");
+    ASSERT_TRUE(nl);
+    EXPECT_EQ("Nodelist header", nl.header()) << prefix;
+  }
+}
+
+namespace wwiv::sdk::fido {
+
+class NodelistReloadTest : public testing::Test {
+protected:
+  static bool Reload(Nodelist& nl, const std::filesystem::path& path) { return nl.Load(path); }
+  static bool Reload(Nodelist& nl, const std::vector<std::string>& lines) { return nl.Load(lines); }
+};
+
+TEST_F(NodelistReloadTest, ClearsPreviousFilenameAndHeader) {
+  wwiv::core::test::FileHelper helper;
+  const std::string zone =
+      "Zone,1,North_America,Slaterville_Springs_NY,Sysop_Name1,1-607-555-1212,9600,CM";
+  const auto first = helper.CreateTempFile("nodelist.359", ";A First header\r\n" + zone + "\r\n");
+  const auto second = helper.CreateTempFile("nodelist.360", zone + "\r\n");
+  const auto third = helper.CreateTempFile("nodelist.361", ";A Third header\r\n" + zone + "\r\n");
+
+  Nodelist nl(first, "fidonet");
+  ASSERT_TRUE(nl);
+  EXPECT_EQ("nodelist.359", nl.filename());
+  EXPECT_EQ("First header", nl.header());
+
+  ASSERT_TRUE(Reload(nl, second));
+  EXPECT_EQ("nodelist.360", nl.filename());
+  EXPECT_TRUE(nl.header().empty());
+
+  ASSERT_TRUE(Reload(nl, third));
+  EXPECT_EQ("nodelist.361", nl.filename());
+  EXPECT_EQ("Third header", nl.header());
+
+  ASSERT_TRUE(Reload(nl, std::vector<std::string>{zone}));
+  EXPECT_TRUE(nl.filename().empty());
+  EXPECT_TRUE(nl.header().empty());
+
+  ASSERT_TRUE(Reload(nl, first));
+  EXPECT_FALSE(Reload(nl, std::vector<std::string>{}));
+  EXPECT_TRUE(nl.filename().empty());
+  EXPECT_TRUE(nl.header().empty());
+
+  ASSERT_TRUE(Reload(nl, first));
+  EXPECT_FALSE(Reload(nl, helper.Dir("missing.359")));
+  EXPECT_TRUE(nl.filename().empty());
+  EXPECT_TRUE(nl.header().empty());
+}
+
+} // namespace wwiv::sdk::fido

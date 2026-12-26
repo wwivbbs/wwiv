@@ -24,6 +24,7 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/printf.h"
+#include <cctype>
 #include <set>
 #include <string>
 #include <utility>
@@ -182,7 +183,10 @@ bool Nodelist::AddEntry(uint16_t zone, uint16_t net, uint16_t node, NodelistEntr
 bool Nodelist::HandleLine(const std::string& line, uint16_t& zone, uint16_t& region, uint16_t& net, uint16_t& hub) {
   if (line.empty()) return true;
   if (line.front() == ';') {
-    // TODO(rushfan): Do we care to do anything with this?
+    if (header_.empty() && line.size() >= 3 && line[0] == ';' &&
+        (line[1] == 'A' || line[1] == 'a') && std::isspace(static_cast<unsigned char>(line[2]))) {
+      header_ = StringTrim(line.substr(2));
+    }
     return true;
   }
   if (auto e = NodelistEntry::ParseDataLine(line)) {
@@ -234,15 +238,23 @@ bool Nodelist::HandleLine(const std::string& line, uint16_t& zone, uint16_t& reg
 }
 
 bool Nodelist::Load(const std::filesystem::path& path) {
+  filename_.clear();
+  header_.clear();
   TextFile f(path, "rt");
   if (!f) {
     return false;
   }
   const auto lines = f.ReadFileIntoVector();
-  return Load(lines);
+  if (!Load(lines)) {
+    return false;
+  }
+  filename_ = path.filename().string();
+  return true;
 }
 
 bool Nodelist::Load(const std::vector<std::string>& lines) {
+  header_.clear();
+  filename_.clear();
   if (lines.empty()) return false;
   // ReSharper disable CppTooWideScope
   uint16_t zone = 0, region = 0, net = 0, hub = 0;
