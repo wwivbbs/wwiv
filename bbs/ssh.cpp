@@ -706,4 +706,11 @@ unsigned int IOSSH::GetDoorHandle() const {
   return io_->GetDoorHandle();
 }
 
+void IOSSH::set_binary_mode(bool b) {
+  RemoteIO::set_binary_mode(b);
+  if (io_) {
+    io_->set_binary_mode(b);
+  }
+}
+
 } // namespace wwiv::bbs
