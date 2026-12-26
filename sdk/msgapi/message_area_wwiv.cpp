@@ -705,8 +705,8 @@ Message WWIVMessageArea::CreateMessage() {
 bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_system,
                              uint16_t from_user) {
   if (from_user == 0) {
-    // User 0 is anyone without a user number, which is everyone on FTN, so two different
-    // posts can match. NET38 didn't look for these either.
+    // User 0 is anyone without a user number, so two different posts can match. networkf
+    // imports all FTN posts as user 0.
     return false;
   }
   DataFile<postrec> sub(sub_filename_);
