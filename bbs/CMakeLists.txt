@@ -243,6 +243,7 @@ if (WWIV_BUILD_TESTS)
       instmsg_test.cpp
       make_abs_test.cpp
       message_file_test.cpp
+      mouse_input_test.cpp
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
       msgscan_test.cpp

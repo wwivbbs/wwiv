@@ -44,6 +44,81 @@ inline std::optional<int> row_for_line(int line, int top_line, int lines_start, 
   return y;
 }
 
+// Tabs are one cell in the model, but Output::outchr draws a tab as spaces
+// up to the next 8-column tab stop.  These convert between a cell index in
+// a line (0-based, the same as FsedModel::cx) and the 0-based screen column
+// where that cell is drawn.  cells is the line's cells (line_t::cells()).
+inline constexpr int kEditorTabWidth = 8;
+
+template <typename Cells>
+inline int screen_column_for_cell(const Cells& cells, int cell_index) {
+  auto col = 0;
+  const auto n = std::min<int>(std::max(cell_index, 0), static_cast<int>(cells.size()));
+  for (auto i = 0; i < n; ++i) {
+    if (cells[i].ch == '\t') {
+      col = (col / kEditorTabWidth + 1) * kEditorTabWidth;
+    } else {
+      ++col;
+    }
+  }
+  // Past the end of the line, cells and columns advance together.
+  if (cell_index > n) {
+    col += cell_index - n;
+  }
+  return col;
+}
+
+// The cell drawn at 0-based screen column `column`.  A click on any of the
+// spaces a tab draws lands on the tab.  Past the end of the line, cells and
+// columns advance together, so the result can be past the last cell;
+// FsedModel::cursor_to clamps it.
+template <typename Cells>
+inline int cell_for_screen_column(const Cells& cells, int column) {
+  if (column <= 0) {
+    return 0;
+  }
+  auto col = 0;
+  for (auto i = 0; i < static_cast<int>(cells.size()); ++i) {
+    const auto next =
+        cells[i].ch == '\t' ? (col / kEditorTabWidth + 1) * kEditorTabWidth : col + 1;
+    if (column < next) {
+      return i;
+    }
+    col = next;
+  }
+  return static_cast<int>(cells.size()) + (column - col);
+}
+
+// Where a mouse click lands in the document.  x is the column within the
+// line (0-based, the same as FsedModel::cx).
+struct editor_click_pos {
+  int line{0};
+  int x{0};
+};
+
+// Map a mouse click at 1-based screen column mouse_x and row mouse_y onto a
+// document line and column, or nullopt if the click is outside the edit
+// area (header, top bar, status bar, or command line).  A click below the
+// last line of the document lands on the last line.  The column is not
+// clamped to the line length here; FsedModel::cursor_to does that the same
+// way cursor_up/cursor_down do.  x is the 0-based screen column of the
+// click; the caller turns it into a cell index with
+// cell_for_screen_column() using the clicked line's cells.
+inline std::optional<editor_click_pos> editor_pos_for_click(int mouse_x, int mouse_y,
+                                                            int top_line, int lines_start,
+                                                            int lines_end, int doc_lines) {
+  if (!row_in_edit_area(mouse_y, lines_start, lines_end) || mouse_x < 1) {
+    return std::nullopt;
+  }
+  auto line = std::max(0, top_line) + (mouse_y - lines_start);
+  if (doc_lines > 0 && line >= doc_lines) {
+    line = doc_lines - 1;
+  } else if (doc_lines <= 0) {
+    line = 0;
+  }
+  return editor_click_pos{line, mouse_x - 1};
+}
+
 // Plan the paints for a visible-window redraw.  Each visible row is either
 // a document line or a clear.  Used by the view and by tests that assert
 // nothing is scheduled outside [lines_start, lines_end).

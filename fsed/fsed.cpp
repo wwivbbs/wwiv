@@ -20,6 +20,7 @@
 #include "common/full_screen.h"
 #include "common/input.h"
 #include "common/message_editor_data.h"
+#include "common/mouse.h"
 #include "common/output.h"
 #include "core/eventbus.h"
 #include "core/scope_exit.h"
@@ -125,6 +126,10 @@ bool fsed(Context& ctx, FsedModel& ed, MessageEditorData& data, bool file) {
   bin.okskey(false);
 
   auto view = create_frame(data, file, &ctx.u());
+  // Let remote ANSI callers click to move the cursor.  The guard turns
+  // mouse reporting off again on every way out of the editor: save, abort,
+  // hangup, or an exception.
+  ScopedMouseReporting mouse(bout, bin);
   ed.set_view(view);
   auto& fs = view->fs();
   // Wrap at width-1 so a full line cannot autowrap onto the status bar.
@@ -173,6 +178,23 @@ bool fsed(Context& ctx, FsedModel& ed, MessageEditorData& data, bool file) {
       continue;
     }
     last_was_cr = false;
+    if (key == COMMAND_MOUSE) {
+      // Left click in the text area moves the cursor there.  Other buttons,
+      // releases, and clicks outside the text area are ignored for now.
+      if (const auto& e = bin.last_mouse_event(); is_left_button_press(e)) {
+        if (const auto pos = editor_pos_for_click(e.x, e.y, view->top_line(), fs.lines_start(),
+                                                  fs.lines_end(), size_int(ed))) {
+          // pos->x is a screen column; on a line with tabs that is not
+          // the same as the cell index.
+          auto x = pos->x;
+          if (pos->line >= 0 && pos->line < size_int(ed)) {
+            x = cell_for_screen_column(ed.line(pos->line).cells(), pos->x);
+          }
+          ed.cursor_to(pos->line, x);
+        }
+      }
+      continue;
+    }
     if (key < 0xff && key >= 32) {
       const auto c = static_cast<char>(key & 0xff);
 

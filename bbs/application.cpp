@@ -49,6 +49,7 @@
 #include "common/datetime.h"
 #include "common/exceptions.h"
 #include "common/input.h"
+#include "common/mouse.h"
 #include "common/null_remote_io.h"
 #include "common/output.h"
 #include "common/pipe_expr.h"
@@ -1494,6 +1495,16 @@ void Application::Hangup(hangup_type_t t) {
   }
   if (sess().hangup()) {
     return;
+  }
+  // If the BBS ends the call while a screen has mouse reporting on (the idle
+  // timeout, for example), turn it off while the caller is still connected.
+  // Otherwise a plain telnet or ssh session in a shell window is left with
+  // mouse reporting on.  The screen's guard skips its own "off" once hangup
+  // is set.
+  if (bin.mouse_reporting() && sess().incom() && bin.remoteIO() != nullptr &&
+      bin.remoteIO()->connected()) {
+    bout.flush();
+    bout.rputs(std::string(wwiv::common::kMouseReportingOff));
   }
   sess().hangup(true);
   // Before the socket is closed and its number can be reused.

@@ -22,12 +22,15 @@
 #include "common/input_line_editor.h"
 #include "common/iobase.h"
 #include "common/context.h"
+#include "common/mouse.h"
 #include "common/remote_io.h"
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace wwiv::common {
   class Input;
@@ -254,6 +257,55 @@ public:
   bool checka(bool* abort);
   bool checka(bool* abort, bool* next);
 
+  // Mouse reporting (see common/mouse.h).  Set by ScopedMouseReporting and
+  // ScopedMousePause; while it is on, bgetch_event returns COMMAND_MOUSE for
+  // each mouse report and last_mouse_event() holds the details.
+  // True while mouse reports should be delivered: some screen turned
+  // reporting on and no pause is in effect.
+  [[nodiscard]] bool mouse_reporting() const noexcept {
+    return mouse_reporting_depth_ > 0 && mouse_pause_depth_ == 0;
+  }
+  // True if some screen has mouse reporting turned on, even if paused.
+  [[nodiscard]] bool mouse_reporting_enabled() const noexcept { return mouse_reporting_depth_ > 0; }
+  // True once mouse reporting has been turned on at any point this session.
+  [[nodiscard]] bool mouse_reporting_used() const noexcept { return mouse_reporting_used_; }
+  void begin_mouse_reporting() noexcept {
+    ++mouse_reporting_depth_;
+    mouse_reporting_used_ = true;
+  }
+  void end_mouse_reporting() noexcept {
+    if (mouse_reporting_depth_ > 0) {
+      --mouse_reporting_depth_;
+    }
+  }
+  void begin_mouse_pause() noexcept { ++mouse_pause_depth_; }
+  void end_mouse_pause() noexcept {
+    if (mouse_pause_depth_ > 0) {
+      --mouse_pause_depth_;
+    }
+  }
+  // For tests: reset the mouse state.
+  void set_mouse_reporting(bool on) noexcept {
+    mouse_reporting_depth_ = on ? 1 : 0;
+    mouse_pause_depth_ = 0;
+    mouse_reporting_used_ = on;
+  }
+  [[nodiscard]] const mouse_event_t& last_mouse_event() const noexcept { return last_mouse_event_; }
+  // True if bytes that were read while looking ahead (see
+  // drop_mouse_report_after_escape) are waiting to be read again.
+  [[nodiscard]] bool has_pushed_back_input() const noexcept { return !pushed_back_input_.empty(); }
+  // Puts bytes back so they are read next, before anything from the remote,
+  // in the order given.  NULs cannot be put back.
+  void push_back_input(const std::vector<int>& bytes);
+  // While disabled, bgetch() does not drop mouse reports (bgetch_event()
+  // parses them itself).  Disabling nests.
+  void set_mouse_filter_enabled(bool enabled) noexcept {
+    mouse_filter_depth_ += enabled ? -1 : 1;
+    if (mouse_filter_depth_ < 0) {
+      mouse_filter_depth_ = 0;
+    }
+  }
+
   // Used for macros.  TODO: Make this private
   int charbufferpointer_{0};
   char charbuffer[255]{};
@@ -269,6 +321,14 @@ private:
   int bgetch_handle_key_translation(int key, numlock_status_t numlock_mode);
   // used by bgetch_event
   int bgetch_handle_escape(int key);
+  // Reads the next byte from the push-back queue or the remote, as 0..255.
+  int read_remote_byte();
+  // True if a pushed-back byte or a remote (or local) byte is waiting.
+  bool remote_byte_waiting();
+  // Called by bgetch() after it read an ESC from the remote.  If a whole
+  // mouse report follows right away, drops it and returns true.  Anything
+  // else that was read while looking is pushed back.
+  bool drop_mouse_report_after_escape();
 
 
 private:
@@ -280,6 +340,19 @@ private:
   // Set when a remote 0x08 (BS) is received. Used to treat a later 0x7F as
   // Delete on ANSI-BBS terminals such as SyncTERM (see translate_cbackspace).
   bool remote_sent_bs_{false};
+  // Number of live ScopedMouseReporting guards that own reporting.
+  int mouse_reporting_depth_{0};
+  // Number of live ScopedMousePause guards.
+  int mouse_pause_depth_{0};
+  // Set the first time mouse reporting is turned on this session.
+  bool mouse_reporting_used_{false};
+  // The most recent mouse report, valid after bgetch_event returns
+  // COMMAND_MOUSE.
+  mouse_event_t last_mouse_event_{};
+  // Bytes read ahead and put back, read before anything new from the remote.
+  std::deque<unsigned char> pushed_back_input_;
+  // Non-zero while bgetch_event() is reading keys.
+  int mouse_filter_depth_{0};
 
   std::chrono::duration<double> non_sysop_key_timeout_ = std::chrono::minutes(3);
   std::chrono::duration<double> default_key_timeout_ = std::chrono::minutes(3);
