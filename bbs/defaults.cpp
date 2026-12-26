@@ -224,6 +224,10 @@ static void print_cur_stat() {
     bout.print("|#1G|#9) Message Reader    : |#2{}\r\n",
                (a()->user()->has_flag(User::fullScreenReader) ? "Full-Screen" : "Traditional"));
   }
+  if (okansi()) {
+    bout.print("|#1H|#9) Multi-user chat   : |#2{}\r\n",
+               a()->user()->full_screen_chat() ? "Full-Screen" : "Line by line");
+  }
   bout.print("|#1I|#9) Internet Address  : |#2{}\r\n", inet_addr);
   bout.pl("|#1O|#9) Personal info");
   bout.print("|#1K|#9) Configure Menus                      ");
@@ -812,7 +816,7 @@ void defaults(bool& need_menu_reload) {
     bout.outstr("|#9Defaults: ");
     std::string allowable = "Q?1234567BCDIKMNOTUW";
     if (okansi()) {
-      allowable.append("89ALS");
+      allowable.append("89AHLS");
       if (a()->fullscreen_read_prompt()) {
         allowable.push_back('G');
       }
@@ -872,6 +876,9 @@ void defaults(bool& need_menu_reload) {
       break;
     case 'G':
       a()->user()->toggle_flag(User::fullScreenReader);
+      break;
+    case 'H':
+      a()->user()->toggle_flag(User::chatLineMode);
       break;
     case 'I': {
       change_email_address();

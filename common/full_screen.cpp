@@ -35,14 +35,15 @@ using namespace wwiv::strings;
 
 namespace wwiv::common {
 
-FullScreenView::FullScreenView(Output& output, Input& input, int numlines, int swidth, int slength)
+FullScreenView::FullScreenView(Output& output, Input& input, int numlines, int swidth, int slength,
+                               int command_rows)
     : bin_(input), bout_(output), num_header_lines_(numlines), screen_width_(swidth),
       screen_length_(slength) {
-  message_height_ = screen_length_ - num_header_lines_ - 2 - 1;
+  message_height_ = screen_length_ - num_header_lines_ - 2 - command_rows;
   lines_start_ = num_header_lines_ + 2;
   lines_end_ = lines_start_ + message_height_;
-  command_line_ = screen_length_;
-  
+  command_line_ = screen_length_ - command_rows + 1;
+
   // Save the topdata.
   saved_topdata = output.localIO()->topdata();
   if (output.localIO()->topdata() != LocalIO::topdata_t::none) {
@@ -63,8 +64,10 @@ void FullScreenView::PrintTimeoutWarning(int) {
 }
 
 void FullScreenView::ClearCommandLine() {
-  bout_.goxy(1, command_line_);
-  bout_.clreol();
+  for (auto y = command_line_; y <= screen_length_; y++) {
+    bout_.goxy(1, y);
+    bout_.clreol();
+  }
   bout_.goxy(1, command_line_);
 }
 
@@ -97,7 +100,7 @@ void FullScreenView::DrawTopBar() {
 }
 
 void FullScreenView::DrawBottomBar(const std::string& text) {
-  const auto y = screen_length_ - 1;
+  const auto y = command_line_ - 1;
   bout_.goxy(1, y);
   const auto saved_color = bout_.curatr();
   auto at_exit = finally([this, saved_color] { bout_.setc(saved_color); });

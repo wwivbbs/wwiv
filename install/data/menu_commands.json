@@ -838,6 +838,11 @@
         },
         {
             "cat": "User",
+            "cmd": "user:fs_chat",
+            "help": "Toggles If multi-user chat uses the full screen"
+        },
+        {
+            "cat": "User",
             "cmd": "user:fs_reader",
             "help": "Toggles If the full screen message reader is used"
         },
