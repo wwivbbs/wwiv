@@ -44,6 +44,15 @@ submodules are present.
   upstream on GitHub), then `git -C deps/cryptlib checkout <tag>` and commit
   the new submodule pointer.
 
+### DeuceSSH
+* dir: `deucessh` (submodule, pinned to a release tag, currently 1.1.0)
+* upstream: https://github.com/RealDeuce/DeuceSSH (used directly, not a fork)
+* license: 2-clause BSD, see `deucessh/LICENSE.md`
+* Provides SSH support when `WWIV_SSH` is `deucessh`. Built with its own
+  `CMakeLists.txt` as a static library, with OpenSSL from vcpkg.
+* To update: `git -C deps/deucessh fetch --tags`, then
+  `git -C deps/deucessh checkout <tag>` and commit the new submodule pointer.
+
 ## How to add a new dependency
 
 Prefer vcpkg if the library is available there: add it to `vcpkg.json` and

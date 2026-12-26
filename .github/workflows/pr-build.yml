@@ -51,6 +51,13 @@ jobs:
           - os: windows-2022
             preset: windows-x86-debug-libssh
             compiler_cache: ccache
+          # And with DeuceSSH.
+          - os: ubuntu-26.04
+            preset: linux-debug-deucessh
+            compiler_cache: ccache
+          - os: windows-2022
+            preset: windows-x86-debug-deucessh
+            compiler_cache: ccache
     runs-on: ${{ matrix.os }}
     env:
       # Only pushes to main save caches; see "Cache safety" above.

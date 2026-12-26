@@ -202,6 +202,10 @@ elseif (WWIV_SSH STREQUAL "libssh")
   target_sources(bbs_lib PRIVATE ssh.cpp ssh_libssh.cpp)
   target_link_libraries(bbs_lib ssh)
   target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH)
+elseif (WWIV_SSH STREQUAL "deucessh")
+  target_sources(bbs_lib PRIVATE ssh.cpp ssh_deucessh.cpp)
+  target_link_libraries(bbs_lib deucessh::static)
+  target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH)
 endif()
 
 
@@ -328,6 +332,9 @@ if (WWIV_BUILD_TESTS)
     if (WWIV_SSH STREQUAL "libssh")
       # Uses libssh's client to call the BBS's SSH server.
       target_sources(bbs_tests PRIVATE ssh_libssh_test.cpp)
+    elseif (WWIV_SSH STREQUAL "deucessh")
+      # The same with DeuceSSH's client.
+      target_sources(bbs_tests PRIVATE ssh_deucessh_test.cpp)
     endif()
 
     if (WWIV_SSH STREQUAL "cryptlib")
@@ -378,14 +385,19 @@ if (WWIV_BUILD_TESTS)
       # 77: no ssh client on this machine.
       set_tests_properties(ssh_logon_test ssh_keepalive_test PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS integration)
-      if (WWIV_SSH STREQUAL "libssh")
+      if (NOT WWIV_SSH STREQUAL "cryptlib")
         # The same with each SSH client on this machine. One of them can't log
-        # on to a cryptlib build (issue 1829).
+        # on to a cryptlib build (issue 1829), nor two to a DeuceSSH build (see
+        # the script).
+        if (WWIV_SSH STREQUAL "deucessh")
+          set(_ssh_clients --only openssh,plink)
+        endif()
         add_test(NAME ssh_clients_test
           COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/ssh_clients_test.py"
             --bbs "$<TARGET_FILE:bbs>"
             --wwivconfig "$<TARGET_FILE:wwivconfig>"
-            --source "${PROJECT_SOURCE_DIR}")
+            --source "${PROJECT_SOURCE_DIR}"
+            ${_ssh_clients})
         set_tests_properties(ssh_clients_test PROPERTIES
           SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS integration)
       endif()
