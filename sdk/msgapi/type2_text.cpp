@@ -44,12 +44,22 @@ Type2Text::Type2Text(std::filesystem::path p) : path_(std::move(p)) {}
 
 // Implementation Details
 
+// Text that couldn't be saved can have a stored_as of 0xffffffff. load_gat adds the sections
+// that the file doesn't have, so only text in a section that's there can be read or removed.
+static bool has_section(const File& file, uint32_t section) {
+  const auto section_end = static_cast<int64_t>(section) * GATSECLEN + GAT_SECTION_SIZE;
+  return file.length() >= section_end;
+}
+
 bool Type2Text::remove_link(const messagerec& msg) {
   auto file = OpenMessageFile();
   if (!file || !file->IsOpen()) {
     return false;
   }
   const auto section = static_cast<int>(msg.stored_as / GAT_NUMBER_ELEMENTS);
+  if (!has_section(*file, section)) {
+    return false;
+  }
   auto gat = load_gat(*file, section);
   auto current_section = msg.stored_as % GAT_NUMBER_ELEMENTS;
   while (current_section > 0 && current_section < GAT_NUMBER_ELEMENTS) {
@@ -122,6 +132,9 @@ std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
     return std::nullopt;
   }
   const uint32_t gat_section = msg.stored_as / GAT_NUMBER_ELEMENTS;
+  if (!has_section(*file, gat_section)) {
+    return {""};
+  }
   auto gat = load_gat(*file, gat_section);
 
   auto current_section = msg.stored_as % GAT_NUMBER_ELEMENTS;
@@ -133,14 +146,13 @@ std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
       LOG(ERROR) << "Error seeking to position for message stored_as: " << msg.stored_as;
       return std::nullopt;
     }
-    char b[MSG_BLOCK_SIZE + 1];
+    char b[MSG_BLOCK_SIZE + 1]{};
     const auto ret = file->Read(b, MSG_BLOCK_SIZE);
     if (ret == -1) {
       // Error seeking occurred.
       LOG(ERROR) << "Error reading block for message stored_as: " << msg.stored_as;
       return std::nullopt;
     }
-    b[MSG_BLOCK_SIZE] = '\0';
     out.append(b);
     current_section = gat[current_section];
   }

@@ -195,3 +195,18 @@ TEST_F(Type2TextTest, Save_AllSectionsFull) {
   }
   EXPECT_FALSE(save_message("Hello World").has_value());
 }
+
+// Mail and posts whose text couldn't be saved used to be left with a stored_as of 0xffffffff.
+// Looking for that text made the file 2 TB long.
+TEST_F(Type2TextTest, TextPastTheEnd_LeavesFileAlone) {
+  ASSERT_TRUE(save_message("Hello World").has_value());
+  const auto size = std::filesystem::file_size(path_);
+  messagerec m{};
+  m.storage_type = STORAGE_TYPE;
+  for (const uint32_t stored_as : {0xffffffffu, GAT_NUMBER_ELEMENTS + 1u}) {
+    m.stored_as = stored_as;
+    EXPECT_EQ("", readfile(m).value_or("<<NONE>>"));
+    EXPECT_FALSE(t_->remove_link(m));
+    EXPECT_EQ(size, std::filesystem::file_size(path_));
+  }
+}

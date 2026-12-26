@@ -19,8 +19,11 @@
 #include "bbs/message_file.h"
 
 #include "bbs/bbs_helper.h"
+#include "core/datafile.h"
 #include "core/file.h"
+#include "sdk/filenames.h"
 #include "sdk/msgapi/type2_text.h"
+#include "sdk/status.h"
 #include "sdk/vardec.h"
 #include "gtest/gtest.h"
 
@@ -28,6 +31,7 @@
 #include <string>
 
 using namespace wwiv::core;
+using namespace wwiv::sdk;
 using namespace wwiv::sdk::msgapi;
 
 class MessageFileTest : public ::testing::Test {
@@ -174,4 +178,61 @@ TEST_F(MessageFileTest, SaveFile_TooLarge_ReturnsFalse) {
   EXPECT_FALSE(savefile(text, &m, kFileName));
   EXPECT_EQ(0xffffffffu, m.stored_as);
   EXPECT_EQ(size, std::filesystem::file_size(path()));
+}
+
+TEST_F(MessageFileTest, RemoveLink_FreesTheBlocks) {
+  const auto m1 = save(std::string(2 * MSG_BLOCK_SIZE, 'x'));
+  const auto m2 = save("Second");
+  remove_link(&m1, kFileName);
+  EXPECT_EQ("Second", read(m2));
+  EXPECT_EQ(+m1.stored_as, +save("Third").stored_as);
+}
+
+TEST_F(MessageFileTest, SecondSection) {
+  const auto m1 = save(std::string((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE - 1, 'x'));
+  const auto m2 = save("Second section");
+  EXPECT_EQ(GAT_NUMBER_ELEMENTS + 1u, m2.stored_as);
+  EXPECT_EQ("Second section", read(m2));
+  remove_link(&m1, kFileName);
+  EXPECT_EQ("Second section", read(m2));
+  EXPECT_EQ(1u, save("First section").stored_as);
+}
+
+// Block 0 isn't used, so there's no text to read.
+TEST_F(MessageFileTest, ReadFile_NoText) {
+  save("Hello");
+  messagerec m{};
+  m.storage_type = 2;
+  EXPECT_FALSE(readfile(&m, kFileName).has_value());
+}
+
+TEST_F(MessageFileTest, OtherStorageTypes_LeaveFileAlone) {
+  const auto m = save("Hello");
+  auto old = m;
+  old.storage_type = 1;
+  EXPECT_FALSE(readfile(&old, kFileName).has_value());
+  remove_link(&old, kFileName);
+  EXPECT_TRUE(savefile("Other", &old, kFileName));
+  EXPECT_EQ(+m.stored_as, +old.stored_as);
+  EXPECT_EQ("Hello", read(m));
+}
+
+// Other nodes look at this to see that the posts changed.
+TEST_F(MessageFileTest, ChangesAreCounted) {
+  {
+    DataFile<statusrec_t> f(FilePath(a()->config()->datadir(), STATUS_DAT),
+                            File::modeBinary | File::modeCreateFile | File::modeReadWrite);
+    const statusrec_t status{};
+    ASSERT_TRUE(f && f.Write(0, &status));
+  }
+  const auto count = [] {
+    return a()->status_manager()->get_status()->filechanged(Status::file_change_posts);
+  };
+  const auto start = count();
+  const auto m = save("Hello");
+  EXPECT_EQ(start + 1, count());
+  (void)read(m);
+  EXPECT_EQ(start + 1, count());
+  remove_link(&m, kFileName);
+  EXPECT_EQ(start + 2, count());
 }
