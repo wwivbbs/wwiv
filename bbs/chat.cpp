@@ -33,6 +33,7 @@
 #include "core/datetime.h"
 #include "core/file.h"
 #include "core/inifile.h"
+#include "core/log.h"
 #include "core/scope_exit.h"
 #include "core/stl.h"
 #include "core/strings.h"
@@ -61,6 +62,7 @@ using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::local::io;
 using namespace wwiv::sdk;
+using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 namespace {
@@ -117,7 +119,8 @@ private:
   bool MayEnter(int channel);
   void EnterChannel(int channel);
   bool CanEnter(const ChatChannel& channel) const;
-  void ListChannels() const;
+  // Pauses after each screen if the user has that on, even in line mode.
+  void ListChannels();
   void ShowIntro() const;
   // Shows the last lines said in this channel, up to max of them.
   void ShowHistory(int max);
@@ -162,7 +165,9 @@ private:
   const irc_bridge_config_t irc_;
   const ChatUsers users_;
   std::unique_ptr<ChatView> view_;
-  // The channel the user is in, from 1 to NUM_CHANNELS, or 0 for none.
+  // Set in line mode, except while ListChannels runs.
+  std::optional<TempDisablePause> disable_pause_;
+  // The channel the user is in, or 0 for none.
   int channel_{0};
   // While set, what the user types goes only to them.
   std::optional<ChatUser> private_to_;
@@ -194,12 +199,11 @@ void ChatRoom::Run() {
   }
 
   auto& sess = context().session_context();
-  std::optional<TempDisablePause> disable_pause;
   if (user().ansi() && user().full_screen_chat() && FullChatView::Fits(out_, user())) {
     view_ = std::make_unique<FullChatView>(out_, in_, user());
   } else {
     // Notice() would draw the pause prompt again, as if the user had typed it.
-    disable_pause.emplace(out_);
+    disable_pause_.emplace(out_);
   }
   EnterChannel(first_channel);
   sess.in_chatroom(true);
@@ -235,7 +239,7 @@ std::string ChatRoom::Prompt() const {
 }
 
 bool ChatRoom::HandleLine(const std::string& line) {
-  if (iequals(line, "/q") || iequals(line, "/quit") || iequals(line, "x")) {
+  if (iequals(line, "/q") || iequals(line, "/quit")) {
     return false;
   }
   if (line.front() != '/') {
@@ -394,20 +398,20 @@ int ChatRoom::AskForChannel() {
   out_.nl();
   ListChannels();
   out_.nl();
-  auto channel = 0;
-  while (channel < 1 || channel > NUM_CHANNELS) {
+  for (;;) {
     app_.CheckForHangup();
     if (context().session_context().hangup()) {
       return 0;
     }
-    out_.print("|#1Enter a channel number, 1 to {}, Q to quit: ", NUM_CHANNELS);
-    const auto s = in_.input(2);
-    if (s.starts_with('Q')) {
+    out_.outstr("|#1Enter a channel's name or number, Q to quit: ");
+    const auto text = StringTrim(in_.input(30));
+    if (text == "Q") {
       return 0;
     }
-    channel = to_number<int>(s);
+    if (const auto channel = config_.FindChannel(text)) {
+      return *channel;
+    }
   }
-  return channel;
 }
 
 void ChatRoom::Join(const std::string& args) {
@@ -463,9 +467,8 @@ void ChatRoom::EnterChannel(int channel) {
   // Before the user's name is sent there.
   ShowIrcNotice();
   AnnounceMove(true);
-  view_->SetTitle(
-      OnIrc() ? StrCat(config_.channels[channel - 1].name, " (", irc_.irc_channel, " on IRC)")
-              : config_.channels[channel - 1].name);
+  const auto title = config_.channels[channel - 1].title();
+  view_->SetTitle(OnIrc() ? StrCat(title, " (", irc_.irc_channel, " on IRC)") : title);
   view_->Notice("");
   ShowIntro();
   if (!view_->scrolls_back()) {
@@ -551,9 +554,27 @@ bool ChatRoom::CanEnter(const ChatChannel& channel) const {
   return true;
 }
 
-void ChatRoom::ListChannels() const {
-  for (auto channel = 1; channel <= NUM_CHANNELS; channel++) {
-    out_.print("|#1{} |#7-|#9 {}\r\n", channel, config_.channels[channel - 1].name);
+void ChatRoom::ListChannels() {
+  const auto line_mode = disable_pause_.has_value();
+  disable_pause_.reset();
+  ScopeExit at_exit([this, line_mode] {
+    // If they picked C (continue) at a pause, this turns pausing back on. It
+    // must be before disable_pause_, or the next key they type would do it.
+    in_.resetnsp();
+    if (line_mode) {
+      disable_pause_.emplace(out_);
+    }
+  });
+  in_.resetnsp();
+  for (auto channel = 1; channel <= size_int(config_.channels); channel++) {
+    // They picked Q or N at a pause.
+    if (in_.nsp() == -1) {
+      break;
+    }
+    if (!config_.HasChannel(channel)) {
+      continue;
+    }
+    out_.print("|#1{} |#7-|#9 {}\r\n", channel, config_.channels[channel - 1].title());
     const auto names = users_.NamesIn(channel);
     if (names.empty()) {
       continue;
@@ -583,7 +604,7 @@ void ChatRoom::ListActions(const std::string&) {
 // Displays which channel the user is in, who's in the channel with them,
 // whether or not the channel is secured, and tells the user how to obtain help.
 void ChatRoom::ShowIntro() const {
-  view_->Notice(fmt::format("|#7You are in {} with:", config_.channels[channel_ - 1].name));
+  view_->Notice(fmt::format("|#7You are in {} with:", config_.channels[channel_ - 1].title()));
   const auto names = users_.NamesIn(channel_);
   view_->Notice(names.empty() ? "|#7You are the only one here." : format_names(names));
   if (const auto nicks = IrcNicks(); !nicks.empty()) {
@@ -665,7 +686,7 @@ void ChatRoom::Unlock(const std::string&) {
 
 // Unsecures the channels that everyone has left.
 void ChatRoom::RemoveUnusedLocks() const {
-  for (auto channel = 2; channel <= NUM_CHANNELS; channel++) {
+  for (auto channel = 2; channel <= size_int(config_.channels); channel++) {
     if (const auto fn = LockFile(channel); File::Exists(fn) && channel != channel_ &&
         !users_.Occupied(channel)) {
       File::Remove(fn);
@@ -850,7 +871,12 @@ void chat_room() {
     bout.pausescr();
     return;
   }
-  ChatRoom room(*a(), bout, bin, ChatConfig(ini),
-                load_irc_bridge_config(IniFile(ini.path(), "IRC")));
+  ChatConfig config(ini);
+  auto irc = load_irc_bridge_config(IniFile(ini.path(), "IRC"));
+  if (irc.enabled && !config.HasChannel(irc.chat_channel)) {
+    LOG(ERROR) << "chat.ini links chat channel " << irc.chat_channel
+               << " to IRC, but that channel doesn't have a name.";
+  }
+  ChatRoom room(*a(), bout, bin, std::move(config), std::move(irc));
   room.Run();
 }
