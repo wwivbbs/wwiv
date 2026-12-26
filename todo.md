@@ -110,6 +110,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] The file listing, tagging, batch and upload code in `bbs/` now uses `FileRecord` instead of the raw `uploadsrec`, the first step to long filenames (#402). `bbs/filelist_test.cpp` tests what callers see. (#1949)
 - [x] Two nodes using the same file area lost each other's changes: `FileArea::Save` wrote back the whole `.dir` it had loaded earlier. It now applies only its own changes to what's on disk. (#1946)
 - [x] `networkt` replaced a file with another one when their long names were cut to the same 8.3 name. The second one now gets a numbered name such as `FSXNET~1.ZIP`, and the long name goes in the extended description. (#1946)
 - [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, all of it if the user leaves mail out of packets, and multi-mail, which was never put in. (#1931)
