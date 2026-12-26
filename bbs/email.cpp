@@ -819,6 +819,21 @@ std::string fixup_user_entered_email(const std::string& user_input) {
   if (user_input.empty()) {
     return{};
   }
+  // Simplified FTN addresses such as "1:13/0@fidonet" or "Name @ 1:13/0" are
+  // handled by parse_email_info(); don't turn them into Internet addresses.
+  // Parenthesized addresses without a domain, such as "rushfan (1:1/100)",
+  // still get the legacy " @32765" suffix appended below.  Parenthesized
+  // addresses with a domain, such as "Michael Luko (1:13/0@fidonet)", must
+  // not be mistaken for Internet addresses.
+  // Legacy addresses that include a domain, such as
+  // "Michael Luko (1:13/0@fidonet) @32765", must not be mistaken for
+  // Internet addresses either.
+  if (const auto ftn = parse_ftn_email_input(user_input);
+      ftn && ((!ftn->legacy &&
+               (user_input.find('(') == std::string::npos || ftn->address.has_domain())) ||
+              (ftn->legacy && ftn->address.has_domain()))) {
+    return user_input;
+  }
   if (const auto at_pos = user_input.find('@'); at_pos != std::string::npos &&
                                                 at_pos < user_input.size() - 1 &&
                                                 isalpha(user_input.at(at_pos + 1))) {
