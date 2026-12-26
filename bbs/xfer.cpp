@@ -107,8 +107,8 @@ bool okfn(const std::string& filename) {
 
 
   for (const auto& device : device_names) {
-    if (const auto deviceLen = device.length();
-        filename.length() >= deviceLen && filename.substr(0, deviceLen) == device) {
+    // stripfn makes names lower case, and Windows ignores the case of these.
+    if (const auto deviceLen = device.length(); istarts_with(filename, device)) {
       if (filename[deviceLen] == '\0' || filename[deviceLen] == '.' || deviceLen == 8) {
         return false;
       }

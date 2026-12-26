@@ -66,6 +66,9 @@ public:
 
   bool Close();
 
+  /** False if the mail could not be opened, such as when another node has it open. */
+  [[nodiscard]] bool is_open() const noexcept { return open_; }
+
   bool AddMessage(EmailData& data);
 
   /**
@@ -76,6 +79,12 @@ public:
   [[nodiscard]] std::vector<uint16_t> AddMultiMail(const EmailData& data,
                                                    const std::vector<uint16_t>& user_numbers);
 
+  /**
+   * Adds the record of a mail whose text is saved already, using the record of deleted mail at the
+   * end if there is one. This doesn't update any counts.
+   */
+  [[nodiscard]] bool AddRecord(const mailrec& m);
+
   /** Total number of active email messages in the system. */
   [[nodiscard]] int number_of_messages();
   /** Total number of email records in the system. This includes any deleted messages. */
@@ -85,6 +94,19 @@ public:
   bool read_email_header(int email_number, mailrec& m);
   /** Temporary API to read the header and text from an email message. */
   bool read_email_header_and_text(int email_number, mailrec& m, std::string& text);
+  /**
+   * Reads the header of an email again, to see whether it's still there. m is the header that was
+   * read before. If the record holds other mail now, because this email was deleted, this returns
+   * false and leaves m alone. Otherwise m is updated.
+   * Other nodes can't delete the email while this object is open, so read its text before closing.
+   */
+  [[nodiscard]] bool reread_email_header(int email_number, mailrec& m);
+  /**
+   * Marks whether a file is attached to this email (see EmailAttachments).
+   * m is the header that was read before. If the record holds other mail now, because this email
+   * was deleted, this changes nothing and returns false. Otherwise m is updated.
+   */
+  [[nodiscard]] bool set_has_attachment(int email_number, mailrec& m, bool attached);
   /** Deletes an email by number */
   bool DeleteMessage(int email_number);
   /** Delete all email to a specified user */
@@ -94,7 +116,6 @@ private:
   // Fills in everything but the location of the text.
   [[nodiscard]] mailrec create_mailrec(const EmailData& data) const;
   [[nodiscard]] std::optional<messagerec> save_text(std::string text);
-  bool add_email(const mailrec& m);
   const Config& config_;
   const std::filesystem::path data_filename_;
   core::DataFile<mailrec> mail_file_;

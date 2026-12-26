@@ -167,6 +167,58 @@ TEST_F(EmailTest, AddMultiMail) {
   EXPECT_EQ(m[0].msg.stored_as, m[1].msg.stored_as);
 }
 
+TEST_F(EmailTest, SetHasAttachment) {
+  ASSERT_TRUE(Add(1, 2, "First", "First"));
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(1, m));
+  ASSERT_TRUE(email->set_has_attachment(1, m, true));
+  EXPECT_EQ(status_file, m.status);
+  mailrec saved{};
+  ASSERT_TRUE(email->read_email_header(1, saved));
+  EXPECT_EQ(status_file, saved.status);
+  ASSERT_TRUE(email->read_email_header(0, saved));
+  EXPECT_EQ(0, saved.status);
+
+  // It keeps the rest of the status, even if that changed after m was read.
+  m.status = 0;
+  ASSERT_TRUE(email->set_has_attachment(1, m, true));
+  EXPECT_EQ(status_file, m.status);
+  ASSERT_TRUE(email->set_has_attachment(1, m, false));
+  ASSERT_TRUE(email->read_email_header(1, saved));
+  EXPECT_EQ(0, saved.status);
+}
+
+// New mail uses the record of mail that was deleted.
+TEST_F(EmailTest, SetHasAttachment_OtherMailNow) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  ASSERT_TRUE(email->DeleteMessage(0));
+  EXPECT_FALSE(email->set_has_attachment(0, m, true));
+  ASSERT_TRUE(Add(1, 3, "Other", "Other"));
+  EXPECT_FALSE(email->set_has_attachment(0, m, true));
+  ASSERT_TRUE(email->read_email_header(0, m));
+  EXPECT_EQ(0, m.status);
+}
+
+TEST_F(EmailTest, RereadHeader) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  auto old = m;
+  ASSERT_TRUE(email->set_has_attachment(0, m, true));
+  ASSERT_TRUE(email->reread_email_header(0, old));
+  EXPECT_EQ(status_file, old.status);
+
+  // New mail uses the record and the text's place.
+  ASSERT_TRUE(email->DeleteMessage(0));
+  EXPECT_FALSE(email->reread_email_header(0, old));
+  ASSERT_TRUE(Add(1, 3, "Other", "Other"));
+  EXPECT_FALSE(email->reread_email_header(0, old));
+  EXPECT_EQ(2, old.touser);
+}
+
 // The user isn't told about mail at logon if the count of mail waiting is wrong.
 TEST_F(EmailTest, WaitingCount_WithoutStatusFile) {
   UserManager um(helper.config());
@@ -179,6 +231,24 @@ TEST_F(EmailTest, WaitingCount_WithoutStatusFile) {
   e.text = "Text";
   EXPECT_EQ(std::vector<uint16_t>{2}, email->AddMultiMail(e, {2}));
   EXPECT_EQ(2, um.readuser(2).value().email_waiting());
+}
+
+// Mail whose text is saved already, like a carbon copy.
+TEST_F(EmailTest, AddRecord) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  ASSERT_TRUE(Add(1, 2, "Deleted", "Deleted"));
+  ASSERT_TRUE(email->DeleteMessage(1));
+  mailrec copy{};
+  ASSERT_TRUE(email->read_email_header(0, copy));
+  copy.touser = 3;
+  ASSERT_TRUE(email->AddRecord(copy));
+  // It uses the record of the deleted mail.
+  EXPECT_EQ(2, email->number_of_email_records());
+  mailrec m{};
+  std::string text;
+  ASSERT_TRUE(email->read_email_header_and_text(1, m, text));
+  EXPECT_EQ(3, m.touser);
+  EXPECT_EQ("Text", text);
 }
 
 TEST_F(EmailTest, AddMultiMail_NoUsers) {

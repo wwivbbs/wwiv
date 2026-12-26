@@ -355,6 +355,28 @@ TEST(RunMatrixMenuTest, ScreenWithoutLineBreak) {
   EXPECT_EQ(0u, caller.screen().find("ART\r\nMatrix Logon Menu"));
 }
 
+// wwivd is shutting down: the caller isn't left at the menu.
+TEST(RunMatrixMenuTest, Closing) {
+  caller_t caller;
+  auto asked = 0;
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(RunMatrixMenu(*caller.conn, two_bbses(), false, "", [&] { return ++asked > 1; }));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+TEST(RunMailerPromptTest, Closing) {
+  caller_t caller;
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 30;
+  mailer_screens_t screens;
+  screens.expired = "BYE";
+  const auto start = std::chrono::steady_clock::now();
+  auto asked = 0;
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, false, screens, [&] { return ++asked > 1; }));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+  EXPECT_EQ(std::string::npos, caller.screen().find("BYE"));
+}
+
 TEST(RunMatrixMenuTest, NoScreen) {
   caller_t caller;
   caller.type("!");

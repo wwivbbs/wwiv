@@ -37,6 +37,7 @@
 #include "sdk/usermanager.h"
 
 #include <filesystem>
+#include <utility>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -130,6 +131,9 @@ void EmailFixture::TypeNextKey() {
     helper.io()->push_local_keys("\r");
     return;
   }
+  if (before_key_fn_ && keys_.front() == before_key_) {
+    std::exchange(before_key_fn_, nullptr)();
+  }
   helper.io()->push_local_keys(keys_.substr(0, 1));
   keys_.erase(0, 1);
 }
@@ -140,6 +144,11 @@ std::string EmailFixture::Run(const std::string& keys, const std::function<void(
   fn();
   EXPECT_EQ("", keys_) << "Not all of the keys were used.";
   return helper.io()->captured();
+}
+
+void EmailFixture::BeforeKey(char key, std::function<void()> fn) {
+  before_key_ = key;
+  before_key_fn_ = std::move(fn);
 }
 
 void EmailFixture::MakeSysop() { a()->sess().effective_sl(255); }

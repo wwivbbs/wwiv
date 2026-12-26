@@ -29,9 +29,11 @@
 #include "core/version.h"
 #include "sdk/config.h"
 #include "wwivd/connection_data.h"
+#include "wwivd/irc_bridge.h"
 #include "wwivd/nets.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
+#include "wwivd/shutdown.h"
 #include "wwivd/signals.h"
 #include "wwivd/wwivd_http.h"
 #include "wwivd/wwivd_non_http.h"
@@ -163,6 +165,9 @@ int Main(CommandLine& cmdline) {
   auto& nodemgr = data.nodes->at("BINKP");
   do_wwivd_callouts(config, c, nodemgr, sessions);
 
+  // Link a chat channel to IRC if chat.ini says to.
+  start_irc_bridge(config, sessions);
+
   std::unique_ptr<httplib::Server> svr;
   std::thread srv_thread;
   if (c.http_port > 0) {
@@ -211,7 +216,10 @@ int Main(CommandLine& cmdline) {
     LOG(INFO) << "Error accepting client socket. " << errno;
     result = 2;
   }
-  LOG(INFO) << "wwivd is shutting down; hanging up every caller.";
+  LOG(INFO) << "wwivd is shutting down.";
+  // New callers are refused, rather than left waiting for an answer.
+  sockets.close();
+  WarnAndWait(config, c, nodes, sessions, exit_now_requested);
 
   if (srv_thread.joinable()) {
     svr->wait_until_ready();

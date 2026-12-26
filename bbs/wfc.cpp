@@ -30,6 +30,7 @@
 #include "bbs/external_edit.h"
 #include "bbs/gfileedit.h"
 #include "bbs/instmsg.h"
+#include "bbs/menus/menusupp.h"
 #include "bbs/multinst.h"
 #include "bbs/netsup.h"
 #include "bbs/readmail.h"
@@ -419,7 +420,7 @@ std::tuple<wfc_events_t, int> WFC::doWFCEvents() {
     // Print Net Log
     case 'N': {
       Clear();
-      bout.print_local_file(NET_LOG);
+      menus::ReadNetLog();
     } break;
     // EditTextFile
     case 'O': {

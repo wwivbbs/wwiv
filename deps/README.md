@@ -4,7 +4,7 @@
 WWIV gets its third-party code from three places:
 
 1. **vcpkg** (see `vcpkg.json` at the top of the tree): fmt, cereal,
-   cpp-httplib, nlohmann-json and googletest (gtest). These are built by the
+   cpp-httplib, mbedtls, nlohmann-json and googletest (gtest). These are built by the
    `vcpkg` submodule the first time you configure with CMake. Nothing for
    them lives in this directory.
 2. **Git submodules** in this directory (see `.gitmodules`).

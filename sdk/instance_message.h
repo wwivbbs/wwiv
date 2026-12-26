@@ -29,7 +29,9 @@ namespace wwiv::sdk {
 
 enum class instance_message_type_t {
   user,
-  system
+  system,
+  // Said on IRC, by anyone at all. Only shown in the chatroom.
+  irc
 };
 
 /*
@@ -62,7 +64,18 @@ std::filesystem::path instance_message_filespec(const Config& config, int instan
 bool send_instance_string(const Config& config, instance_message_type_t t, int dest_instance,
                           int from_user, int from_instance, const std::string& text);
 
+/** Reads and removes the messages for an instance, oldest first. */
 std::vector<instance_message_t> read_all_instance_messages(const Config& config, int instance_num, int limit = 1000);
+
+/**
+ * Leaves msg in dir, for whoever reads the messages there. Returns false if it
+ * can't, or if too many are waiting there already.
+ */
+bool send_message_to_directory(const std::filesystem::path& dir, const instance_message_t& msg);
+
+/** Reads and removes the messages in dir, oldest first. */
+std::vector<instance_message_t> read_messages_in_directory(const std::filesystem::path& dir,
+                                                           int limit = 1000);
 
 }
 

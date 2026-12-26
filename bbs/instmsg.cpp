@@ -84,6 +84,11 @@ static void handle_inst_msg(const instance_message_t& ih) {
   if (a()->sess().hangup() || !a()->sess().IsUserOnline()) {
     return;
   }
+  if (ih.message_type == instance_message_type_t::irc && !a()->sess().in_chatroom()) {
+    // It arrived as the user left. Anywhere else it could pass for something
+    // that the BBS says.
+    return;
+  }
   const auto line = bout.SaveCurrentLine();
   bout.nl(2);
   if (a()->sess().in_chatroom()) {

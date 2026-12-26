@@ -20,6 +20,7 @@
 #define INCLUDED_BBS_RECEIVED_FILES_H
 
 #include <filesystem>
+#include <vector>
 
 namespace wwiv::bbs {
 
@@ -42,6 +43,15 @@ int lowercase_received_files(const std::filesystem::path& dir);
  * with the same name in another case, that file is renamed to path first.
  */
 bool find_received_file(const std::filesystem::path& path);
+
+/**
+ * Moves the file that the caller sent to path. received has the files that
+ * arrived, with the names that the caller's program uses. It's the one with
+ * the same name as path in any case, or else the only one. Returns false if
+ * there's no such file, or it can't be moved.
+ */
+[[nodiscard]] bool move_received_file(const std::vector<std::filesystem::path>& received,
+                                      const std::filesystem::path& path);
 
 } // namespace wwiv::bbs
 

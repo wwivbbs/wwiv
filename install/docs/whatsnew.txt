@@ -41,6 +41,14 @@ What's New in WWIV 5.10.0 (2026)
   for aren't offered any more.
 - The built-in Xmodem (checksum) protocol, which wasn't offered, and the
   unused "error correcting" and "BiModem" protocol settings are gone.
++ A chat channel can be linked to a channel on an IRC server. wwivd makes
+  the connection, and everyone on the BBS shares its nickname. It's off
+  until you set it up in the new [IRC] section of chat.ini; copy that
+  section to your chat.ini if you're upgrading, then restart wwivd.
+  Callers are told when a channel is linked. Whispers, other channels and
+  secured channels aren't sent.
+* Messages between nodes, like the ones in chat, are shown in the order
+  they were sent.
 + Each protocol has its own exec mode, like chains. An external program
   can run in a socket mode (%Z), for example FDSZ under DOSBox-X through
   WWIVFOSS, next to native ones like sexyz (%h). Socket modes always run
@@ -129,6 +137,18 @@ What's New in WWIV 5.10.0 (2026)
   /etc/systemd/system/wwivd.service (or merge in wwivd.service.new) and
   run "systemctl daemon-reload". Without it systemd signals every node
   itself, which still logs callers off but doesn't wait for wwivd.
++ wwivd warns callers before it stops (#1790). Each node gets a message that
+  the system is shutting down, and callers have 30 seconds to finish. wwivd
+  takes no new calls meanwhile, and stops as soon as everyone is off.
+  - To change the time, set "Shutdown Wait" under wwivd in wwivconfig (at
+    most 3600, an hour; 0 hangs up at once, as before). With systemd,
+    TimeoutStopSec in /etc/systemd/system/wwivd.service has to be at least
+    that plus 20 seconds; it's 90 if it isn't there.
+  - Stop wwivd a second time (Ctrl-C again, say) to hang up without waiting.
+  - Like other messages between nodes, it isn't shown to a caller who is
+    logging on, writing a message, at a "More?" prompt or in a door. Callers
+    on other BBSes (@telnet:, @rlogin: or another program) aren't warned.
+    They all get the same time.
 ! Linux: when started as root, wwivd now exits if it can't switch to the
   user named by --wwiv_user (or WWIV_USER, default "wwiv"), instead of
   logging an error and running as root. It also takes on that user's
@@ -259,10 +279,19 @@ What's New in WWIV 5.10.0 (2026)
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding
   too.
+* Fixed a hang when sending mail to more people than fit on one "Carbon
+  Copy:" line, with the recipients shown in the message.
 * Multi-mail can load mailing lists (*.mml in the data directory) again. It
   looked for the file without the .mml, so it never found one.
 * Multi-mail with "Show all recipients" lists all of them again. It showed
   only the last name on each line.
+* Files can be attached to mail again, by upload or, for sysops, from a
+  file on the BBS's disk. Neither attached the file. Files with names too
+  long for attach.dat (more than 12 characters) are refused.
+* Choosing a file to attach with a wildcard no longer crashes the BBS or
+  picks another file, and paths keep their case, which matters on Linux.
+* The mail file is no longer kept open, which locked out other nodes, while
+  someone chooses a file to attach.
 * Editing a user in wwivconfig, with the ! validator or with wwivutil users
   asv changes only what the sysop changed. It used to write back the whole
   record as it was when it was opened, which could undo a password change

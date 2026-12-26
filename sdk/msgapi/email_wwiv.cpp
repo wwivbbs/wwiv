@@ -139,7 +139,7 @@ bool WWIVEmail::AddMessage(EmailData& data) {
     return false;
   }
   m.msg = msg.value();
-  if (!add_email(m)) {
+  if (!AddRecord(m)) {
     // Nothing uses the text.
     (void)remove_link(m.msg);
     return false;
@@ -165,7 +165,7 @@ std::vector<uint16_t> WWIVEmail::AddMultiMail(const EmailData& data,
   std::vector<uint16_t> added;
   for (const auto user_number : user_numbers) {
     m.touser = user_number;
-    if (add_email(m)) {
+    if (AddRecord(m)) {
       increment_email_counters(config_, user_number);
       added.push_back(user_number);
     }
@@ -235,6 +235,39 @@ bool WWIVEmail::read_email_header_and_text(int email_number, mailrec& m, std::st
     return false;
   }
   text = o.value();
+  return true;
+}
+
+static bool is_same_mail(const mailrec& a, const mailrec& b) {
+  // The status and title can change while someone looks at the mail.
+  return a.tosys == b.tosys && a.touser == b.touser && a.fromsys == b.fromsys &&
+         a.fromuser == b.fromuser && a.daten == b.daten &&
+         a.msg.storage_type == b.msg.storage_type && a.msg.stored_as == b.msg.stored_as;
+}
+
+bool WWIVEmail::reread_email_header(int email_number, mailrec& m) {
+  mailrec current{};
+  if (!read_email_header(email_number, current) || !is_same_mail(current, m)) {
+    return false;
+  }
+  m = current;
+  return true;
+}
+
+bool WWIVEmail::set_has_attachment(int email_number, mailrec& m, bool attached) {
+  auto current = m;
+  if (!reread_email_header(email_number, current)) {
+    return false;
+  }
+  if (attached) {
+    current.status |= status_file;
+  } else {
+    current.status &= ~status_file;
+  }
+  if (!mail_file_.Write(email_number, &current)) {
+    return false;
+  }
+  m = current;
   return true;
 }
 
@@ -310,7 +343,7 @@ bool WWIVEmail::DeleteAllMailToOrFrom(int user_number) {
 
 // Implementation Details
 
-bool WWIVEmail::add_email(const mailrec& m) {
+bool WWIVEmail::AddRecord(const mailrec& m) {
   if (!open_) {
     return false;
   }

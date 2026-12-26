@@ -43,6 +43,10 @@ protected:
   // there are, the test fails, and the user hangs up so it doesn't wait forever.
   std::string Run(const std::string& keys, const std::function<void()>& fn);
 
+  // Has the next Run call fn just before it types key for the first time, as if another node did
+  // something while the user was at the prompt.
+  void BeforeKey(char key, std::function<void()> fn);
+
   // Has the online user use the sysop's commands.
   static void MakeSysop();
 
@@ -78,6 +82,8 @@ private:
   // Called when the BBS waits for a key.
   void TypeNextKey();
   std::string keys_;
+  char before_key_{0};
+  std::function<void()> before_key_fn_;
 };
 
 #endif

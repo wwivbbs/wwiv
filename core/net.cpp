@@ -437,7 +437,15 @@ SocketSet::SocketSet(std::chrono::milliseconds timeout)
   : timeout_(timeout) {
 };
 
-SocketSet::~SocketSet() = default;
+SocketSet::~SocketSet() { close(); }
+
+void SocketSet::close() {
+  for (const auto& [sock, fn] : socket_fn_map_) {
+    closesocket(sock);
+  }
+  socket_fn_map_.clear();
+  socket_port_map_.clear();
+}
 
 void SocketSet::add_socket(SOCKET sock, int port, const socketset_accept_fn& fn) {
   socket_fn_map_.emplace(sock, fn);

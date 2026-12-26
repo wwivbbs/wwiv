@@ -151,7 +151,7 @@ function Start-Wwivd([string]$name, [string]$dataMode, [string]$command, [int]$n
   $json = @{ wwivd = @{
       telnet_port = $TelnetPort; ssh_port = -1; binkp_port = -1
       do_network_callouts = $false; do_beginday_event = $false
-      http_port = $HttpPort; launch_minimized = $true
+      http_port = $HttpPort; launch_minimized = $true; shutdown_grace_seconds = 5
       bbses = @(@{
           key = 84; name = 'TEST'; description = 'Test'; require_ansi = $false
           telnet_cmd = $command; ssh_cmd = ''; working_directory = ''
@@ -322,6 +322,7 @@ function Test-Calls([string]$dataMode, [string]$command) {
     Check ($nodes -contains $firstPid) 'wwivd still reports the first caller''s BBS'
     $took = Stop-Wwivd
     Check ($took -ge 0) 'Ctrl-C stops wwivd with a caller on' "$took seconds"
+    Check ($took -ge 3) 'wwivd gives the caller time to finish first'
     $closed = Wait-For 5 { Test-HungUp $one }
     Check ($closed -ge 0) 'the caller is hung up'
     $left = @($nodes | Where-Object { Test-Running $_ })

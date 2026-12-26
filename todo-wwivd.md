@@ -16,7 +16,7 @@ Items marked *(likely)* were found by reading the code and still need a repro.
   - Remove the hard-coded nerd.dk hack.
   - Add a `CountryLookup` interface with DNS and CSV implementations (ip2location, ipapi.is, MaxMind lite).
   - The CSV version uses a sorted range vector with `std::ranges::upper_bound` and is reloaded on HUP.
-- [ ] **#1790:** warn online callers before shutdown hangs them up.
+- [ ] A planned shutdown with a longer warning than a normal stop, such as `wwivd --shutdown=5m`. systemd wouldn't wait for it, as it does for a stop. (From #1790.)
 
 ### Phase 6: modern C++ cleanups
 
@@ -61,6 +61,7 @@ Finished phases (1 and 3) are in `docs/done/todo-wwivd.md`.
 - [x] `@telnet:` and `SocketSet` use `poll()` except on Windows and OS/2, since fds ≥ `FD_SETSIZE` are undefined behaviour with `select()`. (`WaitForInput` in `core/net`; an `fd_set` on Windows is a list of sockets, so it doesn't have that limit.) (#1915)
 - [x] **#1594 / #1421: proxy targets.** `@telnet:` and `@rlogin:` (`wwivd/proxy.h`). For rlogin, wwivd answers the caller's telnet commands itself, since rlogin is plain 8 bit data. A Unix `rlogind` only takes calls from ports below 1024, which wwivd doesn't use; BBSes don't check. (#1920)
 - [x] **IPv6.** Each port gets a second, IPv6-only listening socket, so IPv4 callers still have plain IPv4 sockets, which doors may expect. An address counts as its /64 for auto-blocking and limits (`IpBlockKey`), except that private addresses count one by one for the connection limit, since a LAN shares a /64. Country blocking skips IPv6 callers. (#1920)
+- [x] **#1790: warn online callers before shutdown hangs them up.** wwivd sends each node a system instance message and waits for the callers to finish (`wwivd/shutdown.h`), 30 seconds unless changed. The BBS holds instance messages back in the message editor and at `More?` prompts. (#1922)
 
 ### Phase 6: modern C++ cleanups
 

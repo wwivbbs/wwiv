@@ -20,6 +20,10 @@
 
 #include "bbs/menus/menu_context.h"
 
+#include <filesystem>
+#include <string>
+#include <vector>
+
 namespace wwiv::bbs::menus {
 
 void UnQScan();
@@ -65,6 +69,14 @@ void MemoryStatus();
 void InitVotes();
 void ReadLog();
 void ReadNetLog();
+
+// Number of lines shown by the Recent choice in ReadNetLog().
+inline constexpr int kRecentNetLogLines = 25;
+
+// Returns the last num_lines lines of the file at path, with line endings
+// removed. Returns an empty vector if the file is missing, cannot be opened,
+// or is empty.
+std::vector<std::string> ReadLastLogLines(const std::filesystem::path& path, int num_lines);
 void PrintPending();
 void PrintStatus();
 void TextEdit();
