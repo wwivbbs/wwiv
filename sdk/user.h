@@ -1063,6 +1063,11 @@ class User final {
    * this user, even if that changed since 'before' was read. If both changed,
    * the one from 'after' wins, name and password included.
    *
+   * The password hash (userrec::pw_hash_version, pw_hash_iterations, pw_salt,
+   * and pw_hash, see sdk/user_password.h) is copied together with
+   * userrec::pw whenever either changed, so that a sysop's new password is not
+   * undone by a stale hash in memory.
+   *
    * Returns true if there was anything to copy.
    */
   bool copy_sysop_edits(const User& before, const User& after);

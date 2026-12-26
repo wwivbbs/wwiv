@@ -20,6 +20,7 @@
 
 #include "core/file.h"
 #include "core/log.h"
+#include "core/os.h"
 #include "core/strings.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
@@ -32,7 +33,10 @@
 #include "sdk/votes.h"
 #include "sdk/msgapi/email_wwiv.h"
 #include "sdk/msgapi/message_api_wwiv.h"
+#include <filesystem>
+#include <atomic>
 #include <memory>
+#include <system_error>
 
 using namespace wwiv::core;
 using namespace wwiv::strings;
@@ -247,5 +251,119 @@ bool UserManager::restore_user(int user_number) {
   return true;
 }
 
+
+namespace {
+
+// Removes a temporary file, ignoring errors.
+void remove_quietly(const std::filesystem::path& path) {
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+}
+
+// Makes the backup owner read/write only on POSIX, so other local users can
+// not read the plain text passwords in it. Does nothing on Windows.
+void restrict_backup_permissions([[maybe_unused]] const std::filesystem::path& backup) {
+#if !defined(_WIN32) && !defined(__OS2__)
+  std::error_code ec;
+  std::filesystem::permissions(backup,
+                               std::filesystem::perms::owner_read |
+                                   std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::replace, ec);
+  if (ec) {
+    LOG(WARNING) << "Unable to restrict permissions on " << backup << ": " << ec.message();
+  }
+#endif
+}
+
+} // namespace
+
+namespace {
+// Set by tests to exercise the path used when hard links are not supported.
+std::atomic<bool> force_no_hard_links_for_test{false};
+} // namespace
+
+void set_user_lst_backup_force_no_hard_links_for_test(bool force) {
+  force_no_hard_links_for_test = force;
+}
+
+bool backup_user_lst_before_password_hash(const std::filesystem::path& datadir) {
+  namespace fs = std::filesystem;
+  const auto user_lst = FilePath(datadir, USER_LST);
+  const auto backup = FilePath(datadir, "user.lst.backup.pre-password-hash");
+  std::error_code ec;
+  if (fs::exists(backup, ec)) {
+    return true;
+  }
+  if (ec) {
+    LOG(ERROR) << "Unable to check for " << backup << ": " << ec.message();
+    return false;
+  }
+  if (!fs::exists(user_lst, ec)) {
+    if (ec) {
+      LOG(ERROR) << "Unable to check for " << user_lst << ": " << ec.message();
+      return false;
+    }
+    // Nothing to back up yet, for example on a new board.
+    return true;
+  }
+
+  // Copy to a temporary name first, so a copy that fails part way (for
+  // example, disk full) does not leave a partial file that later looks like
+  // a finished backup. The name is unique to this process and this call, so
+  // nodes running at the same time never write the same temporary file, and
+  // a stale temporary file left by an earlier crash is never reused.
+  static std::atomic<unsigned int> call_number{0};
+  auto temp = backup;
+  temp += StrCat(".tmp.", wwiv::os::get_pid(), ".", call_number.fetch_add(1));
+  fs::copy_file(user_lst, temp, fs::copy_options::overwrite_existing, ec);
+  if (ec) {
+    LOG(ERROR) << "Unable to back up " << user_lst << " to " << backup << ": " << ec.message();
+    remove_quietly(temp);
+    return false;
+  }
+  restrict_backup_permissions(temp);
+
+  // A hard link fails if the backup already exists, so unlike rename it can
+  // never replace a backup that another node made. The backup appears only
+  // once it is complete.
+  if (force_no_hard_links_for_test) {
+    ec = std::make_error_code(std::errc::operation_not_supported);
+  } else {
+    fs::create_hard_link(temp, backup, ec);
+  }
+  if (!ec) {
+    remove_quietly(temp);
+    LOG(INFO) << "Backed up " << user_lst << " to " << backup << " before hashing passwords.";
+    return true;
+  }
+
+  if (fs::exists(backup, ec)) {
+    // Another node made the backup while this one was copying.
+    remove_quietly(temp);
+    return true;
+  }
+
+  // Hard links may not be supported, for example on FAT. Rename the
+  // completed temporary file to the backup name, so the backup never
+  // appears as a partial file. There is a tiny window here: on POSIX,
+  // rename replaces an existing destination, so if another node creates the
+  // backup between the check above and this rename, its backup is replaced
+  // by this identical copy of user.lst, taken before either node writes a
+  // hash.
+  fs::rename(temp, backup, ec);
+  if (!ec) {
+    LOG(INFO) << "Backed up " << user_lst << " to " << backup << " before hashing passwords.";
+    return true;
+  }
+  const auto rename_error = ec.message();
+  const auto backup_exists = fs::exists(backup, ec);
+  remove_quietly(temp);
+  if (backup_exists) {
+    // Another node made the backup first.
+    return true;
+  }
+  LOG(ERROR) << "Unable to back up " << user_lst << " to " << backup << ": " << rename_error;
+  return false;
+}
 
 } // namespace wwiv

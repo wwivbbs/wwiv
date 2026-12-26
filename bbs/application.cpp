@@ -434,7 +434,10 @@ void Application::tleft(bool check_for_timeout) {
     if (sess().IsUserOnline()) {
       bout.localIO()->PutsXY(18, 3, tleft_display);
     } else {
-      bout.localIO()->PutsXY(18, 3, user()->password());
+      // A hashed password can not be shown, and userrec::pw only holds
+      // random characters once there is one.
+      bout.localIO()->PutsXY(18, 3,
+                             has_user_password(user()->data) ? "(hashed)" : user()->password());
     }
   } break;
   case LocalIO::topdata_t::none:

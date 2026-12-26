@@ -21,6 +21,7 @@
 #include "core/datafile.h"
 #include "core/datetime.h"
 #include "core/file.h"
+#include "core/inifile.h"
 #include "core/strings.h"
 #include "fmt/format.h"
 #include "fmt/printf.h"
@@ -33,10 +34,12 @@
 #include "sdk/instance.h"
 #include "sdk/names.h"
 #include "sdk/user.h"
+#include "sdk/user_password.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include "wwivconfig/utility.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -190,6 +193,28 @@ void user_editor(const wwiv::sdk::Config& config) {
         user.sex = (g == 'U') ? 0 : g;
       });
 
+  // Passwords are stored hashed in userrec::res_gp, so they can not be shown.
+  // Typing a new one here sets it when the user is saved.
+  const IniFile ini(FilePath(config.root_directory(), WWIV_INI), {INI_TAG});
+  const auto policy = wwiv::sdk::password_policy_from_ini(ini);
+  std::string new_password;
+  // The edit buffer starts empty for a hashed user, so that typing never
+  // overwrites the "(hashed)" placeholder, which is only displayed.
+  auto* password_field = new CustomEditItem(
+      std::min(policy.max_length, 57),
+      [&]() -> std::string {
+        return new_password.empty() ? wwiv::sdk::user_password_edit_text(user) : new_password;
+      },
+      [&](const std::string& s) {
+        // An empty or unchanged field never changes the password.
+        if (!s.empty() && (!new_password.empty() || wwiv::sdk::user_password_edit_is_new(user, s))) {
+          new_password = s;
+        }
+      });
+  password_field->set_display_text([&]() -> std::string {
+    return new_password.empty() ? wwiv::sdk::user_password_display_text(user) : new_password;
+  });
+
   auto y = 1;
   EditItems items{};
   items.add(new Label("Name/Handle:"), user_name_field, "", 1, y);
@@ -225,8 +250,8 @@ void user_editor(const wwiv::sdk::Config& config) {
   items.add(new Label("Birthday:"),
       birthday_field, "", 1, y);
   y++;
-  items.add(new Label("Password:"),
-      new StringEditItem<char*>(8, user.pw, EditLineMode::UPPER_ONLY), "", 1, y);
+  items.add(new Label("Password:"), password_field,
+            "Type a new password to set it. Hashed passwords can not be shown.", 1, y);
   y++;
   items.add(new Label("Phone Number:"),
       new StringEditItem<char*>(12, user.phone, EditLineMode::UPPER_ONLY), "", 1, y);
@@ -270,6 +295,22 @@ void user_editor(const wwiv::sdk::Config& config) {
         const wwiv::sdk::User before(user, current_usernum);
         items.Run();
         if (dialog_yn(items.window(), "Save User?")) {
+          if (!new_password.empty()) {
+            // wwivconfig backs up user.lst when it upgrades the config, but
+            // make sure that backup exists before replacing the plain text
+            // password, in case that backup failed.
+            if (!wwiv::sdk::backup_user_lst_before_password_hash(config.datadir())) {
+              messagebox(items.window(), "Unable to back up user.lst. Password not changed.");
+              new_password.clear();
+            }
+          }
+          if (!new_password.empty()) {
+            // This also replaces the legacy plain text userrec::pw with random
+            // characters, so none is left in user.lst.
+            if (!wwiv::sdk::set_user_password(user, new_password, policy)) {
+              messagebox(items.window(), "Unable to save the password.");
+            }
+          }
           const wwiv::sdk::User after(user, current_usernum);
           if (wwiv::sdk::UserManager um(config);
               !um.save_sysop_edits(current_usernum, before, after)) {
@@ -277,6 +318,7 @@ void user_editor(const wwiv::sdk::Config& config) {
           }
           need_names_list_rebuilt = true;
         }
+        new_password.clear();
       }
       items.window()->Refresh();
     } break;
@@ -351,6 +393,7 @@ void user_editor(const wwiv::sdk::Config& config) {
       continue;
     }
 
+    new_password.clear();
     read_user(config, current_usernum, &user);
     show_user(&items, &user);
   }

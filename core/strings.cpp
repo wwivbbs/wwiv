@@ -327,6 +327,25 @@ std::string JoinStrings(const std::vector<std::string>& lines, std::string_view 
   return out;
 }
 
+std::vector<std::string> WordWrap(const std::string& text, int width) {
+  std::vector<std::string> lines;
+  std::string line;
+  for (const auto& word : SplitString(text, " ", true)) {
+    if (!line.empty() && ssize(line) + 1 + ssize(word) > width) {
+      lines.push_back(line);
+      line.clear();
+    }
+    if (!line.empty()) {
+      line.push_back(' ');
+    }
+    line.append(word);
+  }
+  if (!line.empty()) {
+    lines.push_back(line);
+  }
+  return lines;
+}
+
 int size_without_colors(const std::string& s) {
   const auto stripped = stripcolors(s);
   return stl::size_int(stripped);

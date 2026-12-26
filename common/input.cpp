@@ -525,7 +525,7 @@ void Input::input1(char* out_text, int max_length, InputMode lc, bool crend, boo
 }
 
 // private
-std::string Input::input_password_minimal(int max_length) {
+std::string Input::input_password_minimal(int max_length, bool preserve_case) {
   // The CP437 square (0xFE) used to be the ANSI mask, but UTF-8 terminals
   // such as xterm.js drop that byte without moving the cursor, so each
   // Backspace then erased one cell left of the field, into the prompt.
@@ -538,7 +538,9 @@ std::string Input::input_password_minimal(int max_length) {
     unsigned char ch = bin.getkey();
 
     if (ch > 31) {
-      ch = upcase(ch);
+      if (!preserve_case) {
+        ch = upcase(ch);
+      }
       if (ssize(pw) < max_length && ch) {
         pw.push_back(ch);
         bout.outchr(mask_char);
@@ -585,10 +587,15 @@ std::string Input::input_password_minimal(int max_length) {
 }
 
 std::string Input::input_password(const std::string& prompt_text, int max_length) {
+  return input_password(prompt_text, max_length, false);
+}
+
+std::string Input::input_password(const std::string& prompt_text, int max_length,
+                                  bool preserve_case) {
   if (!prompt_text.empty()) {
     bout.outstr(prompt_text);
   }
-  return input_password_minimal(max_length);
+  return input_password_minimal(max_length, preserve_case);
 }
 
 /**

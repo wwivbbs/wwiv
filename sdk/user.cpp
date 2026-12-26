@@ -387,6 +387,23 @@ bool User::copy_sysop_edits(const User& before, const User& after) {
       changed = true;
     }
   });
+  // The password hash (see sdk/user_password.h) goes with the password.
+  // pw_salt and pw_hash are binary byte arrays (not NUL-terminated text), so
+  // compare them with memcmp rather than same_field's strncmp.
+  const bool pw_hash_changed =
+      before.data.pw_hash_version != after.data.pw_hash_version ||
+      before.data.pw_hash_iterations != after.data.pw_hash_iterations ||
+      memcmp(before.data.pw_salt, after.data.pw_salt, sizeof(data.pw_salt)) != 0 ||
+      memcmp(before.data.pw_hash, after.data.pw_hash, sizeof(data.pw_hash)) != 0;
+  if (pw_hash_changed || !same_field(before.data, after.data, &userrec::pw)) {
+    data.pw_hash_version = after.data.pw_hash_version;
+    data.pw_hash_iterations = after.data.pw_hash_iterations;
+    memcpy(data.pw_salt, after.data.pw_salt, sizeof(data.pw_salt));
+    memcpy(data.pw_hash, after.data.pw_hash, sizeof(data.pw_hash));
+    if (pw_hash_changed) {
+      changed = true;
+    }
+  }
   return changed;
 }
 

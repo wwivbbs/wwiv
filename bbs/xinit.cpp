@@ -54,6 +54,7 @@
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
+#include "sdk/user_password.h"
 #include "sdk/usermanager.h"
 #include "sdk/files/files.h"
 #include "sdk/msgapi/message_api_wwiv.h"
@@ -262,6 +263,7 @@ void Application::ReadINIFile(IniFile& ini) {
   }
 
   SetCarbonCopyEnabled(ini.value<bool>("ALLOW_CC_BCC"));
+  password_policy_ = password_policy_from_ini(ini);
 
   // pull out sysop-side colors
   bout.localIO()->SetTopScreenColor(ini.value<uint8_t>(INI_STR_TOPCOLOR, bout.localIO()->GetTopScreenColor()));
