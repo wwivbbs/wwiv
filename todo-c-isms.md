@@ -2,7 +2,7 @@
 
 **Scope:** about 400 files and 59k lines. `bbs/prot/` (the zmodem/xmodem code) is left out because it is mostly old C and accounts for many of the `extern`, `NULL`, `exit()` and `malloc` hits.
 
-Most of the codebase already uses modern C++ (`[[nodiscard]]`, `std::optional`, `noexcept`, fmt). The problems are concentrated in a few legacy files: `chat.cpp`, `listplus.cpp`, `netsup.cpp`, `multmail.cpp`, `xferovl.cpp`, `dropfile.cpp` and `syschat.cpp`.
+Most of the codebase already uses modern C++ (`[[nodiscard]]`, `std::optional`, `noexcept`, fmt). The problems are concentrated in a few legacy files: `listplus.cpp`, `netsup.cpp`, `xferovl.cpp`, `dropfile.cpp` and `syschat.cpp`.
 
 Line numbers are as of commit 1be735c8d. Open items were last checked against the code on 2026-12-16.
 
@@ -10,29 +10,17 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 
 ## Next up
 
-1. Remove `BbsAllocA` and its three remaining callers.
-2. Rewrite `chat.cpp`; it alone contains most of P1, P2 and P3.
-3. Replace the remaining `strtok` calls, starting with `multmail.cpp`.
-4. Convert the C-string APIs in `core/strings.h` once their callers are gone.
+1. Convert the C-string APIs in `core/strings.h` once their callers are gone.
 
 ## Open
 
 ### P1: Manual memory management → RAII
 
-- [ ] **Remove `BbsAllocA`** (`bbs/bbsutl.cpp:356`). It is a `calloc` wrapper whose callers all `free()` by hand. Convert each remaining caller:
-  - [ ] `voteedit.cpp:153` → `std::vector<char>`
-  - [ ] `diredit.cpp:354,398` → `std::vector<uint32_t>`
-  - [ ] `multmail.cpp:367` → `std::string`
-- [ ] **`bbs/chat.cpp:61-65,649-670`:**
-  - `static ch_action* actions[100]` holds `calloc`'d entries and uses `strcpy` into `char[80]` fields.
-  - Off-by-one: `g_nNumActions` is incremented before storing, so slot 0 is never used and `free_actions` loops `<=`.
-  - Fix: replace with `std::vector<ch_action>` and make the fields `std::string`.
 - [ ] **`bbs/syschat.cpp:64,601-642`:** `static char (*side0)[MAXLEN]` is set with `new[]`/`delete[]`, and there is a dead `if (!side0)` check, since `new` never returns null. Fix: use a local `std::vector<std::string>` passed to `two_way_chat`.
 - [ ] **`bbs/message_file.cpp:45`:** `static gati_t* gat = new gati_t[2048]()` is never freed. Fix: use `static std::array<gati_t, 2048>`.
 - [ ] **`bbs/subacc.cpp:265`:** `malloc(BUFSIZE)` → `std::vector<char>` or `std::unique_ptr<char[]>`.
 - [ ] **`bbs/msgbase1.cpp:111`:** `unique_ptr<char[]>(new char[...])` → `std::make_unique<char[]>`, or better a `std::string`.
 - [ ] **`.reset(new X)` → `std::make_unique`:**
-  - `core/log.cpp:210-211`
   - `bbs/xinit.cpp:499`
   - `bbs/xferovl1.cpp:291`
   - `bbs/wqscn.cpp:34`
@@ -41,17 +29,11 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 
 ### P2: C strings and C library calls
 
-- [ ] **`strtok`.** It is not reentrant and depends on hidden global state. Fix: use `wwiv::strings::SplitString`, or a `std::string_view` tokenizer.
-  - [ ] `multmail.cpp:186-197` (worst: it keeps the tokenizer state in `static char* mml_s` across calls of `oneuser()`)
-  - [ ] `bbsutl1.cpp:66,85`
-  - [ ] `newuser.cpp:820`
-  - [ ] `subreq.cpp:142`
-- [ ] **Raw `strcpy`/`strcat`/`sprintf`:** concentrated in `chat.cpp`, `listplus.cpp`, `netsup.cpp`, `gfiles.cpp`, `dropfile.cpp`, `syschat.cpp`, `readmail.cpp` and `sysopf.cpp`. Many hits in `application.cpp` are already the safe `fmt::sprintf`.
+- [ ] **Raw `strcpy`/`strcat`/`sprintf`:** concentrated in `listplus.cpp`, `netsup.cpp`, `gfiles.cpp`, `dropfile.cpp`, `syschat.cpp`, `readmail.cpp` and `sysopf.cpp`. Many hits in `application.cpp` are already the safe `fmt::sprintf`.
 - [ ] **`char*` in/out parameters:**
-  - `chat.cpp` alone has 20, e.g. `main_loop(const char*, char*, char*, char*, …)`, `rip_words(…, char* wd, int size, …)`, `wusrinst(char*)`, `userinst(char*)`.
-  - Also `lpfunc.cpp`, `newuser.cpp`, `basic/*.cpp`.
+  - `lpfunc.cpp`, `newuser.cpp`, `basic/*.cpp`.
   - Fix: use `const std::string&` / `std::string_view` for input and return values for output.
-- [ ] **Fixed `char[N]` locals (~100):** mainly `chat.cpp`, `dropfile.cpp`, `multmail.cpp`, `subreq.cpp`, and `lilo.cpp:85` (`static char g_szLastLoginDate[9]`).
+- [ ] **Fixed `char[N]` locals (~100):** mainly `dropfile.cpp` and `lilo.cpp:85` (`static char g_szLastLoginDate[9]`).
 - [ ] **`core/strings.h`** still exposes C-string APIs that keep these patterns alive. Deprecate them once their callers are converted:
   - `stripcolors(const char*) → char*`
   - `properize(char*)`
@@ -59,14 +41,11 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
   - `strupr`, `strrev`, `strcasestr`
   - the `char*` overloads of `IsEquals`/`iequals`/`StringCompare`
 - [ ] **`std::string*` out-params:** `StringTrim(std::string*)`, `StringReplace`, `inli(std::string*, std::string*, …)`, `make_abs_cmd(…, std::string* out)`, `modify_extended_description`. Fix: return by value or use references. For `ReadLine(std::string*)`, consider `std::optional<std::string>`.
-- [ ] **`atoi`** silently returns 0 on bad input. Two sites left: `core/datetime.cpp:63,65`. Fix: use `to_number<T>` or `parse_number<T>`.
 
 ### P3: Global and static mutable state
 
 - [ ] **Statics that act like globals.** Each should become a member of a small class or of the `Session`/`Context`:
-  - `chat.cpp:61-65`
   - `syschat.cpp:63-66`
-  - `multmail.cpp:185-186`
   - `subacc.cpp:50-51` (`static unique_ptr<File>` plus `static char subdat_fn[MAX_PATH]`)
   - `wqscn.cpp:30`
   - `instmsg.cpp:47-51`
@@ -74,7 +53,6 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
   - `qwk/qwk_mail_packet.cpp:69`
   - `wfc.cpp:79`
   - `conf.cpp:49`
-  - `core/wfndfile_unix.cpp:37` (`static std::string s_path`, so `FindFiles` is not reentrant)
 - [ ] **`extern` globals in headers:**
   - `bbs/crc.h:27` (`extern uint16_t crc`)
   - `bbs/listplus.h:25,79` (`foundany`, `lp_config`)
@@ -83,12 +61,11 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 
 ### P4: Smaller idiom and cleanup items
 
-- [ ] **Functions returning `int` 0/1 used as bool:** `check_ansi`, `rip_words`, `f_action`, `wusrinst`, `userinst`, `check_lines_needed`, `prep_search_rec`, `search_criteria`, and many in `listplus.cpp`. Return `bool`, or an `enum class` when there are more than two outcomes. Also `int ok1 = 0` flags → `bool`.
+- [ ] **Functions returning `int` 0/1 used as bool:** `check_ansi`, `check_lines_needed`, `prep_search_rec`, `search_criteria`, and many in `listplus.cpp`. Return `bool`, or an `enum class` when there are more than two outcomes. Also `int ok1 = 0` flags → `bool`.
 - [ ] **`goto`:** `lpfunc.cpp` (3), `listplus.cpp`, `dropfile.cpp`. Usually replaceable with an early return or a helper function.
-- [ ] **`typedef` → `using`:** `core/findfiles.h:48-50`, `core/graphs.h:41`, `core/net.h:153`.
 - [ ] **Object-like `#define` constants** in `core/file.h`, `core/net.h` and `bbs/qwk/qwk.h` → `constexpr`.
 - [ ] **`catch (...)` that silently returns `{}`:** `core/strings.h` (`StrCat`), `core/strings.cpp:387`, `core/textfile.cpp:196`, `core/inifile.cpp:185`. At minimum log the error; better, don't mark the function `noexcept` if it can fail.
-- [ ] **`std::endl` (~50 in `core/` and `bbs/`)** → `'\n'` unless a flush is actually wanted.
+- [ ] **`std::endl` in `bbs/`** (done in `core/`, #1915) → `'\n'` unless a flush is actually wanted.
 - [ ] **`listplus.cpp:73`:** `static char _on_[] = "ON!"` should be `constexpr std::string_view`. Identifiers starting with `_` at namespace scope are reserved.
 - [ ] **Header guards (optional):** 158 `#ifndef INCLUDED_…` guards and no `#pragma once`. This is only a consistency choice; skip it unless the churn is wanted.
 
@@ -99,14 +76,24 @@ P0 (memory-safety bugs) is finished; see `docs/done/todo-c-isms.md`.
 ### P1
 
 - [x] **`core/os_win.cpp:98`:** `calloc`/`free` for `SYMBOL_INFO`. Done in `todo-cpp-modernization.md` Phase 3 (`SYMBOL_INFO_PACKAGE` on the stack).
+- [x] **`bbs/chat.cpp`:** rewritten as a `ChatRoom` class, with no statics or fixed buffers (which covered its P2 and P3 items too). `chat_test.cpp` drives it with typed lines. (#1913)
+- [x] **`BbsAllocA` in `voteedit.cpp` and `diredit.cpp`** → `std::vector`. (#1913)
+- [x] **`BbsAllocA`** is gone. `multmail.cpp` was the last caller. (#1921)
 
 ### P2
 
 - [x] **`strtok` in `xferovl.cpp` and `dropfile.cpp`** (with their P0 fixes).
+- [x] **`strtok` in `bbsutl1.cpp`, `newuser.cpp` and `subreq.cpp`.** `subreq.cpp` also overflowed a 100-byte buffer on the stack when a description in `subs.lst` was longer than that. (#1913)
+- [x] **`strtok`:** none left in `bbs/`. `multmail.cpp`, the last one, kept its place in a file-level `static char*`. (#1921)
 - [x] **`core/datetime.cpp`:** `localtime`/`asctime` were not thread-safe, and the code wrote through the pointer `localtime` returned. Now `localtime_r`/`localtime_s` and `asctime_r`/`asctime_s`.
-- [x] **`atoi`:** down from 8 sites to 2 (see Open).
+- [x] **`atoi`:** none left in `core/` (#1915).
+
+### P3
+
+- [x] **`core/wfndfile_unix.cpp`** kept the search in statics, so `FindFiles` on two threads could mix them up. (#1915)
 
 ### P4
 
 - [x] **`using namespace std;` in 22 `.cpp` files:** none left in `core/` or `bbs/`.
 - [x] **`core/strings.h` `StrCat`** was O(n²); now a fold expression over one stream (`todo-cpp-modernization.md` Phase 2).
+- [x] **`typedef` → `using`** in `core/findfiles.h`, `core/graphs.h` and `SocketSet`. (#1915)

@@ -103,3 +103,43 @@ TEST_F(QScanTest, BitSet) {
   b.flip(32);
   ASSERT_TRUE(b.test(32));
 }
+
+// Checks insert and erase at every position against a std::vector<bool>.
+TEST_F(QScanTest, BitSet_InsertAndErase) {
+  constexpr size_t size = 96;
+  const uint32_t start[] = {0x9234567a, 0x0bcdef01, 0xdeadbeef};
+  const auto bits = [](const qscan_bitset& b) {
+    std::vector<bool> v;
+    for (size_t i = 0; i < b.size(); i++) {
+      v.push_back(b.test(i));
+    }
+    return v;
+  };
+
+  for (size_t n = 0; n < size; n++) {
+    for (const auto value : {false, true}) {
+      // The word after the bits has to be left alone.
+      uint32_t data[] = {start[0], start[1], start[2], 0x12345679};
+      qscan_bitset b(data, size);
+      auto expected = bits(b);
+      expected.insert(expected.begin() + n, value);
+      expected.pop_back();
+      b.insert(n, value);
+      EXPECT_EQ(expected, bits(b)) << "insert " << n;
+      EXPECT_EQ(0x12345679u, data[3]);
+    }
+
+    uint32_t data[] = {start[0], start[1], start[2], 0x12345679};
+    qscan_bitset b(data, size);
+    auto expected = bits(b);
+    expected.erase(expected.begin() + n);
+    expected.push_back(false);
+    b.erase(n);
+    EXPECT_EQ(expected, bits(b)) << "erase " << n;
+    EXPECT_EQ(0x12345679u, data[3]);
+  }
+  uint32_t data[3]{};
+  qscan_bitset b(data, size);
+  EXPECT_THROW(b.insert(size, true), std::out_of_range);
+  EXPECT_THROW(b.erase(size), std::out_of_range);
+}

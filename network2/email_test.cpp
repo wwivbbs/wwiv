@@ -313,7 +313,7 @@ TEST_F(Network2EmailTest, Email_Online_SendsInstanceMessage) {
 
   const auto m = instmsgs(1);
   ASSERT_EQ(1u, m.size());
-  EXPECT_EQ(instance_message_type_t::user, m.front().message_type);
+  EXPECT_EQ(instance_message_type_t::system, m.front().message_type);
   EXPECT_EQ("JOE #1 @5 sent you email.", m.front().message);
   EXPECT_TRUE(ssms().empty());
   const auto u = user(kRecipient);

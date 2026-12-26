@@ -35,8 +35,6 @@ env:
     # Update both when starting a new release.
     WWIV_RELEASE: 5.10.0
     WWIV_RELEASE_LABEL: wwiv5.10
-    # TODO - rushfan - we should probably remove this.
-    BUILD_NUMBER: 8675309
 
 jobs:
   wwiv-build-number:

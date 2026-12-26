@@ -75,7 +75,9 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <sys/types.h>
+#include <vector>
 
 //
 // Convenience types.  from bits/types.h in glibc
@@ -188,6 +190,10 @@ struct ZModem {
   u_char fileFlags[4]; /* file xfer flags */
   uint32_t crc;          /* crc of incoming header/data */
   enum { Full, StrWindow, SlidingWindow, Segmented } Streaming;
+
+  /* used by ZOpenFile and ZCloseFile, not by the Zmodem package */
+  std::filesystem::path open_path;                   /* where file is being saved */
+  std::vector<std::filesystem::path> received_files; /* files that arrived completely */
 };
 
 /* ZRINIT flags.  Describe receiver capabilities */
