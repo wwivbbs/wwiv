@@ -22,6 +22,7 @@
 #include "core/inifile.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
 
@@ -183,13 +184,13 @@ std::vector<chat_line_t> read_chat_history(const Config& config, int channel, in
   if (max <= 0 || !File::Exists(path)) {
     return lines;
   }
-  File file(path);
-  if (!file.Open(File::modeBinary | File::modeReadOnly, File::shareDenyNone)) {
+  TextFile file(path, "rt");
+  if (!file) {
     return lines;
   }
-  const auto all = read_all(file);
-  std::istringstream ss{std::string(last_lines(all, max))};
-  for (std::string json; std::getline(ss, json);) {
+  // Not ReadLastLinesIntoVector, which cuts off lines longer than 1K.
+  const auto all = file.ReadFileIntoString();
+  for (const auto& json : SplitString(last_lines(all, max), "\n")) {
     if (auto line = chat_line_from_json(json)) {
       lines.push_back(std::move(*line));
     }

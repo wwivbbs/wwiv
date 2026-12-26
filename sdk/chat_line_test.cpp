@@ -106,6 +106,15 @@ TEST_F(ChatHistoryTest, LastLines) {
   EXPECT_TRUE(read_chat_history(helper.config(), 1, 10).empty());
 }
 
+TEST_F(ChatHistoryTest, LongLine) {
+  // Each quote is two characters in the file.
+  const std::string text(5000, '"');
+  Send("a", 10);
+  Send(text, 10);
+  EXPECT_EQ(Lines{text}, History(1));
+  EXPECT_EQ((Lines{"a", text}), History(2));
+}
+
 TEST_F(ChatHistoryTest, KeepsTheLastOnes) {
   for (auto i = 1; i <= 25; i++) {
     Send(std::to_string(i), 3);

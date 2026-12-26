@@ -74,7 +74,9 @@ chat_line_t to_chat_line(const irc_chat_line_t& line) {
 void send_to_chat_channel(const Config& config, const irc_bridge_config_t& irc,
                           const chat_line_t& line) {
   if (!File::Exists(chat_channel_lock_file(config.root_directory(), irc.chat_channel))) {
-    send_chat_line(config, irc.chat_channel, line, irc.history_lines);
+    // Read each time, since the BBS uses changes to it without restarting wwivd.
+    const IniFile ini(FilePath(config.root_directory(), CHAT_INI), "CHAT");
+    send_chat_line(config, irc.chat_channel, line, chat_history_lines(ini, irc.chat_channel));
   }
 }
 
@@ -202,7 +204,7 @@ void start_irc_bridge(const Config& config, Sessions& sessions) {
   if (!ini.IsOpen()) {
     return;
   }
-  auto irc = load_irc_bridge_config(ini);
+  const auto irc = load_irc_bridge_config(ini);
   if (!irc.enabled) {
     return;
   }
@@ -210,7 +212,6 @@ void start_irc_bridge(const Config& config, Sessions& sessions) {
     LOG(ERROR) << "The [IRC] section of chat.ini needs a SERVER, a PORT and a NICK.";
     return;
   }
-  irc.history_lines = chat_history_lines(IniFile(ini.path(), "CHAT"), irc.chat_channel);
   // config outlives sessions (see Main), and irc is copied.
   sessions.start([&config, irc](const std::stop_token& st) { irc_bridge_loop(st, config, irc); });
 }

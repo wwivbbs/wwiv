@@ -20,6 +20,7 @@
 #include "core/file.h"
 #include "core/strings.h"
 #include "core/textfile.h"
+#include "sdk/filenames.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
 #include "sdk/sdk_helper.h"
@@ -124,12 +125,29 @@ TEST_F(IrcBridgeLoopTest, SendToChatChannel) {
 
 // Even if nobody is in chat.
 TEST_F(IrcBridgeLoopTest, SendToChatChannel_IsInTheHistory) {
-  irc.history_lines = 10;
   AddNode(1, INST_LOC_MAIN, INST_FLAGS_ONLINE);
   const auto line = to_chat_line({"rob", "hi", false});
   send_to_chat_channel(helper.config(), irc, line);
   EXPECT_TRUE(Received(1).empty());
   EXPECT_EQ(std::vector<chat_line_t>{line}, read_chat_history(helper.config(), 2, 10));
+}
+
+// The BBS doesn't need a restart after a change to chat.ini, so wwivd shouldn't.
+TEST_F(IrcBridgeLoopTest, SendToChatChannel_HistoryLinesChange) {
+  const auto set_lines = [&](int lines) {
+    TextFile f(FilePath(helper.config().root_directory(), CHAT_INI), "wt");
+    f.Write(StrCat("[CHAT]\nHISTORY_LINES = ", lines, "\n"));
+  };
+  const auto one = to_chat_line({"rob", "one", false});
+  const auto two = to_chat_line({"rob", "two", false});
+  const auto three = to_chat_line({"rob", "three", false});
+  set_lines(10);
+  send_to_chat_channel(helper.config(), irc, one);
+  set_lines(0);
+  send_to_chat_channel(helper.config(), irc, two);
+  set_lines(10);
+  send_to_chat_channel(helper.config(), irc, three);
+  EXPECT_EQ((std::vector<chat_line_t>{one, three}), read_chat_history(helper.config(), 2, 10));
 }
 
 TEST_F(IrcBridgeLoopTest, SendToChatChannel_Secured) {

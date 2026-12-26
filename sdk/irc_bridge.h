@@ -50,9 +50,6 @@ struct irc_bridge_config_t {
 
   // The rest is only for the bridge.
 
-  /** How much of chat_channel's history to keep. This isn't from [IRC]. */
-  int history_lines{0};
-
   std::string server;
   int port{6697};
   /** Use an encrypted connection. */
