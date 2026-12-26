@@ -287,6 +287,7 @@ What's New in WWIV 5.10.0 (2026)
 * Reading new mail at logon starts at the message picked from the list. The
   number was ignored.
 * Purging mail in the mail reader deletes the attached files too.
+* The mail reader shows "Source Verified" again for mail that is marked so.
 * Answering mail with a form letter no longer tells the sender who read
   mail that was sent to an anonymous user. It also finds form letters on
   Linux, and a long gfiles path no longer crashes it.

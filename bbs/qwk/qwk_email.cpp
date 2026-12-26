@@ -80,6 +80,11 @@ MailList qwk_gather_email(qwk_state* qwk_info) {
       std::make_unique<DataFile<qwk_index>>(zero_filename, index_filemode);
 
   for (auto curmail = 0; curmail < mail.size() && !a()->sess().hangup(); curmail++) {
+    if (qwk_info->abort) {
+      // The packet can't take any more, but the user may still download it. Don't delete the rest.
+      mail.drop(curmail);
+      continue;
+    }
     mailrec m{};
     if (!mail.read(curmail, m)) {
       // Another node deleted it, or it can't be opened. Either way, it won't be deleted later.

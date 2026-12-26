@@ -433,6 +433,23 @@ static bool forward_mail(MailList& mail, int curmail, mailrec& m, int nn) {
   return true;
 }
 
+static std::string source_verified_text(const mailrec& m) {
+  if (!(m.status & status_source_verified)) {
+    return {};
+  }
+  const int sv_type = source_verfied_type(&m);
+  if (sv_type == 0) {
+    return "Source Verified (unknown type)";
+  }
+  auto s = StrCat("Source Verified Type ", sv_type);
+  if (sv_type == 1) {
+    s += " (From NC)";
+  } else if (sv_type > 256 && sv_type < 512) {
+    s += StrCat(" (From GC-", sv_type - 256, ")");
+  }
+  return s;
+}
+
 void readmail(bool newmail_only) {
   int i1, curmail = 0;
   bool done;
@@ -505,7 +522,7 @@ void readmail(bool newmail_only) {
     bout.nl(2);
     next = false;
 
-    if (std::string title = m.title; !mail.read(curmail, m)) {
+    if (!mail.read(curmail, m)) {
       bout.outstr(">>> MAIL DELETED <<<");
       okmail = false;
       bout.nl(3);
@@ -518,18 +535,6 @@ void readmail(bool newmail_only) {
         grab_user_name(&(m.msg), "email", network_number_from(&m));
       } else {
         a()->net_email_name.clear();
-      }
-      if (m.status & status_source_verified) {
-        if (int sv_type = source_verfied_type(&m); sv_type > 0) {
-          title += StrCat("-=> Source Verified Type ", sv_type);
-          if (sv_type == 1) {
-            title += " (From NC)";
-          } else if (sv_type > 256 && sv_type < 512) {
-            title += StrCat(" (From GC-", sv_type - 256, ")");
-          }
-        } else {
-          title += "-=> Source Verified (unknown type)";
-        }
       }
       auto [net, nn] = network_and_num(m);
       set_net_num(nn);
@@ -555,6 +560,7 @@ void readmail(bool newmail_only) {
 
           msg.message_area = "Personal E-Mail";
           msg.title = m.title;
+          msg.source_verified = source_verified_text(m);
           msg.message_number = curmail + 1;
           msg.total_messages = mw;
           // We set this to false since we do *not* want to use the

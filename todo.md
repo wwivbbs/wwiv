@@ -25,6 +25,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 - [ ] Deleting mail in the sysop's mail reader never ends if the mail's attached file isn't in `attach.dat`, because the loop doesn't look at what it read. (`mailr` in `sysopf.cpp`, which has no tests yet)
 - [ ] Downloading mail in a QWK packet with the option to delete it leaves the mail's attached files behind, where nobody can get at them.
+- [ ] Nothing sets `status_source_verified` on incoming mail, so the mail reader shows "Source Verified" only for mail that the 4.x network software saved. That software ran `DE<method>.EXE` to check the signature of a packet with a `method`, rejected the packet if that failed, and otherwise saved `nh.method` as the type. 5.x has no such check: `read_packet` in `sdk/net/packets.cpp` just skips the signature of method 1. Check signatures first, and only then set the flag in `handle_email` (`network2/email.cpp`), since anyone can send a packet with a `method`.
 
 ### `wwivutil fix` checks to add
 

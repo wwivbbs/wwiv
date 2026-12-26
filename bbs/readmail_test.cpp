@@ -153,6 +153,52 @@ TEST_F(ReadMailTest, Navigate) {
   }
 }
 
+class SourceVerifiedTest : public ReadMailTest {
+protected:
+  void AddVerified(uint16_t type) {
+    auto m = NewMail("hello", 1, 1, 2);
+    m.status |= status_source_verified;
+    m.network.src_verified_msg.net_number = 0;
+    m.network.src_verified_msg.source_verified_type = type;
+    AddRecord(m);
+  }
+};
+
+TEST_F(SourceVerifiedTest, NC) {
+  AddVerified(1);
+  const auto out = Read("Q");
+  EXPECT_TRUE(out.contains("Source Verified Type 1 (From NC)")) << out;
+}
+
+TEST_F(SourceVerifiedTest, GC) {
+  AddVerified(258);
+  const auto out = Read("Q");
+  EXPECT_TRUE(out.contains("Source Verified Type 258 (From GC-2)")) << out;
+}
+
+// As network2 of net38 saves it.
+TEST_F(SourceVerifiedTest, WithoutNewNet) {
+  auto m = NewMail("hello", 1, 1, 2);
+  m.status = status_source_verified;
+  m.network.src_verified_msg.source_verified_type = 1;
+  AddRecord(m);
+  const auto out = Read("Q");
+  EXPECT_TRUE(out.contains("Source Verified Type 1 (From NC)")) << out;
+}
+
+TEST_F(SourceVerifiedTest, UnknownType) {
+  AddVerified(0);
+  const auto out = Read("Q");
+  EXPECT_TRUE(out.contains("Source Verified (unknown type)")) << out;
+}
+
+TEST_F(SourceVerifiedTest, NotVerified) {
+  AddMail("hello", 1, 2);
+  const auto out = Read("Q");
+  EXPECT_TRUE(out.contains("Text of hello")) << out;
+  EXPECT_FALSE(out.contains("Source Verified")) << out;
+}
+
 TEST_F(ReadMailTest, TextMissing_StaysUnread) {
   auto m = NewMail("broken", 1, 2, 0);
   m.msg.stored_as = 0;
@@ -585,6 +631,7 @@ TEST_F(QwkEmailTest, TextMissing_KeepsMail) {
 
 TEST_F(QwkEmailTest, WriteError_KeepsMail) {
   AddMail("one", 2);
+  AddMail("two", 3);
   // It's locked while it's open.
   state.file.reset();
   state.file = std::make_unique<DataFile<wwiv::bbs::qwk::qwk_record>>(
@@ -593,10 +640,14 @@ TEST_F(QwkEmailTest, WriteError_KeepsMail) {
   MailList list;
   // It pauses after the error.
   helper.io()->push_local_keys("\r");
-  Run("", [&] { list = wwiv::bbs::qwk::qwk_gather_email(&state); });
+  const auto out = Run("", [&] { list = wwiv::bbs::qwk::qwk_gather_email(&state); });
   EXPECT_TRUE(state.abort);
+  // It stops at the first error.
+  const auto pos = out.find("Write error");
+  ASSERT_NE(std::string::npos, pos) << out;
+  EXPECT_EQ(std::string::npos, out.find("Write error", pos + 1)) << out;
   wwiv::bbs::qwk::qwk_remove_email(list);
-  EXPECT_EQ((Strings{"one"}), titles(1));
+  EXPECT_EQ((Strings{"one", "two"}), titles(1));
 }
 
 TEST_F(QwkEmailTest, NoMail) {

@@ -614,6 +614,7 @@ bool put_in_qwk(postrec* m1, const char* fn, int msgnum, qwk_state* qwk_info) {
     if (!qwk_info->file->Write(&qwk_info->qwk_rec)) {
       qwk_info->abort = true;
       ok = false;
+      break;
     }
 
     this_pos += sizeof(qwk_info->qwk_rec);
@@ -621,7 +622,8 @@ bool put_in_qwk(postrec* m1, const char* fn, int msgnum, qwk_state* qwk_info) {
   }
   // Global variable on total amount of records saved
   ++qwk_info->qwk_rec_num;
-  return ok;
+  // A hangup leaves the message incomplete.
+  return ok && cur_block > amount_blocks;
 }
 
 static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
