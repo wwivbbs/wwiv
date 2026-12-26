@@ -246,7 +246,10 @@ void post(const PostData& post_data) {
       }
     }
   }
-  savefile(data.text, &m, data.aux);
+  if (!savefile(data.text, &m, data.aux)) {
+    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+    return;
+  }
 
   postrec p{};
   memset(&p, 0, sizeof(postrec));

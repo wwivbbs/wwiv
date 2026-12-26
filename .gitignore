@@ -208,6 +208,8 @@ Makefile
 	
 _build/
 _b/
+# Visual Studio's default CMake output folder
+/out/
 
 # CLion files
 .idea/

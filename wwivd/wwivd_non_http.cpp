@@ -34,6 +34,7 @@
 #include "wwivd/connection_data.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/node_process.h"
+#include "wwivd/proxy.h"
 #include "wwivd/wwivd.h"
 #include <algorithm>
 #include <cctype>
@@ -61,17 +62,15 @@ using namespace wwiv::strings;
 using namespace wwiv::os;
 
 std::string to_string(const wwivd_matrix_entry_t& e) {
-  std::ostringstream ss;
-  ss << "[" << e.key << "] " << e.name << " (" << e.description << ")";
-  return ss.str();
+  return fmt::format("[{}] {} ({})", e.key, e.name, e.description);
 }
 
 std::string to_string(const std::vector<wwivd_matrix_entry_t>& elements) {
-  std::ostringstream ss;
+  std::string out;
   for (const auto& e : elements) {
-    ss << "{" << to_string(e) << "}" << std::endl;
+    out += fmt::format("{{{}}}\n", to_string(e));
   }
-  return ss.str();
+  return out;
 }
 
 std::string CreateCommandLine(const std::string& tmpl, std::map<char, std::string> params) {
@@ -129,110 +128,6 @@ void CheckNodeSemaphores(const Config& config, NodeManager& nodes) {
   }
 }
 
-// HACK: Copied out of SocketConnection class
-// TODO(rushfan): Make this available in core::net
-bool SetNoDelayMode([[maybe_unused]] SOCKET sock, [[maybe_unused]] bool no_delay) {
-#ifdef _WIN32
-  int one = no_delay ? 1 : 0;
-  return setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&one), sizeof(one)) !=
-         SOCKET_ERROR;
-
-#else // _WIN32
-  // TODO(rushfan): set TCP_NODELAY
-  return true;
-#endif // _WIN32
-}
-
-/** Sends all of data, retrying on short writes. Returns false on error. */
-static bool send_all(SOCKET sock, const char* data, int size) {
-  while (size > 0) {
-    const auto n = send(sock, data, size, 0);
-    if (n <= 0) {
-      return false;
-    }
-    data += n;
-    size -= static_cast<int>(n);
-  }
-  return true;
-}
-
-/**
- * Proxies the caller on sock to host_port until either side closes.
- * sock is owned by the caller of this function and is not closed here.
- */
-static bool telnet_to(const std::string& host_port, int /*node_number*/, SOCKET sock) { 
-  LOG(INFO) << "telnet_to: " << host_port;
-  auto idx = host_port.find(':');
-  std::string host = host_port;
-  int port = 23;
-  if (idx != std::string::npos) {
-    host = host_port.substr(0, idx);
-    port = to_number<int>(host_port.substr(idx + 1));
-  }
-  auto out = Connect(host, port);
-  if (!out || !out->is_open()) {
-    LOG(ERROR) << "Unable to connect to: host: " << host << "; port: " << port;
-    return false;
-  }
-  SetBlockingMode(out->socket());
-  SetNoDelayMode(out->socket(), false);
-  const auto max_fd = std::max<int>(sock, out->socket());
-  struct timeval ts {};
-  VLOG(4) << "telnet_to: outside loop";
-  char data[1024];
-  while (out->is_open()) {
-    VLOG(4) << "telnet_to: loop";
-    // If we had more than 2 here, should move this out of the loop.
-    fd_set sock_set;
-    FD_ZERO(&sock_set);
-    FD_SET(sock, &sock_set);
-    FD_SET(out->socket(), &sock_set);
-    // Some OSes change this to be the time remaining per call, so reset it
-    // each time. ick
-    ts.tv_sec = 5;
-    ts.tv_usec = 0;
-    VLOG(3) << "  ** max_fd: " << max_fd << "; out: " << out->socket() << "; in: " << sock;
-    auto rc = select(max_fd + 1, &sock_set, nullptr, nullptr, &ts);
-    if (rc < 0) {
-      LOG(ERROR) << "select failed:" << max_fd;
-      break;
-    } else if (rc == 0) {
-      // loop.
-      VLOG(3) << "telnet_to: select timed out";
-      continue;
-    } 
-
-    // We got one!
-    if (FD_ISSET(out->socket(), &sock_set)) {
-      VLOG(4) << "FD_ISSET: out";
-      if (auto num_read = recv(out->socket(), data, sizeof(data), 0); num_read > 0) {
-        if (!send_all(sock, data, static_cast<int>(num_read))) {
-          VLOG(1) << "telnet_to: write to in failed";
-          break;
-        }
-      } else {
-        LOG(INFO) << "Remote session closed; read returned " << num_read;
-        break;
-      }
-    }
-
-    if (FD_ISSET(sock, &sock_set)) {
-      VLOG(4) << "FD_ISSET: in";
-      if (auto num_read = recv(sock, data, sizeof(data), 0); num_read > 0) {
-        if (!send_all(out->socket(), data, static_cast<int>(num_read))) {
-          VLOG(1) << "telnet_to: write to out failed";
-          break;
-        }
-      } else {
-        LOG(INFO) << "Caller closed the connection; read returned " << num_read;
-        break;
-      }
-    }
-  }
-  VLOG(1) << "TELNET Loop done;";
-  return true;
-}
-
 #if defined(WWIV_USE_PIPES)
 /**
  * Copies data between the caller's socket and the BBS's named pipes until
@@ -260,6 +155,7 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
     LOG(WARNING) << "Failed to connect bbs end of control pipe: " << control_pipe.name();
   }
 
+  const SOCKET socks[]{sock};
   char data[1024];
   while (true) {
     if (!data_pipe.IsOpen()) {
@@ -273,7 +169,7 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
       if (!o || o.value() <= 0) {
         break;
       }
-      if (!send_all(sock, data, o.value())) {
+      if (!SendAll(sock, data, o.value())) {
         LOG(INFO) << "socket_pipe_loop: write to caller failed; exiting.";
         return;
       }
@@ -281,18 +177,11 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
 
     // Caller -> BBS: wait briefly for input from the caller. This short
     // timeout is also how often output from the BBS is picked up.
-    fd_set sock_set;
-    FD_ZERO(&sock_set);
-    FD_SET(sock, &sock_set);
-    struct timeval ts {};
-    ts.tv_sec = 0;
-    ts.tv_usec = 20000; // 20ms
-    const auto rc = select(static_cast<int>(sock) + 1, &sock_set, nullptr, nullptr, &ts);
-    if (rc < 0) {
-      LOG(ERROR) << "select failed; socket: " << sock << "; errno: " << errno;
+    const auto ready = WaitForInput(socks, 20ms);
+    if (!ready) {
       return;
     }
-    if (rc > 0 && FD_ISSET(sock, &sock_set)) {
+    if (!ready->empty()) {
       const auto num_read = recv(sock, data, sizeof(data), 0);
       if (num_read <= 0) {
         LOG(INFO) << "Caller closed the connection; read returned " << num_read;
@@ -310,7 +199,7 @@ static void socket_pipe_loop(SOCKET sock, Pipe& data_pipe, Pipe& control_pipe) {
 /**
  * Runs raw_cmd for node_number. Takes ownership of sock (which may be
  * empty, e.g. in pipe mode); it is closed once the child has its own copy,
- * or when the @telnet: proxy finishes.
+ * or when the proxy (see proxy.h) finishes.
  */
 static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
                        const std::string& working_dir, const std::shared_ptr<NodeManager>& nodes,
@@ -337,8 +226,8 @@ static bool launch_cmd(const wwivd_config_t& wc, const std::string& raw_cmd,
 
   VLOG(2) << "raw_cmd: " << raw_cmd;
   auto at_exit = finally([=] { nodes->ReleaseNode(node_number); });
-  if (raw_cmd.starts_with("@telnet:")) {
-    return telnet_to(raw_cmd.substr(8), node_number, sock.get());
+  if (IsProxyCommand(raw_cmd)) {
+    return RunProxy(raw_cmd, sock.get(), connection_type == ConnectionType::SSH);
   }
   const auto cmd = CreateCommandLine(raw_cmd, params);
   // From here the child has the socket, and shutdown hangs it up instead.
@@ -374,8 +263,8 @@ static bool launch_node(const Config& config, const wwivd_config_t& wc,
         LOG(WARNING) << "Unable to record node #" << node_number << "'s pid in " << sem_path;
       }
     };
-    if (bbs.data_mode != wwivd_data_mode_t::pipe) {
-      // The child gets the caller's socket directly.
+    if (bbs.data_mode != wwivd_data_mode_t::pipe || IsProxyCommand(raw_cmd)) {
+      // The child (or the proxy) gets the caller's socket directly.
       return launch_cmd(wc, raw_cmd, working_dir, nodes, node_number, std::move(sock),
                         connection_type, remote_peer, sessions, started);
     }
@@ -568,7 +457,7 @@ std::string MailerCountdown(const wwivd_blocking_t& b, bool ansi, int seconds_le
 }
 
 bool RunMailerPrompt(SocketConnection& conn, const wwivd_blocking_t& b, bool ansi,
-                     const mailer_screens_t& screens) {
+                     const mailer_screens_t& screens, const std::function<bool()>& closing) {
   const auto d = 10s;
   if (screens.prompt.empty()) {
     conn.send_line(fmt::format("CONNECT 2400\r\nWWIV - Server {}\r\nPress <ESC> twice for the "
@@ -593,6 +482,13 @@ bool RunMailerPrompt(SocketConnection& conn, const wwivd_blocking_t& b, bool ans
     const auto now = steady_clock::now();
     if (now >= end) {
       break;
+    }
+    if (closing && closing()) {
+      if (hide_cursor) {
+        conn.send("\x1b[?25h", d);
+      }
+      conn.send("\r\n\r\n", d);
+      return false;
     }
     const auto left = static_cast<int>(ceil<seconds>(end - now).count());
     if (left != shown) {
@@ -662,7 +558,8 @@ MatrixEntryForKey(const std::vector<wwivd_matrix_entry_t>& bbses, char key, bool
 
 std::optional<wwivd_matrix_entry_t> RunMatrixMenu(SocketConnection& conn,
                                                   const std::vector<wwivd_matrix_entry_t>& bbses,
-                                                  bool ansi, const std::string& screen) {
+                                                  bool ansi, const std::string& screen,
+                                                  const std::function<bool()>& closing) {
   if (!screen.empty()) {
     conn.send(screen, 10s);
     // Many screens don't end with a line break; the menu starts on its own line.
@@ -682,20 +579,31 @@ std::optional<wwivd_matrix_entry_t> RunMatrixMenu(SocketConnection& conn,
       if (b.require_ansi && !ansi) {
         continue;
       }
-      std::ostringstream ss;
-      ss << color(14) << b.key << color(3) << ") " << color(10) << b.name;
+      // One color() at a time: each depends on the one before.
+      auto line = StrCat(color(14), std::string(1, b.key));
+      line += StrCat(color(3), ") ");
+      line += StrCat(color(10), b.name);
       if (!b.description.empty()) {
-        ss << color(11) << "  (" << b.description << ")";
+        line += StrCat(color(11), "  (", b.description, ")");
       }
-      conn.send_line(ss.str(), d);
+      conn.send_line(line, d);
     }
-    std::ostringstream ss;
-    ss << color(14) << '!' << color(3) << ") " << color(11) << " Logoff/Quit.";
-    conn.send_line(ss.str(), d);
+    auto quit = StrCat(color(14), "!");
+    quit += StrCat(color(3), ") ");
+    quit += StrCat(color(11), " Logoff/Quit.");
+    conn.send_line(quit, d);
 
     conn.send_line("\r\n", d);
     conn.send(StrCat(color(3), "Enter Selection: "), d);
-    const auto key_str = conn.receive_upto(1, std::chrono::seconds(15));
+    std::string key_str;
+    // A second at a time, to notice that wwivd is shutting down.
+    for (auto i = 0; i < 15 && key_str.empty(); i++) {
+      if (closing && closing()) {
+        conn.send_line("\r\n", d);
+        return std::nullopt;
+      }
+      key_str = conn.receive_upto(1, 1s);
+    }
     // dump left overs
     conn.receive_upto(1024, std::chrono::milliseconds(1));
     if (key_str.empty()) {
@@ -735,7 +643,8 @@ std::optional<wwivd_matrix_entry_t> ConnectionHandler::DoMatrixLogon(const wwivd
   }
   const auto ansi = *ansi_;
   return RunMatrixMenu(conn, c.bbses, ansi,
-                       LoadScreen(data.config->gfilesdir(), c.matrix_filename, ansi));
+                       LoadScreen(data.config->gfilesdir(), c.matrix_filename, ansi),
+                       [this] { return shutting_down(); });
 }
 
 // Can throw
@@ -774,14 +683,16 @@ ConnectionHandler::BlockedConnectionResult ConnectionHandler::CheckForBlockedCon
   }
 
   VLOG(4) << "ConnectionHandler::CheckForBlockedConnection; (5a): " << sock;
-  if (is_rfc1918_private_address(remote_peer)) {
-    LOG(INFO) << "Allowing connection for peer from RFC1918 address space: " << remote_peer;
+  if (is_private_address(remote_peer)) {
+    LOG(INFO) << "Allowing connection for peer from private address space: " << remote_peer;
     return BlockedConnectionResult(BlockedConnectionAction::ALLOW, remote_peer);
   }
 
   VLOG(4) << "ConnectionHandler::CheckForBlockedConnection; (5b): " << sock;
-  // Check for country blocking if we have a DNS cc server defined.
-  if (b.use_dns_cc && !b.dns_cc_server.empty() && !b.dns_cc_server.ends_with("nerd.dk")) {
+  // Check for country blocking if we have a DNS cc server defined. These only
+  // know IPv4 addresses.
+  if (b.use_dns_cc && remote_peer.find(':') == std::string::npos && !b.dns_cc_server.empty() &&
+      !b.dns_cc_server.ends_with("nerd.dk")) {
     // TODO(rushfan): HACK to disable using nerd.dk which is down.
     const auto cc = get_dns_cc(remote_peer, b.dns_cc_server);
     LOG(INFO) << "Validating country code for connection on port: " << port_
@@ -820,16 +731,19 @@ void ConnectionHandler::HandleBinkPConnection() {
       conn.send_line("BUSY (Blocked)\r\n", 10s);
       return;
     }
-    if (!data.concurrent_connections_->aquire(result.remote_peer)) {
+    if (!data.concurrent_connections_->acquire(result.remote_peer)) {
       LOG(INFO) << " BINKP BUSY (Concurrent Limit Reached): " << result.remote_peer;
       conn.send_line("BUSY (Concurrent Limit Reached)\r\n", 10s);
       return;
     }
     auto at_exit = finally([&] { data.concurrent_connections_->release(result.remote_peer); });
 
+    if (shutting_down()) {
+      conn.send_line("BUSY (Shutting Down)\r\n", 10s);
+      return;
+    }
     auto& nodemgr = data.nodes->at("BINKP");
-    auto node = -1;
-    if (!nodemgr->AcquireNode(node, result.remote_peer)) {
+    if (!nodemgr->AcquireNode(result.remote_peer)) {
       LOG(INFO) << " BINKP BUSY (No Available Nodes): " << result.remote_peer;
       conn.send_line("BUSY (No Available Nodes)\r\n", 10s);
       return;
@@ -853,7 +767,20 @@ ConnectionHandler::MailerModeResult ConnectionHandler::DoMailerMode() {
   }
   const auto ansi = ansi_.value_or(false);
   const auto screens = LoadMailerScreens(data.config->gfilesdir(), b, ansi);
-  return RunMailerPrompt(conn, b, ansi, screens) ? MailerModeResult::ALLOW : MailerModeResult::DENY;
+  return RunMailerPrompt(conn, b, ansi, screens, [this] { return shutting_down(); })
+             ? MailerModeResult::ALLOW
+             : MailerModeResult::DENY;
+}
+
+bool ConnectionHandler::shutting_down() const { return data.sessions && data.sessions->draining(); }
+
+bool ConnectionHandler::RefuseIfShuttingDown(SocketConnection& conn, const std::string& peer) {
+  if (!shutting_down()) {
+    return false;
+  }
+  LOG(INFO) << "Not starting a node, since wwivd is shutting down: " << peer;
+  conn.send_line("The system is shutting down. Please call back later.\r\n", 10s);
+  return true;
 }
 
 void ConnectionHandler::HandleConnection() {
@@ -869,7 +796,7 @@ void ConnectionHandler::HandleConnection() {
       return;
     }
     VLOG(4) << "After block check";
-    if (!data.concurrent_connections_->aquire(result.remote_peer)) {
+    if (!data.concurrent_connections_->acquire(result.remote_peer)) {
       LOG(INFO) << " BUSY (Concurrent Limit Reached): " << result.remote_peer;
       conn.send_line("BUSY (Concurrent Limit Reached)\r\n", 10s);
       return;
@@ -880,7 +807,11 @@ void ConnectionHandler::HandleConnection() {
 
     if (data.c->blocking.mailer_mode && connection_type == ConnectionType::TELNET) {
       VLOG(4) << "doing mailer mode check";
-      if (const auto mailer_result = DoMailerMode(); mailer_result == MailerModeResult::DENY) {
+      const auto mailer_result = DoMailerMode();
+      if (RefuseIfShuttingDown(conn, result.remote_peer)) {
+        return;
+      }
+      if (mailer_result == MailerModeResult::DENY) {
         LOG(INFO) << "DENY (from MailerMode, didn't press ESC twice)";
         return;
       }
@@ -903,6 +834,9 @@ void ConnectionHandler::HandleConnection() {
       VLOG(4) << "connection_type: ConnectionType::SSH";
       bbs = data.c->bbses.front();
     }
+    if (RefuseIfShuttingDown(conn, result.remote_peer)) {
+      return;
+    }
     if (!bbs) {
       VLOG(1) << "No BBS selected (caller quit or timed out); closing connection.";
       return;
@@ -918,9 +852,8 @@ void ConnectionHandler::HandleConnection() {
     auto& nodemgr = data.nodes->at(bbs->name);
 
     // Telnet or SSH connection.  Find open node number and launch the child.
-    auto node = -1;
-    if (nodemgr->AcquireNode(node, result.remote_peer)) {
-      launch_node(*data.config, *data.c, *bbs, nodemgr, node, std::move(sock_), connection_type,
+    if (const auto node = nodemgr->AcquireNode(result.remote_peer)) {
+      launch_node(*data.config, *data.c, *bbs, nodemgr, *node, std::move(sock_), connection_type,
                   result.remote_peer, data.sessions);
       VLOG(1) << "Exiting HandleConnection (launch_node)";
     } else {

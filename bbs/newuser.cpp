@@ -83,7 +83,6 @@ static bool CreateNewUserRecord();
 
 bool CanCreateNewUserAccountHere();
 void noabort(const char* file_name);
-bool check_zip(const std::string& zipcode, int mode);
 void VerifyNewUserPassword(const std::string& password);
 void SendNewUserFeedbackIfRequired();
 void ExecNewUserCommand();
@@ -196,7 +195,7 @@ void input_realname() {
     do {
       bout.nl();
       bout.outstr("|#3Enter your FULL real name.\r\n");
-      std::string temp_local_name = bin.input_proper(a()->user()->real_name(), 30);
+      std::string temp_local_name = bin.input_proper(a()->user()->real_name(), 20);
       if (temp_local_name.empty() || ((a()->config()->newuser_config().first_last_name_required == newuser_item_type_t::required) && !containsFirstAndLastName(temp_local_name) )) {
         bout.nl();
         bout.outstr("|#6Sorry, you must enter your FULL real name.\r\n");
@@ -810,37 +809,24 @@ void ExecNewUserCommand() {
   }
 }
 
-
-/**
- * Takes an input string and reduces repeated spaces in the string to one space.
- */
-void single_space(char* text) {
-  if (!text || !*text) {
-    return;
+// Reads a line of a zipcity file, "ZIP STATE CITY", into state and city.
+// Returns false if it isn't for zipcode.
+static bool parse_zip_line(const std::string& line, const std::string& zipcode, std::string& city,
+                           std::string& state) {
+  auto words = SplitString(line, DELIMS_WHITE);
+  if (words.size() < 3 || words[0].substr(0, 5) != zipcode.substr(0, 5)) {
+    return false;
   }
-  char* pInputBuffer = text;
-  char* pOutputBuffer = text;
-  int i = 0;
-  int cnt = 0;
-
-  while (*pInputBuffer) {
-    if (isspace(*pInputBuffer) && cnt) {
-      pInputBuffer++;
-    } else {
-      if (!isspace(*pInputBuffer)) {
-        cnt = 0;
-      } else {
-        *pInputBuffer = ' ';
-        cnt = 1;
-      }
-      pOutputBuffer[i++] = *pInputBuffer++;
-    }
-  }
-  pOutputBuffer[i] = '\0';
+  state = words[1];
+  words.erase(words.begin(), words.begin() + 2);
+  // JoinStrings also adds a space after the last word.
+  city = properize(StringTrim(JoinStrings(words, " ").substr(0, 30)));
+  return true;
 }
 
 bool check_zip(const std::string& zipcode, int mode) {
-  char city[81], state[21];
+  std::string city;
+  std::string state;
 
   if (zipcode.empty()) {
     return false;
@@ -859,21 +845,9 @@ bool check_zip(const std::string& zipcode, int mode) {
       bout.print("\r\n|#6{} not found\r\n", FilePath(zipcity_dir, fn).string());
     }
   } else {
-    char zip_buf[81];
-    while ((zip_file.ReadLine(zip_buf, 80)) && !found && !a()->sess().hangup()) {
-      single_space(zip_buf);
-      if (strncmp(zip_buf, zipcode.c_str(), 5) == 0) {
-        found = true;
-        auto ss = strtok(zip_buf, " ");
-        ss = strtok(nullptr, " ");
-        StringTrim(ss);
-        strcpy(state, ss);
-        ss = strtok(nullptr, "\r\n");
-        StringTrim(ss);
-        strncpy(city, ss, 30);
-        city[31] = '\0';
-        properize(city);
-      }
+    std::string line;
+    while (!found && !a()->sess().hangup() && zip_file.ReadLine(&line)) {
+      found = parse_zip_line(line, zipcode, city, state);
     }
     zip_file.Close();
   }
@@ -977,7 +951,7 @@ NewUserItemResult DoRealName(NewUserContext& c) {
   bout.SavePosition();
   while (!a()->sess().hangup() && c.first) {
     bout.SavePosition();
-    const auto temp_name = bin.input_proper(c.user.real_name_or_empty(), 30);
+    const auto temp_name = bin.input_proper(c.user.real_name_or_empty(), 20);
     if (!temp_name.empty() || c.item_type != newuser_item_type_t::required) {
       c.user.real_name(temp_name);
       break;
@@ -1463,6 +1437,9 @@ void newuser() {
     a()->Hangup();
     return;
   }
+  // Load the record that was just created, so later writes can tell what a
+  // sysop changed in it.
+  a()->ReadCurrentUser(usernum);
   if (usernum == 1) {
     // This is the #1 sysop record. Tell the sysop thank you and
     // update his user record with: s255/d255/r0
@@ -1472,10 +1449,7 @@ void newuser() {
     user->dsl(255);
     user->restriction(0);
   }
-  // Set the user number on the session and also on this User instance
-  // since it hasn't been loaded nor saved from the UserManager yet.
   a()->sess().user_num(usernum);
-  a()->user()->user_number_ = usernum;
 
   WriteNewUserInfoToSysopLog();
   ssm(1) << "You have a new user: " << a()->user()->name() << " #" << a()->sess().user_num();
@@ -1516,8 +1490,7 @@ void new_mail() {
   data.silent_mode = true;
   messagerec msg;
   msg.storage_type = 2;
-  if (inmsg(data)) {
-    savefile(data.text, &msg, data.aux);
+  if (inmsg(data) && savefile(data.text, &msg, data.aux)) {
 
     EmailData email(data);
     email.msg = &msg;
@@ -1530,8 +1503,10 @@ void new_mail() {
     email.forwarded_code = 1;
     email.from_network_number = 0;
     email.silent_mode = true;
-    sendout_email(email);
+    if (sendout_email(email)) {
+      // sendout_email updates the user on disk, so match it in memory.
+      a()->user()->email_waiting(a()->user()->email_waiting() + 1);
+    }
   }
-  a()->user()->email_waiting(a()->user()->email_waiting() + 1);
   a()->user()->default_editor(save_ed);
 }

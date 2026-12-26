@@ -27,7 +27,9 @@ constexpr uint8_t EMAIL_STORAGE = 2;
 struct messagerec;
 
 void remove_link(const messagerec* msg, const std::string& fileName);
-void savefile(const std::string& text, messagerec* msg, const std::string& fileName);
+// Saves text as a new message and sets msg->stored_as to it. Returns false, with
+// msg->stored_as set to 0xffffffff, when the message could not be saved.
+[[nodiscard]] bool savefile(const std::string& text, messagerec* msg, const std::string& fileName);
 std::optional<std::string> readfile(const messagerec* msg, const std::string& fileName);
 void lineadd(const messagerec* msg, const std::string& sx, const std::string fileName);
 

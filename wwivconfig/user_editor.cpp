@@ -23,7 +23,6 @@
 #include "core/file.h"
 #include "core/inifile.h"
 #include "core/strings.h"
-#include "core/textfile.h"
 #include "fmt/format.h"
 #include "fmt/printf.h"
 #include "localui/edit_items.h"
@@ -126,30 +125,6 @@ static int JumpToUser(CursesWindow* window, const std::filesystem::path& datadir
     return items[result.selected].data();
   }
   return -1;
-}
-
-static void write_semaphore_if_user_online(const wwiv::sdk::Config& config, int current_usernum) {
-  wwiv::sdk::Instances instances(config);
-  if (!instances) {
-    std::cout << "Unable to read Instance information.";
-    return;
-  }
-
-  for (const auto& inst : instances) {
-    if (!inst.online()) {
-      continue;
-    }
-    if (inst.user_number() != current_usernum) {
-      continue;
-    }
-    // we have user.
-    const auto path = config.scratch_dir(inst.node_number());
-    const auto fn = FilePath(path, "readuser.wwiv");
-    if (TextFile tf(fn, "wt"); tf) {
-      tf.Write("User edited in wwivconfig usereditor");
-    }
-    return;
-  }
 }
 
 void user_editor(const wwiv::sdk::Config& config) {
@@ -317,6 +292,7 @@ void user_editor(const wwiv::sdk::Config& config) {
         items.window()->SetColor(SchemeId::ERROR_TEXT);
         messagebox(items.window(), "Can not edit a deleted user.");
       } else {
+        const wwiv::sdk::User before(user, current_usernum);
         items.Run();
         if (dialog_yn(items.window(), "Save User?")) {
           if (!new_password.empty()) {
@@ -335,8 +311,11 @@ void user_editor(const wwiv::sdk::Config& config) {
               messagebox(items.window(), "Unable to save the password.");
             }
           }
-          write_user(config, current_usernum, &user);
-          write_semaphore_if_user_online(config, current_usernum);
+          const wwiv::sdk::User after(user, current_usernum);
+          if (wwiv::sdk::UserManager um(config);
+              !um.save_sysop_edits(current_usernum, before, after)) {
+            messagebox(items.window(), "Error trying to save user.");
+          }
           need_names_list_rebuilt = true;
         }
         new_password.clear();
@@ -349,12 +328,16 @@ void user_editor(const wwiv::sdk::Config& config) {
       if (u.deleted()) {
         break;
       }
+      if (wwiv::sdk::is_user_online(config, current_usernum)) {
+        messagebox(items.window(), "Can not delete a user who is online.");
+        break;
+      }
       if (!dialog_yn(items.window(),
                      StrCat("Are you sure you want to delete ", u.name(), "? "))) {
         break;
       }
       if (wwiv::sdk::UserManager um(config); !um.delete_user(current_usernum)) {
-        messagebox(items.window(), "Error trying to restore user.");
+        messagebox(items.window(), "Error trying to delete user.");
       }
       need_names_list_rebuilt = true;
     } break;

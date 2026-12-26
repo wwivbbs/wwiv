@@ -719,7 +719,7 @@ void modify_mailbox() {
     bout.outstr("|#5Do you want to forward to your Internet address? ");
     if (bin.yesno()) {
       bout.outstr("|#3Enter the Internet E-Mail Address.\r\n|#9:");
-      if (const auto entered_address = bin.input_text(a()->user()->email_address(), 75);
+      if (const auto entered_address = bin.input_text(a()->user()->email_address(), 64);
           check_inet_addr(entered_address)) {
         a()->user()->email_address(entered_address);
         a()->user()->forward_netnum(network_number);
@@ -779,7 +779,7 @@ void enter_regnum() {
 void change_email_address() {
   bout.nl();
   bout.outstr("|#9Enter your Internet mailing address.\r\n|#7:");
-  if (const auto address = bin.input_text(65); !address.empty()) {
+  if (const auto address = bin.input_text(64); !address.empty()) {
     if (check_inet_addr(address)) {
       a()->user()->email_address(address);
     } else {

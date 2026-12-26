@@ -22,6 +22,7 @@
 #include "bbs/runnable.h"
 #include "common/exceptions.h"
 #include "core/stl.h"
+#include "sdk/user.h"
 #include "sdk/user_password.h"
 
 #include <chrono>
@@ -156,6 +157,7 @@ public:
   //[[nodiscard]] wwiv::local::io::LocalIO* localIO() const;
   bool reset_local_io(wwiv::local::io::LocalIO* wlocal_io);
   [[nodiscard]] const std::string& GetAttachmentDirectory() const { return attach_dir_; }
+  void set_attach_dir_for_test(const std::string& dir) { attach_dir_ = dir; }
   [[nodiscard]] const std::filesystem::path& netfoss_dir() const { return netfoss_dir_; }
   [[nodiscard]] const std::string& network_extension() const { return network_extension_; }
 
@@ -176,6 +178,13 @@ public:
   bool ReadCurrentUser(int user_number);
   bool WriteCurrentUser();
   bool WriteCurrentUser(int user_number);
+
+  /**
+   * Merges what a sysop changed in the current user's record on disk, since
+   * this session last read or wrote it, into the in-memory user. Changes this
+   * session has not saved yet are kept.
+   */
+  void MergeSysopEdits();
 
   void reset_effective_sl();
 
@@ -283,6 +292,7 @@ public:
   [[nodiscard]] bool HasConfigFlag(int nFlag) const { return (flags_ & nFlag) != 0; }
 
   [[nodiscard]] uint32_t spawn_option(const std::string& c) const { return wwiv::stl::at(spawn_opts_, c); }
+  void set_spawn_option_for_test(const std::string& c, uint32_t v) { spawn_opts_[c] = v; }
 
   void set_at_wfc(bool b) { at_wfc_ = b; }
   [[nodiscard]] bool at_wfc() const { return at_wfc_; }
@@ -335,6 +345,11 @@ public:
   [[nodiscard]] const wwiv::sdk::Instances& instances() const;
 
   bool read_subs();
+  // Reloads subs.json if another process changed it on disk, for example
+  // when network2 auto-adds an FTN echo area while this user is logged on.
+  // Returns true if the in-memory subs were reloaded.
+  bool maybe_reload_subs();
+  void init_conferences_for_test();
   bool create_message_api();
 
   [[nodiscard]] std::chrono::seconds extratimecall() const;
@@ -452,6 +467,7 @@ private:
   void read_networks();
   bool read_names();
   bool read_dirs();
+  void stamp_subs_file();
   void read_chains();
   void read_gfile();
   void check_phonenum();
@@ -495,6 +511,10 @@ private:
   std::unique_ptr<wwiv::sdk::files::FileApi> fileapi_;
   std::unique_ptr<wwiv::sdk::files::FileArea> file_area_;
   std::unique_ptr<wwiv::sdk::Subs> subs_;
+  // Stamp of subs.json when it was last loaded or checked by maybe_reload_subs().
+  bool subs_stamp_valid_{false};
+  std::filesystem::file_time_type subs_mtime_{};
+  std::uintmax_t subs_size_{0};
   std::unique_ptr<wwiv::sdk::files::Dirs> dirs_;
   std::unique_ptr<wwiv::sdk::Networks> nets_;
   std::unique_ptr<wwiv::sdk::GFiles> gfiles_;
@@ -505,6 +525,10 @@ private:
   std::map<const std::string, uint32_t> spawn_opts_;
   bool full_screen_read_prompt_{true};
   int last_read_user_number_{0};
+  // The current user's record as this session last read or wrote it, and whose
+  // it is.
+  wwiv::sdk::User user_on_disk_;
+  int user_on_disk_number_{0};
   std::chrono::duration<double> extratimecall_{};
   std::unique_ptr<wwiv::common::Context> context_;
   std::unique_ptr<wwiv::common::PipeEval> pipe_eval_;

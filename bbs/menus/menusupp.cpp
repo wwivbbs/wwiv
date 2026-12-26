@@ -70,9 +70,11 @@
 #include "common/pause.h"
 #include "common/quote.h"
 #include "common/workspace.h"
+#include "core/file.h"
 #include "core/os.h"
 #include "core/stl.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "core/version.h"
 #include "fmt/format.h"
 #include "local_io/keycodes.h"
@@ -402,7 +404,7 @@ void ListUsers() {
 void Vote() {
   if (GuestCheck()) {
     write_inst(INST_LOC_VOTE, 0, INST_FLAGS_NONE);
-    vote();
+    vote(a()->context());
   }
 }
 
@@ -556,7 +558,7 @@ void MemoryStatus() {
 void InitVotes() {
   write_inst(INST_LOC_VOTE, 0, INST_FLAGS_NONE);
   sysoplog("@ Ran Ivotes");
-  ivotes();
+  ivotes(a()->context());
 }
 
 void ReadLog() {
@@ -564,8 +566,66 @@ void ReadLog() {
   bout.print_local_file(sysop_log_file);
 }
 
+std::vector<std::string> ReadLastLogLines(const std::filesystem::path& path, int num_lines) {
+  TextFile file(path, "rb");
+  if (!file) {
+    return {};
+  }
+  auto lines = file.ReadLastLinesIntoVector(num_lines);
+  for (auto& line : lines) {
+    // ReadLastLinesIntoVector splits on LF only, so drop any trailing CR.
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
+      line.pop_back();
+    }
+  }
+  return lines;
+}
+
+// Shows the last kRecentNetLogLines lines of gfiles/net.log, pausing at the end
+// the same way print_local_file() does.
+static void PrintRecentNetLog() {
+  const auto path = FilePath(a()->config()->gfilesdir(), NET_LOG);
+  if (!File::Exists(path)) {
+    bout.nl();
+    bout.outstr("net.log not found.\r\n");
+    bout.nl();
+    bout.pausescr();
+    return;
+  }
+  const auto lines = ReadLastLogLines(path, kRecentNetLogLines);
+  if (lines.empty()) {
+    bout.nl();
+    bout.outstr("net.log is empty.\r\n");
+    bout.nl();
+    bout.pausescr();
+    return;
+  }
+  bout.nl();
+  for (const auto& line : lines) {
+    bout.pl(line);
+    if (bin.checka()) {
+      break;
+    }
+  }
+  bout.nl(2);
+  bout.pausescr();
+}
+
 void ReadNetLog() {
-  bout.print_local_file(NET_LOG);
+  bout.nl();
+  bout.print("View net.log: (R)ecent (last {}), (A)ll, (Q)uit [R]: ", kRecentNetLogLines);
+  const auto ch = onek("RAQ\r");
+  switch (ch) {
+  case 'Q':
+    return;
+  case 'A':
+    bout.print_local_file(NET_LOG);
+    return;
+  default:
+    // 'R' or Enter.
+    PrintRecentNetLog();
+    return;
+  }
 }
 
 void PrintPending() {
@@ -584,7 +644,7 @@ void TextEdit() {
 
 void VotePrint() {
   write_inst(INST_LOC_VOTEPRINT, 0, INST_FLAGS_NONE);
-  voteprint();
+  voteprint(a()->context());
 }
 
 void YesterdaysLog() {

@@ -248,6 +248,26 @@ TEST(SessionsTest, DescribesRunningChildren) {
   EXPECT_TRUE(sessions.describe_children().empty());
 }
 
+TEST(SessionsTest, DrainLeavesChildrenAlone) {
+  Sessions sessions(10s);
+  std::atomic<bool> done{false};
+  std::atomic<bool> asked{false};
+  start_child(sessions, "sleep 30", done);
+  ASSERT_TRUE(sessions.start([&asked](const std::stop_token& st) {
+    while (sleep_unless_stopped(st, 10s)) {
+    }
+    asked = true;
+  }));
+  sessions.drain();
+  EXPECT_TRUE(eventually([&] { return asked.load(); }));
+  EXPECT_FALSE(sessions.start([] {}));
+  EXPECT_TRUE(sessions.draining());
+  EXPECT_FALSE(sessions.stopping());
+  EXPECT_FALSE(done);
+  sessions.stop();
+  EXPECT_TRUE(done);
+}
+
 // Runs cmd as a node on a sessions thread, telling watchdog about it.
 static void start_watched(Sessions& sessions, HangupWatchdog& watchdog, const std::string& cmd,
                           std::atomic<bool>& done, std::atomic<child_id_t>& child) {

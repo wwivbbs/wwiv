@@ -19,10 +19,17 @@
 
 #include "core/file.h"
 #include "core/test/file_helper.h"
+#include "sdk/config.h"
+#include "sdk/instance.h"
+#include "sdk/names.h"
+#include "sdk/sdk_helper.h"
+#include "sdk/user.h"
+
 #include "gtest/gtest.h"
+
+#include <atomic>
 #include <filesystem>
 #include <fstream>
-#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -195,4 +202,81 @@ TEST_F(UserLstBackupTest, FailedCopyLeavesNoBackup) {
   EXPECT_FALSE(backup_user_lst_before_password_hash(datadir_));
 
   EXPECT_FALSE(fs::exists(backup_));
+}
+
+class UserManagerTest : public testing::Test {
+public:
+  UserManagerTest() : um(helper.config()) {
+    for (auto i = 1; i <= 2; i++) {
+      User u{};
+      u.set_name(i == 1 ? "SYSOP" : "ALICE");
+      u.sl(10);
+      EXPECT_TRUE(um.writeuser(u, i));
+    }
+    Names names(helper.config());
+    names.Add("SYSOP", 1);
+    names.Add("ALICE", 2);
+    names.Save();
+  }
+
+  void SetNode(int node, int user_number, bool online) {
+    instancerec ir{};
+    ir.number = static_cast<int16_t>(node);
+    ir.user = static_cast<int16_t>(user_number);
+    ir.flags = online ? INST_FLAGS_ONLINE : INST_FLAGS_NONE;
+    Instances instances(helper.config());
+    ASSERT_TRUE(instances.upsert(node, ir));
+  }
+
+  [[nodiscard]] bool Signalled(int node) const {
+    return File::Exists(FilePath(helper.config().scratch_dir(node), READUSER_SEMAPHORE));
+  }
+
+  SdkHelper helper;
+  UserManager um;
+};
+
+TEST_F(UserManagerTest, SaveSysopEdits_KeepsWhatChangedMeanwhile) {
+  const auto before = um.readuser(2).value();
+  auto after = before;
+  after.sl(50);
+
+  // Mail arrives while the sysop has the record open.
+  auto disk = before;
+  disk.email_waiting(3);
+  ASSERT_TRUE(um.writeuser(disk, 2));
+
+  ASSERT_TRUE(um.save_sysop_edits(2, before, after));
+
+  const auto user = um.readuser(2).value();
+  EXPECT_EQ(50, user.sl());
+  EXPECT_EQ(3, user.email_waiting());
+}
+
+TEST_F(UserManagerTest, SaveSysopEdits_SignalsEveryNodeTheUserIsOn) {
+  SetNode(1, 2, true);
+  SetNode(2, 1, true);
+  SetNode(3, 2, true);
+  SetNode(4, 2, false);
+  const auto before = um.readuser(2).value();
+  ASSERT_TRUE(um.save_sysop_edits(2, before, before));
+  EXPECT_FALSE(Signalled(1)) << "Nothing changed";
+
+  auto after = before;
+  after.sl(50);
+  ASSERT_TRUE(um.save_sysop_edits(2, before, after));
+
+  EXPECT_TRUE(Signalled(1));
+  EXPECT_FALSE(Signalled(2));
+  EXPECT_TRUE(Signalled(3));
+  EXPECT_FALSE(Signalled(4));
+}
+
+TEST_F(UserManagerTest, IsUserOnline) {
+  EXPECT_FALSE(is_user_online(helper.config(), 2)) << "No instance.dat";
+  SetNode(1, 2, false);
+  EXPECT_FALSE(is_user_online(helper.config(), 2));
+  SetNode(3, 2, true);
+  EXPECT_TRUE(is_user_online(helper.config(), 2));
+  EXPECT_FALSE(is_user_online(helper.config(), 1));
 }

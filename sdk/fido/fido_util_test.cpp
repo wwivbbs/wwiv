@@ -69,6 +69,68 @@ TEST_F(FidoUtilTest, BundleName_NoExtension) {
   EXPECT_EQ("0000ffdc.mo3", actual);
 }
 
+// Bundle names are the 16-bit difference of the net numbers followed by the
+// 16-bit difference of the node numbers, each as four hex digits.  A negative
+// difference must not be sign-extended to eight digits.
+TEST_F(FidoUtilTest, BundleName_NegativeNetDiff) {
+  // 109 - 229 = -120 = 0xff88, 568 - 426 = 142 = 0x008e
+  const FidoAddress source("1:109/568");
+  const FidoAddress dest("1:229/426");
+
+  EXPECT_EQ("ff88008e.sa0", bundle_name(source, dest, "sa0"));
+  EXPECT_EQ("ff88008e.sa0", bundle_name(source, dest, 6, 0));
+}
+
+TEST_F(FidoUtilTest, BundleName_NegativeNodeDiff) {
+  // 229 - 109 = 120 = 0x0078, 426 - 568 = -142 = 0xff72
+  const FidoAddress source("1:229/426");
+  const FidoAddress dest("1:109/568");
+
+  EXPECT_EQ("0078ff72.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_NegativeNetAndNodeDiff) {
+  // 109 - 229 = -120 = 0xff88, 426 - 568 = -142 = 0xff72
+  const FidoAddress source("1:109/426");
+  const FidoAddress dest("1:229/568");
+
+  EXPECT_EQ("ff88ff72.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_PositiveDiffs) {
+  // 229 - 109 = 120 = 0x0078, 568 - 426 = 142 = 0x008e
+  const FidoAddress source("1:229/568");
+  const FidoAddress dest("1:109/426");
+
+  EXPECT_EQ("0078008e.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_HighNetAndNode) {
+  // Net and node numbers above 32767 are stored as negative int16_t values.
+  // 100 - 40000 = -39900 = 0x6424, 1 - 50000 = -49999 = 0x3cb1 (16-bit)
+  const FidoAddress source("1:100/1");
+  const FidoAddress dest("1:40000/50000");
+
+  EXPECT_EQ("64243cb1.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_HighSourceNet) {
+  // 40000 - 100 = 39900 = 0x9bdc, which is negative when stored in int16_t.
+  const FidoAddress source("1:40000/50000");
+  const FidoAddress dest("1:100/1");
+
+  EXPECT_EQ("9bdcc34f.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, NetNodeNames_HighNetAndNode) {
+  // 40000 = 0x9c40, 50000 = 0xc350
+  const FidoAddress dest("1:40000/50000");
+
+  EXPECT_EQ("9c40c350.flo", flo_name(dest, fido_bundle_status_t::normal));
+  EXPECT_EQ("9c40c350.hlo", control_file_name(dest, fido_bundle_status_t::hold));
+  EXPECT_EQ("9c40c350.bsy", net_node_name(dest, "bsy"));
+}
+
 TEST_F(FidoUtilTest, DowExtension) {
   EXPECT_EQ("mo0", dow_extension(1, 0));
   EXPECT_EQ("sa9", dow_extension(6, 9));
@@ -167,7 +229,8 @@ TEST_F(FidoUtilTest, WWIVToFido_MsgId) {
   const std::string wwiv = "a\r\nb\r\n\004"
                 "0MSGID: 1234 5678\r\n";
   const auto  fido = WWIVToFidoText(wwiv, opts);
-  EXPECT_EQ("a\rb\r\001MSGID: 1234 5678\r", fido);
+  // FTN header kludges come before the message body.
+  EXPECT_EQ("\001MSGID: 1234 5678\ra\rb\r", fido);
 }
 
 TEST_F(FidoUtilTest, WWIVToFido_SeenBy) {
@@ -181,7 +244,109 @@ TEST_F(FidoUtilTest, WWIVToFido_Reply) {
   const std::string wwiv = "a\r\nb\r\n\004"
                 "0REPLY: 1234 5678\r\n";
   const auto  fido = WWIVToFidoText(wwiv, opts);
-  EXPECT_EQ("a\rb\r\001REPLY: 1234 5678\r", fido);
+  // FTN header kludges come before the message body.
+  EXPECT_EQ("\001REPLY: 1234 5678\ra\rb\r", fido);
+}
+
+// A locally posted message stores ^D0PID: after the sender, date, RE:, and
+// BY: lines. The ^A kludges must still come before all of that text.
+TEST_F(FidoUtilTest, WWIVToFido_PidAfterByLineMovesToTop) {
+  const std::string wwiv = "RE: Something\r\n"
+                "BY: Robert Wolfe (1:261/20)\r\n"
+                "\004" "0PID: WWIV 5.10.0development\r\n"
+                "Hello\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10.0development\r"
+            "RE: Something\r"
+            "BY: Robert Wolfe (1:261/20)\r"
+            "Hello\r",
+            fido);
+}
+
+// Kludges keep their relative order, and optional ^D1-^D9 lines stay in the body.
+TEST_F(FidoUtilTest, WWIVToFido_KludgeOrderPreserved) {
+  const std::string wwiv = "BY: someone\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "Body\r\n"
+                "\004" "0MSGID: 1:2/3 00aa00bb\r\n"
+                "\004" "0REPLY: 1:2/3 00cc00dd\r\n"
+                "More\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "\001MSGID: 1:2/3 00aa00bb\r"
+            "\001REPLY: 1:2/3 00cc00dd\r"
+            "BY: someone\r"
+            "Body\r"
+            "More\r",
+            fido);
+}
+
+// SEEN-BY: stays after the body, and blank lines in the body are kept.
+TEST_F(FidoUtilTest, WWIVToFido_SeenByStaysAfterBody) {
+  const std::string wwiv = "Hello\r\n"
+                "\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "World\r\n"
+                "\004" "0SEEN-BY: 1/1\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "Hello\r"
+            "\r"
+            "World\r"
+            "SEEN-BY: 1/1\r",
+            fido);
+}
+
+// A leading AREA: line stays ahead of the ^A kludges.
+TEST_F(FidoUtilTest, WWIVToFido_AreaStaysBeforeKludges) {
+  const std::string wwiv = "\004" "0AREA:WWIV\r\n"
+                "Hello\r\n"
+                "\004" "0MSGID: 1:2/3 00aa00bb\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "\004" "0SEEN-BY: 1/1\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("AREA:WWIV\r"
+            "\001MSGID: 1:2/3 00aa00bb\r"
+            "\001PID: WWIV 5.10\r"
+            "Hello\r"
+            "SEEN-BY: 1/1\r",
+            fido);
+}
+
+// A body line that starts with AREA: is not an FTN AREA: line unless it
+// leads the text. A leading kludge ends the leading AREA: lines, so the
+// body line stays in the body.
+TEST_F(FidoUtilTest, WWIVToFido_AreaBodyLineAfterKludgeStaysInBody) {
+  const std::string wwiv = "\004" "0PID: WWIV 5.10\r\n"
+                "\004" "0MSGID: 1:2/3 00aa00bb\r\n"
+                "AREA: 51 is classified\r\n"
+                "Hello\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "\001MSGID: 1:2/3 00aa00bb\r"
+            "AREA: 51 is classified\r"
+            "Hello\r",
+            fido);
+}
+
+// ^D0PATH: and ^D0VIA: are trailer kludges, and WWIVToFidoText does not
+// export them today. They must never be hoisted ahead of the body, and
+// SEEN-BY: stays after the body.
+TEST_F(FidoUtilTest, WWIVToFido_PathAndViaNotHoisted) {
+  const std::string wwiv = "Hello\r\n"
+                "\004" "0PID: WWIV 5.10\r\n"
+                "World\r\n"
+                "\004" "0SEEN-BY: 1/1\r\n"
+                "\004" "0PATH: 1/1\r\n"
+                "\004" "0VIA: 1:1/1\r\n";
+  const auto fido = WWIVToFidoText(wwiv, opts);
+  EXPECT_EQ("\001PID: WWIV 5.10\r"
+            "Hello\r"
+            "World\r"
+            "SEEN-BY: 1/1\r",
+            fido);
+  EXPECT_EQ(std::string::npos, fido.find("PATH:"));
+  EXPECT_EQ(std::string::npos, fido.find("VIA:"));
 }
 
 TEST_F(FidoUtilTest, WWIVToFido_RemovesControlZ) {

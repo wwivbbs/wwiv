@@ -24,7 +24,9 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
 #if defined( _WIN32 )
 
@@ -65,7 +67,13 @@ bool InitializeSockets();
 std::optional<std::string> GetRemotePeerAddress(SOCKET socket);
 std::optional<std::string> GetRemotePeerHostname(SOCKET socket);
 
-SOCKET CreateListenSocket(int port);
+enum class ip_version_t { v4, v6 };
+
+/**
+ * Listens on port on every address of ip_version (v6 is only IPv6, so both can
+ * listen on the same port). Throws socket_error if it can't.
+ */
+SOCKET CreateListenSocket(int port, ip_version_t ip_version = ip_version_t::v4);
 
 /**
  * Returns true if address is a private IP address as defined in RFC1918.
@@ -73,9 +81,10 @@ SOCKET CreateListenSocket(int port);
 bool is_rfc1918_private_address(const std::string& address);
 
 /**
- * Returns true if address is contained in the DNSRBL rbl_address.
+ * Returns true if address is only used on a local network: an RFC1918 address,
+ * or an IPv6 unique local (fc00::/7) or link-local (fe80::/10) one.
  */
-bool on_dns_dbl(const std::string& address, const std::string& rbl_address);
+[[nodiscard]] bool is_private_address(const std::string& address);
 
 /**
  * Gets the DNS country code using rbl_address
@@ -84,6 +93,18 @@ int get_dns_cc(const std::string& address, const std::string& rbl_address);
 
 /** Sets the socket to blocking mode. */
 bool SetBlockingMode(SOCKET sock);
+
+/** Sends all of data, retrying on short writes. Returns false on error. */
+[[nodiscard]] bool SendAll(SOCKET sock, const char* data, int size);
+
+/**
+ * Waits until one of socks has something to read (for a listening socket, a
+ * connection to accept) or has been closed by the other side, and returns the
+ * ones that do. Returns an empty list if timeout passes or a signal arrives
+ * first, and nullopt on error. A negative timeout waits forever.
+ */
+[[nodiscard]] std::optional<std::vector<SOCKET>> WaitForInput(std::span<const SOCKET> socks,
+                                                              std::chrono::milliseconds timeout);
 
 /**
  * Owns a socket and closes it exactly once.
@@ -142,6 +163,8 @@ class SocketSet final {
 public:
   SocketSet();
   explicit SocketSet(int timeout_seconds);
+  SocketSet(const SocketSet&) = delete;
+  SocketSet& operator=(const SocketSet&) = delete;
   /**
    * timeout is how long each select waits, so also how long Run takes to
    * notice exit_signal. Zero waits forever (exit_signal is then only seen
@@ -150,15 +173,19 @@ public:
   explicit SocketSet(std::chrono::milliseconds timeout);
   ~SocketSet();
 
-  typedef std::function<void(accepted_socket_t)> socketset_accept_fn;
+  using socketset_accept_fn = std::function<void(accepted_socket_t)>;
 
   /** 
    * Adds a port that the SocketSet will listen to and the function (fn)
    * that will be invoked on the current thread when a connection is
    * accepted.  If fn should be handled asynchronously, then it should
    * dispatch to a worker thread.
+   *
+   * Listens for IPv4, and for IPv6 too if ipv6 is set. Not being able to
+   * listen for IPv6 (many systems don't have it) is only logged.
    */
-  bool add(int port, const socketset_accept_fn& fn, const std::string& description);
+  bool add(int port, const socketset_accept_fn& fn, const std::string& description,
+           bool ipv6 = false);
 
   /** 
    * Runs the select/accept/execute loop until exit_signal is true.
@@ -166,9 +193,13 @@ public:
    */
   bool Run(std::atomic<bool>& exit_signal);
 
+  /** Stops listening, so new connections are refused. */
+  void close();
+
 private:
   /** Runs the select/accept/execute loops once, returning false on error. */
   bool RunOnce();
+  void add_socket(SOCKET sock, int port, const socketset_accept_fn& fn);
 
   std::map<SOCKET, int> socket_port_map_;
   std::map<SOCKET, socketset_accept_fn> socket_fn_map_;

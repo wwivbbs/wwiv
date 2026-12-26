@@ -342,10 +342,7 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
    * "12/25/99" is 12. Returns 0 if s doesn't start with a number. Values out of
    * T's range saturate at T's limits.
    */
-  // std::is_signed_v, not std::signed_integral: sdk/net/connect.cpp still
-  // calls to_number<float> (see todo-cpp-modernization.md).
-  template <typename T>
-    requires std::is_signed_v<T>
+  template <std::signed_integral T>
   T to_number(const std::string& s, int b = 10) {
     // strtoll, not strtol: long is 32 bits on Windows. On overflow it returns
     // LLONG_MIN or LLONG_MAX, which saturate below.
@@ -357,6 +354,23 @@ template <typename... Args> std::string StrCat(const Args&... args) noexcept {
       return std::numeric_limits<T>::min();
     }
     return static_cast<T>(result);
+  }
+
+  /**
+   * Converts the decimal number at the start of s to T: leading whitespace is
+   * skipped and anything after the number is ignored. The decimal point is
+   * always '.', whatever the locale. Returns 0 if s doesn't start with a
+   * number, or its value is out of T's range.
+   */
+  template <std::floating_point T>
+  T to_number(const std::string& s) {
+    const auto start = s.find_first_not_of(" \t\n\v\f\r");
+    if (start == std::string::npos) {
+      return 0;
+    }
+    T result{0};
+    std::from_chars(s.data() + start, s.data() + s.size(), result);
+    return result;
   }
 
   /**
