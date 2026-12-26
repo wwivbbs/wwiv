@@ -286,14 +286,16 @@ TEST_F(SshLibsshTest, IOSSH_BinaryMode) {
   std::string buf(all.size(), '\0');
   size_t got = 0;
   while (got < buf.size()) {
-    const int n =
-        ssh_channel_read(channel_, buf.data() + got, static_cast<uint32_t>(buf.size() - got), 0);
-    ASSERT_GT(n, 0) << ssh_get_error(client_);
+    const int n = ssh_channel_read_timeout(channel_, buf.data() + got,
+                                           static_cast<uint32_t>(buf.size() - got), 0, 5000);
+    if (n <= 0) {
+      break;
+    }
     got += n;
   }
   EXPECT_EQ(all, buf);
 
-  ASSERT_EQ(static_cast<int>(all.size()),
+  EXPECT_EQ(static_cast<int>(all.size()),
             ssh_channel_write(channel_, all.data(), static_cast<uint32_t>(all.size())));
   std::string received;
   const auto deadline = std::chrono::steady_clock::now() + 5s;
