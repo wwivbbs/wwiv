@@ -96,6 +96,15 @@ TEST_F(BbsMacroContextTest, Move_XY) {
   EXPECT_EQ(i.y, 20);
 }
 
+TEST_F(BbsMacroContextTest, Macro_NothingAfterIt) {
+  std::string s1 = "@";
+  auto it = std::cbegin(s1);
+  const auto i = bc->interpret(it, std::cend(s1));
+  EXPECT_EQ(i.cmd, interpreted_cmd_t::text);
+  EXPECT_EQ(i.text, "|@");
+  EXPECT_TRUE(it == std::cend(s1));
+}
+
 TEST_F(BbsMacroContextTest, Expr_Ending) {
   std::string s1 = "{hello}";
   auto it = std::cbegin(s1);
