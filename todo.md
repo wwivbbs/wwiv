@@ -68,7 +68,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [ ] Add tests for `UserManager` and `User` (in SDK).
 - [ ] Stop using `strncpy`, `strcpy`. (Tracked in detail in `todo-c-isms.md`.)
 - [ ] Finish the SDK QScan class (`sdk/qscan.h`; `UserQScan` is experimental) and move BBS qscan handling onto it.
-- [ ] Move to LibSSH on all platforms.
+- [ ] Move to LibSSH on all platforms. It can be built with `WWIV_SSH=libssh`; next is making that the default, then removing cryptlib.
 - [ ] Run the sanitizers regularly. ASan/UBSan has a preset (`linux-asan`) but doesn't run in CI; TSan has nothing yet.
 - [ ] Use `Clock` more.
 - [ ] Move to `datetime` as much as possible.
@@ -108,6 +108,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] Mail with too many carbon copies for one line hung the node if the recipients were shown in it. (#1928)
 - [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#1925)
 - [x] A file that a caller uploaded was never attached to mail. (#1925)
 - [x] An upload with the built-in Zmodem was lost if the caller's name for the file wasn't the one typed at the BBS. The sender could also save it outside the temp directory, by putting a path in the name. (#1925)
@@ -115,6 +116,8 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
 - [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
 - [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)
+- [ ] Modernize multi-user chat (#1933). Done: chat lines sent as data, new commands in line mode, and a history for each channel. `bbs/chat.cpp` is split up too: `chat.ini` settings are in `chat_config.cpp`, and finding users is in `chat_users.cpp`. Next: a full-screen view, then named channels.
+- [x] Link a chat channel to an IRC channel, with the connection in `wwivd` (PR 1919). TLS uses mbedTLS, because cryptlib can't connect to many IRC servers: it offers P-521 but refuses it from a server whose certificate has a P-256 key, and it stops at TLS 1.2. SSH still uses cryptlib. On Windows, Windows itself checks the server's certificate (`wwivd/irc_cert_win32.cpp`), because it only fetches many of the authorities it trusts when it needs them, so they aren't all in its ROOT store.
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
 
