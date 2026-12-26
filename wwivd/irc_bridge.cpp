@@ -71,9 +71,10 @@ chat_line_t to_chat_line(const irc_chat_line_t& line) {
   return out;
 }
 
-void send_to_chat_channel(const Config& config, int channel, const chat_line_t& line) {
-  if (!File::Exists(chat_channel_lock_file(config.root_directory(), channel))) {
-    send_chat_line(config, channel, line);
+void send_to_chat_channel(const Config& config, const irc_bridge_config_t& irc,
+                          const chat_line_t& line) {
+  if (!File::Exists(chat_channel_lock_file(config.root_directory(), irc.chat_channel))) {
+    send_chat_line(config, irc.chat_channel, line, irc.history_lines);
   }
 }
 
@@ -105,7 +106,7 @@ std::string run_irc_connection(const std::stop_token& st, const Config& config,
     for (const auto& line : session.take_chat()) {
       if (from_irc.allow(now)) {
         dropping = false;
-        send_to_chat_channel(config, irc.chat_channel, to_chat_line(line));
+        send_to_chat_channel(config, irc, to_chat_line(line));
       } else if (!dropping) {
         dropping = true;
         LOG(WARNING) << "IRC: too much is being said in " << irc.irc_channel
@@ -201,7 +202,7 @@ void start_irc_bridge(const Config& config, Sessions& sessions) {
   if (!ini.IsOpen()) {
     return;
   }
-  const auto irc = load_irc_bridge_config(ini);
+  auto irc = load_irc_bridge_config(ini);
   if (!irc.enabled) {
     return;
   }
@@ -209,6 +210,7 @@ void start_irc_bridge(const Config& config, Sessions& sessions) {
     LOG(ERROR) << "The [IRC] section of chat.ini needs a SERVER, a PORT and a NICK.";
     return;
   }
+  irc.history_lines = chat_history_lines(IniFile(ini.path(), "CHAT"), irc.chat_channel);
   // config outlives sessions (see Main), and irc is copied.
   sessions.start([&config, irc](const std::stop_token& st) { irc_bridge_loop(st, config, irc); });
 }

@@ -28,6 +28,7 @@
 #include "common/input.h"
 #include "common/output.h"
 #include "common/pause.h"
+#include "core/datetime.h"
 #include "core/file.h"
 #include "core/inifile.h"
 #include "core/scope_exit.h"
@@ -76,6 +77,8 @@ struct ChatChannel {
   char sex{0};
   int min_age{0};
   int max_age{0};
+  // How much of what's said there to keep.
+  int history_lines{0};
 };
 
 // A command that sends text to the channel, like /wave. Each %s in the text is
@@ -117,6 +120,7 @@ ChatConfig::ChatConfig(const IniFile& ini)
     c.sex = first_char(ini.value<std::string>(StrCat(key, "D")));
     c.min_age = ini.value<int>(StrCat(key, "E"));
     c.max_age = ini.value<int>(StrCat(key, "F"));
+    c.history_lines = chat_history_lines(ini, num);
   }
 
   const auto num_actions = ini.value<int>("NUM_ACTIONS");
@@ -159,6 +163,11 @@ std::pair<std::string, std::string> split_word(const std::string& s) {
 
 // How many of the people on IRC to list.
 constexpr size_t MAX_IRC_NICKS_SHOWN = 20;
+
+// How many lines of a channel's history to show when the user enters it, and
+// for /history.
+constexpr int HISTORY_ON_JOINING = 10;
+constexpr int HISTORY_LINES_SHOWN = 50;
 
 // The longest name that fits in userrec.
 constexpr size_t MAX_NAME_LEN = 30;
@@ -213,6 +222,7 @@ private:
   void Lock(const std::string& args);
   void Unlock(const std::string& args);
   void ListActions(const std::string& args);
+  void History(const std::string& args);
 
   bool EnterFirstChannel();
   // Lists the channels and asks for one. Returns 0 if the user doesn't pick one.
@@ -223,6 +233,8 @@ private:
   bool CanEnter(const ChatChannel& channel) const;
   void ListChannels() const;
   void ShowIntro() const;
+  // Shows the last lines said in this channel, up to max of them.
+  void ShowHistory(int max);
 
   void RemoveUnusedLocks() const;
   std::filesystem::path LockFile(int channel) const;
@@ -274,15 +286,18 @@ private:
   // Did last_whisper_ change to someone else while the user was typing? They
   // may be answering the one before.
   bool reply_changed_{false};
+  // The lines that the last ShowHistory showed.
+  std::vector<chat_line_t> shown_history_;
 };
 
 const std::vector<ChatRoom::Command> ChatRoom::commands_{
-    {"?", &ChatRoom::Help},        {"help", &ChatRoom::Help}, {"join", &ChatRoom::Join},
-    {"c", &ChatRoom::Join},        {"list", &ChatRoom::List}, {"who", &ChatRoom::Who},
-    {"w", &ChatRoom::Who},         {"me", &ChatRoom::Me},     {"msg", &ChatRoom::Msg},
-    {"reply", &ChatRoom::Reply},   {"r", &ChatRoom::Reply},   {"page", &ChatRoom::Page},
-    {"p", &ChatRoom::Page},        {"lock", &ChatRoom::Lock}, {"s", &ChatRoom::Lock},
-    {"unlock", &ChatRoom::Unlock}, {"u", &ChatRoom::Unlock},  {"actions", &ChatRoom::ListActions},
+    {"?", &ChatRoom::Help},          {"help", &ChatRoom::Help}, {"join", &ChatRoom::Join},
+    {"c", &ChatRoom::Join},          {"list", &ChatRoom::List}, {"who", &ChatRoom::Who},
+    {"w", &ChatRoom::Who},           {"me", &ChatRoom::Me},     {"msg", &ChatRoom::Msg},
+    {"reply", &ChatRoom::Reply},     {"r", &ChatRoom::Reply},   {"page", &ChatRoom::Page},
+    {"p", &ChatRoom::Page},          {"lock", &ChatRoom::Lock}, {"s", &ChatRoom::Lock},
+    {"unlock", &ChatRoom::Unlock},   {"u", &ChatRoom::Unlock},  {"actions", &ChatRoom::ListActions},
+    {"history", &ChatRoom::History},
 };
 
 // Displays names like "A, B and C".
@@ -374,6 +389,11 @@ void ChatRoom::HandleMessage(const instance_message_t& m) {
   }
   const auto line = chat_line_from_json(m.message);
   if (!line) {
+    return;
+  }
+  // Sent just before the history was read, so it's in both.
+  if (const auto it = std::ranges::find(shown_history_, *line); it != shown_history_.end()) {
+    shown_history_.erase(it);
     return;
   }
   if (line->type == chat_line_type_t::whisper) {
@@ -581,6 +601,35 @@ void ChatRoom::EnterChannel(int channel) {
   AnnounceMove(true);
   out_.nl();
   ShowIntro();
+  ShowHistory(HISTORY_ON_JOINING);
+}
+
+void ChatRoom::ShowHistory(int max) {
+  const auto keep = config_.channels[channel_ - 1].history_lines;
+  shown_history_ = read_chat_history(*app_.config(), channel_, std::min(max, keep));
+  // The lines only have the time, so say which day they're from if it isn't today.
+  const auto day = [](const DateTime& dt) { return dt.to_string("%m/%d/%Y"); };
+  auto last_day = day(DateTime::now());
+  for (const auto& line : shown_history_) {
+    if (const auto d = day(DateTime::from_daten(line.when)); d != last_day) {
+      view_->Notice(StrCat("|#9", d));
+      last_day = d;
+    }
+    view_->Add(line);
+  }
+}
+
+// Shows the last lines said in this channel. args is how many, if it's not empty.
+void ChatRoom::History(const std::string& args) {
+  const auto max = args.empty() ? std::optional<int>(HISTORY_LINES_SHOWN) : parse_number<int>(args);
+  if (!max || *max < 1) {
+    view_->Notice("|#6Say how many lines to show, like: /history 50");
+    return;
+  }
+  ShowHistory(*max);
+  if (shown_history_.empty()) {
+    view_->Notice("|#9Nothing has been said here yet.");
+  }
 }
 
 // Checks if the user meets the requirements of channel (SL, AR, sex and age),
@@ -891,7 +940,8 @@ void ChatRoom::Say(chat_line_type_t type, const std::string& text) const {
 }
 
 void ChatRoom::SendToChannel(const chat_line_t& line) const {
-  send_chat_line(*app_.config(), channel_, line, context().session_context().user_num(), node());
+  send_chat_line(*app_.config(), channel_, line, config_.channels[channel_ - 1].history_lines,
+                 context().session_context().user_num(), node());
 }
 
 void ChatRoom::SendToIrc(const chat_line_t& line) const {
@@ -900,15 +950,7 @@ void ChatRoom::SendToIrc(const chat_line_t& line) const {
       !load_irc_bridge_status(*app_.config()).connected) {
     return;
   }
-  irc_line_t out{fmt::format("<{}> ", line.from), line.text};
-  if (line.type != chat_line_type_t::message) {
-    const auto name = StrCat(line.from, " ");
-    // The name goes in the prefix, which starts each part of a long line.
-    out = line.text.starts_with(name)
-              ? irc_line_t{StrCat("* ", name), line.text.substr(name.size())}
-              : irc_line_t{"* ", line.text};
-  }
-  send_to_irc_bridge(*app_.config(), context().session_context().user_num(), node(), out);
+  send_to_irc_bridge(*app_.config(), context().session_context().user_num(), node(), line);
 }
 
 // Is someone online on this node, as far as the user may know?

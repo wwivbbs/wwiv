@@ -19,6 +19,7 @@
 #define INCLUDED_SDK_IRC_BRIDGE_H
 
 #include "core/datetime.h"
+#include "sdk/chat_line.h"
 #include "sdk/config.h"
 
 #include <filesystem>
@@ -48,6 +49,9 @@ struct irc_bridge_config_t {
   std::string irc_channel;
 
   // The rest is only for the bridge.
+
+  /** How much of chat_channel's history to keep. This isn't from [IRC]. */
+  int history_lines{0};
 
   std::string server;
   int port{6697};
@@ -87,10 +91,7 @@ bool save_irc_bridge_status(const Config& config, const irc_bridge_status_t& sta
  */
 irc_bridge_status_t load_irc_bridge_status(const Config& config);
 
-/** While this file exists, the chat channel is secured, and is private to those in it. */
-std::filesystem::path chat_channel_lock_file(const std::filesystem::path& bbsdir, int channel);
-
-/** A line from the BBS for IRC. */
+/** A line from the BBS as it's sent to IRC, in UTF-8. */
 struct irc_line_t {
   /**
    * Says who it's from, like "<Rob> ". When the text is too long for one
@@ -103,11 +104,14 @@ struct irc_line_t {
   bool operator==(const irc_line_t&) const = default;
 };
 
-/** Leaves a line from the BBS for the bridge. Colors are removed. */
-bool send_to_irc_bridge(const Config& config, int from_user, int from_instance,
-                        const irc_line_t& line);
+/** What line looks like on IRC, without colors or control codes. */
+irc_line_t to_irc_line(const chat_line_t& line);
 
-/** The lines waiting for the bridge as UTF-8, oldest first. Removes them. */
+/** Leaves a line of chat for the bridge. */
+bool send_to_irc_bridge(const Config& config, int from_user, int from_instance,
+                        const chat_line_t& line);
+
+/** The lines waiting for the bridge, oldest first. Removes them. */
 std::vector<irc_line_t> read_lines_for_irc(const Config& config);
 
 /** Converts text from the BBS to what's safe to send: UTF-8 without color or control codes. */

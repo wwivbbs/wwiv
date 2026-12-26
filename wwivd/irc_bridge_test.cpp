@@ -116,10 +116,20 @@ TEST_F(IrcBridgeLoopTest, ToChatLine) {
 }
 
 TEST_F(IrcBridgeLoopTest, SendToChatChannel) {
-  send_to_chat_channel(helper.config(), 2, to_chat_line({"rob", "hi", false}));
+  send_to_chat_channel(helper.config(), irc, to_chat_line({"rob", "hi", false}));
   EXPECT_EQ(Lines{"rob: hi"}, Received(1));
   EXPECT_TRUE(Received(2).empty());
   EXPECT_TRUE(Received(3).empty());
+}
+
+// Even if nobody is in chat.
+TEST_F(IrcBridgeLoopTest, SendToChatChannel_IsInTheHistory) {
+  irc.history_lines = 10;
+  AddNode(1, INST_LOC_MAIN, INST_FLAGS_ONLINE);
+  const auto line = to_chat_line({"rob", "hi", false});
+  send_to_chat_channel(helper.config(), irc, line);
+  EXPECT_TRUE(Received(1).empty());
+  EXPECT_EQ(std::vector<chat_line_t>{line}, read_chat_history(helper.config(), 2, 10));
 }
 
 TEST_F(IrcBridgeLoopTest, SendToChatChannel_Secured) {
@@ -127,7 +137,7 @@ TEST_F(IrcBridgeLoopTest, SendToChatChannel_Secured) {
     TextFile f(chat_channel_lock_file(helper.config().root_directory(), 2), "wt");
     f.Write("x");
   }
-  send_to_chat_channel(helper.config(), 2, to_chat_line({"rob", "hi", false}));
+  send_to_chat_channel(helper.config(), irc, to_chat_line({"rob", "hi", false}));
   EXPECT_TRUE(Received(1).empty());
 }
 
@@ -137,12 +147,15 @@ TEST_F(IrcBridgeLoopTest, PassesLinesBothWays) {
                          ":srv 353 TestBBS = #wwiv :TestBBS @rob\r\n:rob!u@h PRIVMSG #wwiv :hi\r\n",
                          "x", "x"};
   // Left from before, so it isn't sent.
-  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"<Rob> ", "old"}));
+  ASSERT_TRUE(send_to_irc_bridge(
+      helper.config(), 1, 1, {chat_line_type_t::message, 1, "Rob", chat_source_t::local, "old"}));
   irc_bridge_status_t status;
   connection.on_line = [&](std::size_t i) {
     if (i == 3) {
       status = load_irc_bridge_status(helper.config());
-      ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"<Rob> ", "new"}));
+      ASSERT_TRUE(
+          send_to_irc_bridge(helper.config(), 1, 1,
+                             {chat_line_type_t::message, 1, "Rob", chat_source_t::local, "new"}));
     }
   };
   EXPECT_EQ("done", run_irc_connection(stop.get_token(), helper.config(), irc, connection));
