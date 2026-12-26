@@ -3,6 +3,7 @@ set(COMMON_SOURCES
   "arword.cpp"
   "bbslist.cpp"
   "chains.cpp"
+  "chat_line.cpp"
   "config.cpp"
   "config430.cpp"
   "gfiles.cpp"
@@ -88,6 +89,7 @@ target_link_libraries(sdk_fixtures PUBLIC core fmt::fmt-header-only)
 set(test_sources
   "bbslist_test.cpp"
   "chains_test.cpp"
+  "chat_line_test.cpp"
   "config_test.cpp"
   "datetime_test.cpp"
   "instance_message_test.cpp"
