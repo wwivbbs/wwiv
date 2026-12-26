@@ -181,3 +181,18 @@ TEST_F(FileManagerTest, WithPassword_WrongPassword) {
   EXPECT_TRUE(File::Exists(u / "foo.zip"));
   EXPECT_TRUE(File::Exists(u / "foo.tic"));
 }
+
+TEST_F(FileManagerTest, RenameWWIVnetPending_DoesNotOverwriteExistingPendingFile) {
+  const std::filesystem::path net_dir{net.dir};
+  file_helper_.CreateTempFile("net/p1-0-000.net", "earlier");
+  file_helper_.CreateTempFile("r/s1.net", "first");
+  file_helper_.CreateTempFile("r/s2.net", "second");
+
+  fm->ReceiveFile("s1.net");
+  fm->ReceiveFile("s2.net");
+  fm->rename_wwivnet_pending_files();
+
+  EXPECT_EQ("earlier", file_helper_.ReadFile(net_dir / "p1-0-000.net"));
+  EXPECT_EQ("first", file_helper_.ReadFile(net_dir / "p1-0-001.net"));
+  EXPECT_EQ("second", file_helper_.ReadFile(net_dir / "p1-0-002.net"));
+}

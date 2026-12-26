@@ -424,6 +424,16 @@ std::string utf8_to_cp437(const std::string& in, char unknown) {
   return out;
 }
 
+bool is_valid_utf8(const std::string& in) {
+  std::string::size_type i = 0;
+  while (i < in.size()) {
+    if (decode_utf8(in, i) == 0xffffffff) {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::string cp437_to_utf8(const std::string& in) {
   std::string out;
   out.reserve(in.size());

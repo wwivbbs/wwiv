@@ -63,6 +63,10 @@ static constexpr int LOCK_EX = 2;
 static constexpr int LOCK_UN = 8;
 
 #else
+#if defined(__linux__)
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif  // __linux__
 
 // Not Win32
 #define _sopen(n, f, s, p) open(n, f, 0644)
@@ -268,8 +272,8 @@ File::size_type File::Read(void* buffer, File::size_type size) {
 #ifdef _WIN32
     LOG(ERROR) << "Error String (DOS):  " << strerror(_doserrno);
 #endif 
-    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: " << std::endl;
-    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues" << std::endl;
+    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: ";
+    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues";
   }
   return ret;
 }
@@ -284,8 +288,8 @@ File::size_type File::Write(const void* buffer, File::size_type size) {
 #ifdef _WIN32
     LOG(ERROR) << "Error String (DOS):  " << strerror(_doserrno);
 #endif 
-    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: " << std::endl;
-    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues" << std::endl;
+    LOG(ERROR) << " -- Please screen capture this and attach to a bug here: ";
+    LOG(ERROR) << "https://github.com/wwivbbs/wwiv/issues";
   }
   return r;
 }
@@ -372,6 +376,53 @@ bool File::Rename(const std::filesystem::path& o, const std::filesystem::path& n
   std::error_code ec{};
   std::filesystem::rename(o, n, ec);
   return ec.value() == 0;
+}
+
+bool File::RenameNoReplace(const std::filesystem::path& o, const std::filesystem::path& n) {
+  if (o == n) {
+    // The destination is the source itself, so it already exists.
+    return false;
+  }
+#ifdef _WIN32
+  // MoveFile fails if the destination exists. The wide version takes the
+  // wchar_t strings that std::filesystem::path::c_str() returns on Windows.
+  return MoveFileW(o.c_str(), n.c_str()) != 0;
+#else
+#if defined(__linux__)
+  // renameat2 with RENAME_NOREPLACE fails with EEXIST if the destination
+  // exists, and is atomic, so the file is never visible under both names.
+  if (::syscall(SYS_renameat2, AT_FDCWD, o.c_str(), AT_FDCWD, n.c_str(),
+                RENAME_NOREPLACE) == 0) {
+    return true;
+  }
+  if (errno != ENOSYS && errno != EINVAL) {
+    // EEXIST, or the source is gone, or another error.
+    return false;
+  }
+  // Old kernel or file system without renameat2; fall through.
+#endif  // __linux__
+  // Creating a hard link fails with EEXIST if the destination exists, which
+  // claims the name atomically. Removing the source afterwards leaves only
+  // the new name.
+  if (::link(o.c_str(), n.c_str()) != 0) {
+    if (errno != EPERM && errno != EMLINK && errno != EOPNOTSUPP && errno != ENOTSUP &&
+        errno != ENOSYS) {
+      return false;
+    }
+    // The file system does not support hard links. Fall back to checking the
+    // destination first, which leaves a small window for a race.
+    if (Exists(n)) {
+      return false;
+    }
+    return Rename(o, n);
+  }
+  if (::unlink(o.c_str()) != 0) {
+    // Could not remove the source, so undo the link and report failure.
+    ::unlink(n.c_str());
+    return false;
+  }
+  return true;
+#endif  // _WIN32
 }
 
 bool File::Remove(const std::filesystem::path& path, bool force) {

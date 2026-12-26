@@ -21,6 +21,8 @@
 
 namespace wwiv::bbs::qwk {
 
+struct qwk_state;
+
 void qwk_email_text(const char *text, char *title, char *to);
 void qwk_remove_email();
 void qwk_gather_email(qwk_state *qwk_info);

@@ -18,21 +18,21 @@
 /**************************************************************************/
 #include "sdk/usermanager.h"
 
-#include "core/datafile.h"
 #include "core/file.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/instance.h"
 #include "sdk/names.h"
 #include "sdk/phone_numbers.h"
 #include "sdk/ssm.h"
 #include "sdk/status.h"
 #include "sdk/user.h"
+#include "sdk/votes.h"
 #include "sdk/msgapi/email_wwiv.h"
 #include "sdk/msgapi/message_api_wwiv.h"
 #include <memory>
-#include <vector>
 
 using namespace wwiv::core;
 using namespace wwiv::strings;
@@ -138,6 +138,21 @@ bool UserManager::writeuser(const std::optional<User>& user, int user_number) {
   return writeuser(user.value(), user_number);
 }
 
+bool UserManager::save_sysop_edits(int user_number, const User& before, const User& after) {
+  User user;
+  if (!readuser(&user, user_number)) {
+    return false;
+  }
+  if (!user.copy_sysop_edits(before, after)) {
+    return true;
+  }
+  if (!writeuser(&user, user_number)) {
+    return false;
+  }
+  signal_user_changed(config_, user_number);
+  return true;
+}
+
 // Deletes a record from NAMES.LST (DeleteSmallRec)
 static void DeleteSmallRecord(StatusMgr& sm, Names& names, const char *name) {
   int found_user = names.FindUser(name);
@@ -165,28 +180,6 @@ static void InsertSmallRecord(StatusMgr& sm, Names& names, int user_number, cons
   });
 }
 
-static bool delete_votes(const std::filesystem::path& datadir, User& user) {
-  DataFile<votingrec> voteFile(FilePath(datadir, VOTING_DAT),
-                               File::modeReadWrite | File::modeBinary);
-  if (!voteFile) {
-    return false;
-  }
-  std::vector<votingrec> votes;
-  voteFile.ReadVector(votes);
-  const auto num_vote_records = voteFile.number_of_records();
-  for (auto cur_vote = 0; cur_vote < 20; cur_vote++) {
-    if (user.votes(cur_vote)) {
-      if (cur_vote <= num_vote_records) {
-        auto &v = wwiv::stl::at(votes, cur_vote);
-        v.responses[user.votes(cur_vote) - 1].numresponses--;
-      }
-      user.votes(cur_vote, 0);
-    }
-  }
-  voteFile.Seek(0);
-  return voteFile.WriteVector(votes);
-}
-
 static bool deluser(int user_number, const Config& config, UserManager& um, 
   StatusMgr& sm, Names& names, WWIVMessageApi& api) {
   User user;
@@ -205,7 +198,7 @@ static bool deluser(int user_number, const Config& config, UserManager& um,
     email->DeleteAllMailToOrFrom(user_number);
   }
 
-  delete_votes(config.datadir(), user);
+  Votes(config.datadir()).remove_votes(user);
   um.writeuser(&user, user_number);
 
   // TODO(rushfan): It's unclear if this is really the right place

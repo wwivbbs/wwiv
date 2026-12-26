@@ -25,6 +25,7 @@
 #include "core/textfile.h"
 #include "sdk/names.h"
 #include "sdk/msgapi/message_api_wwiv.h"
+#include "sdk/msgapi/type2_pack.h"
 #include "sdk/net/networks.h"
 #include "wwivutil/util.h"
 
@@ -209,6 +210,28 @@ public:
   }
 };
 
+class PackEmailCommand final : public BaseEmailSubCommand {
+public:
+  PackEmailCommand()
+      : BaseEmailSubCommand("pack", "Removes text that no email uses from msgs/email.dat.") {}
+
+  bool AddSubCommands() override {
+    add_argument(BooleanCommandLineArgument{"backup", "make a backup of the email (--backup=N to skip)", true});
+    return true;
+  }
+
+  [[nodiscard]] std::string GetUsage() const override {
+    std::ostringstream ss;
+    ss << "Usage:   pack" << std::endl;
+    ss << "Take the BBS down first. The backup still has the text that was removed." << std::endl;
+    return ss.str();
+  }
+
+  int Execute() override {
+    return show_pack_result(pack_email(*config()->config(), barg("backup")));
+  }
+};
+
 
 bool EmailCommand::AddSubCommands() {
   if (!add(std::make_unique<EmailDumpCommand>())) {
@@ -218,6 +241,9 @@ bool EmailCommand::AddSubCommands() {
     return false;
   }
   if (!add(std::make_unique<AddEmailCommand>())) {
+    return false;
+  }
+  if (!add(std::make_unique<PackEmailCommand>())) {
     return false;
   }
   

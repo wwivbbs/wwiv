@@ -42,7 +42,7 @@ template <class S>
 constexpr auto MSG_STARTING(S section) { return section * GATSECLEN + GAT_SECTION_SIZE; }
 
 static long gat_section = -1;
-static gati_t *gat = new gati_t[2048]();
+static gati_t *gat = new gati_t[GAT_NUMBER_ELEMENTS]();
 
 /**
 * Opens the message area file {messageAreaFileName} and returns the file handle.
@@ -80,6 +80,10 @@ static std::unique_ptr<File> OpenMessageFile(const std::string messageAreaFileNa
       LOG(ERROR) << "Unable to open " << *file << ": " << r.error().message();
       return file;
     }
+  }
+  // An empty or short file doesn't fill the GAT, so don't leave another area's in it.
+  for (int i = 0; i < GAT_NUMBER_ELEMENTS; i++) {
+    gat[i] = 0;
   }
   file->Seek(0L, File::Whence::begin);
   file->Read(gat, GAT_SECTION_SIZE);
@@ -151,21 +155,35 @@ void remove_link(const messagerec* msg, const std::string& fileName) {
   }
 }
 
-void savefile(const std::string& text, messagerec* msg, const std::string& fileName) {
+bool savefile(const std::string& text, messagerec* msg, const std::string& fileName) {
   switch (msg->storage_type) {
   case 0:
   case 1:
-    break;
+    return true;
   case 2:
   {
-    gati_t gati[128];
+    // End the text with a ^Z, which readfile removes. WWIV 4.x needs it.
+    auto contents = text;
+    if (!contents.ends_with(wwiv::local::io::CZ)) {
+      contents.push_back(wwiv::local::io::CZ);
+    }
+    // All of a message's blocks must be in one section, and block 0 isn't used.
+    constexpr size_t max_text_size = (GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE;
+    if (contents.size() > max_text_size) {
+      LOG(ERROR) << "Message is too large to save to " << fileName << ": " << contents.size()
+                 << " bytes; the limit is " << max_text_size;
+      msg->stored_as = 0xffffffff;
+      return false;
+    }
+    gati_t gati[GAT_NUMBER_ELEMENTS];
     memset(&gati, 0, sizeof(gati));
+    auto saved = false;
     auto file(OpenMessageFile(fileName));
     if (file->IsOpen()) {
-      for (int section = 0; section < 1024; section++) {
+      for (int section = 0; section < GAT_MAX_SECTIONS; section++) {
         set_gat_section(*file, section);
         int gatp = 0;
-        int nNumBlocksRequired = static_cast<int>((text.length() + 511L) / MSG_BLOCK_SIZE);
+        int nNumBlocksRequired = static_cast<int>((contents.length() + 511L) / MSG_BLOCK_SIZE);
         gati_t i4 = 1;
         while (gatp < nNumBlocksRequired && i4 < GAT_NUMBER_ELEMENTS) {
           if (gat[i4] == 0) {
@@ -174,31 +192,36 @@ void savefile(const std::string& text, messagerec* msg, const std::string& fileN
           ++i4;
         }
         if (gatp >= nNumBlocksRequired) {
-          gati[gatp] = static_cast<gati_t>(-1);
-          const auto text_len = ssize(text);
+          gati[gatp] = GAT_LAST_BLOCK;
+          const auto text_len = ssize(contents);
           for (int i = 0; i < nNumBlocksRequired; i++) {
             char block[MSG_BLOCK_SIZE + 1];
             memset(block, 0, sizeof(block));
             file->Seek(MSG_STARTING(gat_section) + MSG_BLOCK_SIZE * static_cast<long>(gati[i]), File::Whence::begin);
             const auto remaining = std::min(text_len - (i * MSG_BLOCK_SIZE), MSG_BLOCK_SIZE);
-            memcpy(block, &text[i * MSG_BLOCK_SIZE], remaining);
+            memcpy(block, &contents[i * MSG_BLOCK_SIZE], remaining);
             file->Write(block, MSG_BLOCK_SIZE);
             gat[gati[i]] = gati[i + 1];
           }
           save_gat(*file);
+          saved = true;
           break;
         }
       }
       file->Close();
     }
+    if (!saved) {
+      LOG(ERROR) << "Unable to save message to " << fileName;
+      msg->stored_as = 0xffffffff;
+      return false;
+    }
     msg->stored_as = static_cast<long>(gati[0]) + static_cast<long>(gat_section) * GAT_NUMBER_ELEMENTS;
+    return true;
   }
-  break;
   default:
-  {
     bout.printf("WWIV:ERROR:msgbase.cpp: Save - storage_type=%u!\r\n", msg->storage_type);
-  }
-  break;
+    msg->stored_as = 0xffffffff;
+    return false;
   }
 }
 
@@ -235,9 +258,8 @@ std::optional<std::string> readfile(const messagerec* msg, const std::string& fi
   }
   file->Close();
   const auto last_cz = out.find_last_of(wwiv::local::io::CZ);
-  const auto last_block_start = out.size() - MSG_BLOCK_SIZE;
-  if (last_cz != std::string::npos && last_block_start >= 0 && last_cz > last_block_start) {
-    // last block has a Control-Z in it.  Make sure we add a 0 after it.
+  if (last_cz != std::string::npos && out.size() - last_cz < MSG_BLOCK_SIZE) {
+    // The last block has a Control-Z in it, which ends the text.
     out.resize(last_cz);
   }
   return {out};
@@ -264,7 +286,7 @@ void lineadd(const messagerec* msg, const std::string& sx, std::string fileName)
     auto i = static_cast<int>(msg->stored_as % GAT_NUMBER_ELEMENTS);
     auto found_last_block = false;
     for (auto steps = 0; steps < GAT_NUMBER_ELEMENTS && i > 0 && i < GAT_NUMBER_ELEMENTS; ++steps) {
-      if (gat[i] == 65535) {
+      if (gat[i] == GAT_LAST_BLOCK) {
         found_last_block = true;
         break;
       }
@@ -279,7 +301,8 @@ void lineadd(const messagerec* msg, const std::string& sx, std::string fileName)
     message_file->Seek(MSG_STARTING(gat_section) + static_cast<long>(i) * MSG_BLOCK_SIZE, File::Whence::begin);
     message_file->Read(b.data(), MSG_BLOCK_SIZE);
     int j = 0;
-    while (j < MSG_BLOCK_SIZE && b[j] != wwiv::local::io::CZ) {
+    // The text ends at a ^Z, or at a null if it was saved without one.
+    while (j < MSG_BLOCK_SIZE && b[j] != wwiv::local::io::CZ && b[j] != '\0') {
       ++j;
     }
     // Truncate the text so the line, including its trailing "\r\n^Z" and a
@@ -295,7 +318,7 @@ void lineadd(const messagerec* msg, const std::string& sx, std::string fileName)
     if (j + line.size() > MSG_BLOCK_SIZE && new1 != GAT_NUMBER_ELEMENTS) {
       message_file->Seek(MSG_STARTING(gat_section) + static_cast<long>(new1)  * MSG_BLOCK_SIZE, File::Whence::begin);
       message_file->Write(b.data() + MSG_BLOCK_SIZE, MSG_BLOCK_SIZE);
-      gat[new1] = 65535;
+      gat[new1] = GAT_LAST_BLOCK;
       gat[i] = static_cast<gati_t>(new1);
       save_gat(*message_file);
     }

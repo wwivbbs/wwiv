@@ -27,6 +27,7 @@
 #include "sdk/filenames.h"
 #include "sdk/subxtr.h"
 #include "sdk/net/subscribers.h"
+#include <cctype>
 #include <string>
 #include <utility>
 
@@ -496,10 +497,14 @@ void rename_pend(const std::filesystem::path& directory, const std::string& file
   const char prefix = (to_number<int>(num)) ? '1' : '0';
 
   for (int i = 0; i < 1000; i++) {
-    const auto new_basename = fmt::format("p{}-{}-{}.net", prefix, network_app_id, i);
+    const auto new_basename = fmt::format("p{}-{}-{:03}.net", prefix, network_app_id, i);
     const auto new_filename = FilePath(directory, new_basename);
-    if (File::Rename(pend_filename, new_filename)) {
+    if (File::RenameNoReplace(pend_filename, new_filename)) {
       LOG(INFO) << "renamed file: '" << pend_filename << "' to: '" << new_filename << "'";
+      return;
+    }
+    if (!File::Exists(pend_filename)) {
+      // Another process renamed it first.
       return;
     }
   }
@@ -509,7 +514,7 @@ void rename_pend(const std::filesystem::path& directory, const std::string& file
 std::string create_pend(const std::filesystem::path& directory, bool local, char network_app_id) {
   const uint8_t prefix = (local) ? 0 : 1;
   for (auto i = 0; i < 1000; i++) {
-    auto filename = fmt::format("p{}-{}-{}.net", prefix, network_app_id, i);
+    auto filename = fmt::format("p{}-{}-{:03}.net", prefix, network_app_id, i);
     const auto pend_fn = FilePath(directory, filename);
     if (File::Exists(pend_fn)) {
       continue;
@@ -522,6 +527,44 @@ std::string create_pend(const std::filesystem::path& directory, bool local, char
   }
   LOG(ERROR) << "all attempts failed to create_pend";
   return "";
+}
+
+bool flush_bbs_instance_file(const std::filesystem::path& filename) {
+  const auto name = filename.filename().string();
+  // Only per-instance files, p0.### and p1.###, are renamed. Without an
+  // instance number the BBS writes p0.net and p1.net directly.
+  if (name.size() < 6 || name[0] != 'p' || (name[1] != '0' && name[1] != '1') ||
+      name[2] != '.') {
+    return false;
+  }
+  for (auto i = 3u; i < name.size(); i++) {
+    if (!std::isdigit(static_cast<unsigned char>(name[i]))) {
+      return false;
+    }
+  }
+  if (!File::Exists(filename)) {
+    return false;
+  }
+
+  const auto directory = filename.parent_path();
+  for (int i = 0; i < 1000; i++) {
+    // Same naming convention as rename_pend, with 'b' for the BBS.
+    const auto new_filename = FilePath(directory, fmt::format("p{}-b-{:03}.net", name[1], i));
+    if (File::Exists(new_filename)) {
+      continue;
+    }
+    if (File::RenameNoReplace(filename, new_filename)) {
+      VLOG(1) << "renamed file: '" << filename << "' to: '" << new_filename << "'";
+      return true;
+    }
+    if (!File::Exists(filename)) {
+      // Another process renamed it first.
+      return false;
+    }
+  }
+  // Leave it as pX.###; networkc --process_instance renames it at logoff.
+  LOG(WARNING) << "Unable to rename pending file: " << filename;
+  return false;
 }
 
 std::string main_type_name(uint16_t typ) {

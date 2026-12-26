@@ -355,6 +355,28 @@ TEST(RunMatrixMenuTest, ScreenWithoutLineBreak) {
   EXPECT_EQ(0u, caller.screen().find("ART\r\nMatrix Logon Menu"));
 }
 
+// wwivd is shutting down: the caller isn't left at the menu.
+TEST(RunMatrixMenuTest, Closing) {
+  caller_t caller;
+  auto asked = 0;
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(RunMatrixMenu(*caller.conn, two_bbses(), false, "", [&] { return ++asked > 1; }));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+TEST(RunMailerPromptTest, Closing) {
+  caller_t caller;
+  wwivd_blocking_t b{};
+  b.mailer_seconds = 30;
+  mailer_screens_t screens;
+  screens.expired = "BYE";
+  const auto start = std::chrono::steady_clock::now();
+  auto asked = 0;
+  EXPECT_FALSE(RunMailerPrompt(*caller.conn, b, false, screens, [&] { return ++asked > 1; }));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+  EXPECT_EQ(std::string::npos, caller.screen().find("BYE"));
+}
+
 TEST(RunMatrixMenuTest, NoScreen) {
   caller_t caller;
   caller.type("!");
@@ -486,8 +508,7 @@ TEST(NodeManagerTest, LeftoverNodeIsKeptUntilItExits) {
   nodes.AdoptLeftoverNode(0, *IdentifyProcess(pid), sem);
   EXPECT_EQ(1, nodes.nodes_used());
 
-  int node = -1;
-  EXPECT_FALSE(nodes.AcquireNode(node, "1.2.3.4"));
+  EXPECT_FALSE(nodes.AcquireNode("1.2.3.4"));
   EXPECT_TRUE(File::Exists(sem));
 
   stop(pid);
@@ -495,8 +516,7 @@ TEST(NodeManagerTest, LeftoverNodeIsKeptUntilItExits) {
   EXPECT_EQ(0, nodes.nodes_used());
   EXPECT_FALSE(File::Exists(sem));
   EXPECT_FALSE(nodes.status_for_copy(0).leftover);
-  EXPECT_TRUE(nodes.AcquireNode(node, "1.2.3.4"));
-  EXPECT_EQ(0, node);
+  EXPECT_EQ(0, nodes.AcquireNode("1.2.3.4"));
 }
 
 TEST(CheckNodeSemaphoresTest, KeepsOnlyRunningNodes) {
@@ -527,9 +547,7 @@ TEST(CheckNodeSemaphoresTest, KeepsOnlyRunningNodes) {
   EXPECT_EQ(1, nodes.nodes_used());
   EXPECT_TRUE(nodes.status_for_copy(1).leftover);
 
-  int node = -1;
-  EXPECT_TRUE(nodes.AcquireNode(node, "1.2.3.4"));
-  EXPECT_EQ(2, node);
+  EXPECT_EQ(2, nodes.AcquireNode("1.2.3.4"));
   stop(running);
 }
 

@@ -510,7 +510,10 @@ void qwk_inmsg(const char* text, messagerec* m1, const std::string& aux, const s
   if (message_text.back() != CZ) {
     message_text.push_back(CZ);
   }
-  savefile(message_text, &m, aux);
+  // On failure savefile sets stored_as to 0xffffffff, which the callers check.
+  if (!savefile(message_text, &m, aux)) {
+    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+  }
   *m1 = m;
 }
 
