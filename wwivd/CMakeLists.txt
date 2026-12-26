@@ -3,6 +3,7 @@
 find_package(nlohmann_json CONFIG REQUIRED)
 
 set(WWIVD_SOURCES 
+	country_lookup.cpp
 	ips.cpp
 	nets.cpp
     node_manager.cpp
@@ -38,6 +39,7 @@ target_link_libraries(wwivd wwivd_lib)
 if (WWIV_BUILD_TESTS)
 
   set(test_sources
+    country_lookup_test.cpp
     ips_test.cpp
     nets_test.cpp
     node_manager_test.cpp
