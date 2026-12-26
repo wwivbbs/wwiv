@@ -24,6 +24,8 @@
 #include "bbs/qwk/qwk_email.h"
 #include "bbs/qwk/qwk_struct.h"
 #include "bbs/subacc.h"
+#include "common/output.h"
+#include "common/pause.h"
 #include "core/datafile.h"
 #include "core/file.h"
 #include "core/strings.h"
@@ -552,6 +554,50 @@ TEST_F(QwkEmailTest, Remove_KeepsNewMail) {
   wwiv::bbs::qwk::qwk_remove_email(list);
   EXPECT_EQ((Strings{"new"}), titles(1));
   EXPECT_EQ((Strings{"to user 2"}), titles(2));
+}
+
+// These bits mean something else in the status of a post, which kept such mail out of the packet.
+TEST_F(QwkEmailTest, MultiMailAndSourceVerified) {
+  for (const auto status : {status_multimail, status_source_verified}) {
+    auto m = NewMail("hello", 1, 2, 0);
+    m.status |= status;
+    AddRecord(m);
+  }
+  MailList list;
+  Run("", [&] { list = wwiv::bbs::qwk::qwk_gather_email(&state); });
+  EXPECT_EQ(2, state.qwk_rec_num);
+  EXPECT_LT(0, state.file->number_of_records());
+  wwiv::bbs::qwk::qwk_remove_email(list);
+  EXPECT_TRUE(titles(1).empty());
+}
+
+// Mail that isn't in the packet stays.
+TEST_F(QwkEmailTest, TextMissing_KeepsMail) {
+  auto m = NewMail("broken", 1, 2, 0);
+  m.msg.stored_as = 0;
+  AddRecord(m);
+  AddMail("good", 2);
+  MailList list;
+  Run("", [&] { list = wwiv::bbs::qwk::qwk_gather_email(&state); });
+  EXPECT_EQ(1, state.qwk_rec_num);
+  wwiv::bbs::qwk::qwk_remove_email(list);
+  EXPECT_EQ((Strings{"broken"}), titles(1));
+}
+
+TEST_F(QwkEmailTest, WriteError_KeepsMail) {
+  AddMail("one", 2);
+  // It's locked while it's open.
+  state.file.reset();
+  state.file = std::make_unique<DataFile<wwiv::bbs::qwk::qwk_record>>(
+      FilePath(helper.sess().dirs().qwk_directory(), "MESSAGES.DAT"),
+      File::modeReadOnly | File::modeBinary);
+  // As build_qwk_packet does.
+  wwiv::common::TempDisablePause disable_pause(bout);
+  MailList list;
+  Run("", [&] { list = wwiv::bbs::qwk::qwk_gather_email(&state); });
+  EXPECT_TRUE(state.abort);
+  wwiv::bbs::qwk::qwk_remove_email(list);
+  EXPECT_EQ((Strings{"one"}), titles(1));
 }
 
 TEST_F(QwkEmailTest, NoMail) {

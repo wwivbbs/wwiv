@@ -271,6 +271,9 @@ What's New in WWIV 5.10.0 (2026)
 * Fixed QWK downloads with the option to delete mail: mail that came in
   during the download was deleted too, and so was all mail if the packet
   was set to leave mail out.
+* QWK packets include multi-mail and mail with a verified source. Such mail
+  was left out, but still deleted. Mail that can't be read or saved to the
+  packet is no longer deleted either.
 * Replying to mail works on a BBS without networks. It said "Deleted
   network."
 * Reading new mail at logon starts at the message picked from the list. The

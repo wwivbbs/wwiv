@@ -104,13 +104,17 @@ MailList qwk_gather_email(qwk_state* qwk_info) {
     postrec junk{};
     strcpy(junk.title, m.title);
     junk.anony = m.anony;
-    junk.status = m.status;
+    // The status of mail has other bits than that of a post, so put_in_qwk would skip multi-mail.
+    junk.status = 0;
     junk.ownersys = m.fromsys;
     junk.owneruser = m.fromuser;
     junk.daten = m.daten;
     junk.msg = m.msg;
 
-    put_in_qwk(&junk, "email", curmail, qwk_info);
+    if (!put_in_qwk(&junk, "email", curmail, qwk_info)) {
+      // Don't delete it later.
+      mail.drop(curmail);
+    }
   }
 
   qwk_info->in_email = false;

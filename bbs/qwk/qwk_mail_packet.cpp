@@ -491,10 +491,10 @@ static void qwk_remove_null(char *memory, int size) {
   }
 }
 
-void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
+bool put_in_qwk(postrec* m1, const char* fn, int msgnum, qwk_state* qwk_info) {
   if (m1->status & (status_unvalidated | status_delete)) {
     if (!lcs()) {
-      return;
+      return false;
     }
   }
   memset(&qwk_info->qwk_rec, ' ', sizeof(qwk_info->qwk_rec));
@@ -503,14 +503,14 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
   if (!o) {
     bout.outstr("File not found.");
     bout.nl();
-    return;
+    return false;
   }
   auto& m = o.value();
   int cur = 0;
   auto len = m.message_text.length();
   if (len <= 0) {
     std::cout << "we have no text for this message." << std::endl;
-    return;
+    return false;
   }
   auto ss = m.message_text;
   auto n = m.from_user_name;
@@ -570,6 +570,7 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
     qwk_info->abort = true; // Must be out of disk space
     bout.outstr("Write error");
     bout.pausescr();
+    return false;
   }
 
   // Save Qwk NDX
@@ -598,6 +599,7 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
   // Setup next NDX position
   qwk_info->qwk_rec_pos += static_cast<uint16_t>(amount_blocks);
 
+  auto ok = true;
   int cur_block = 2;
   while (cur_block <= amount_blocks && !a()->sess().hangup()) {
     size_t this_pos;
@@ -609,13 +611,17 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
       memmove(&qwk_info->qwk_rec, ss.data() + cur + this_pos, size);
     }
     // Save this block
-    qwk_info->file->Write(&qwk_info->qwk_rec);
+    if (!qwk_info->file->Write(&qwk_info->qwk_rec)) {
+      qwk_info->abort = true;
+      ok = false;
+    }
 
     this_pos += sizeof(qwk_info->qwk_rec);
     ++cur_block;
   }
   // Global variable on total amount of records saved
   ++qwk_info->qwk_rec_num;
+  return ok;
 }
 
 static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {

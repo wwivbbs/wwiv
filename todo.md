@@ -109,7 +109,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
-- [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, or all of it if the user leaves mail out of packets. (#1931)
+- [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, all of it if the user leaves mail out of packets, and multi-mail, which was never put in. (#1931)
 - [x] A BBS without networks couldn't reply to local mail ("Deleted network."), and forwarded mail wasn't from its author. (#1931)
 - [x] The number picked from the list of new mail at logon was ignored. (#1931)
 - [x] Purging mail in the mail reader left the attached files behind. (#1931)

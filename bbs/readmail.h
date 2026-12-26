@@ -45,6 +45,8 @@ public:
   [[nodiscard]] bool read(int num, mailrec& m);
   // Adds these bits, such as status_seen, to the status of the mail.
   bool add_status(int num, uint8_t status);
+  // Leaves the mail alone from now on, as if it were gone.
+  void drop(int num);
   // Deletes the mail, but not its attached file.
   bool Delete(int num);
 

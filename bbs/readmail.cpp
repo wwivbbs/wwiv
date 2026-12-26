@@ -115,8 +115,8 @@ bool MailList::read(int num, mailrec& m) {
   }
   const auto email = OpenEmailApi();
   if (!email) {
-    // Treat it as gone from now on, so that mail nobody could read isn't deleted later.
-    e.recno = -1;
+    // So that mail nobody could read isn't deleted later.
+    drop(num);
     return false;
   }
   if (!find(*email, e)) {
@@ -134,6 +134,8 @@ bool MailList::add_status(int num, uint8_t status) {
   const auto email = OpenEmailApi();
   return email && find(*email, e) && email->add_status(e.recno, e.m, status);
 }
+
+void MailList::drop(int num) { at(mail_, num).recno = -1; }
 
 bool MailList::Delete(int num) {
   auto& e = at(mail_, num);
