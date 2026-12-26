@@ -28,10 +28,12 @@ namespace wwiv::common {
 // The BBS Should attempt to process inter-instance messages.
 struct ProcessInstanceMessages {};
 
-// The BBS Should attempt to process inter-instance messages.
+// The BBS should process inter-instance messages again, as often as it did
+// before the last PauseProcessingInstanceMessages.
 struct ResetProcessingInstanceMessages {};
 
-// The BBS Should attempt to process inter-instance messages.
+// The BBS should not process inter-instance messages until the matching
+// ResetProcessingInstanceMessages. These may be nested.
 struct PauseProcessingInstanceMessages {};
 
 // The BBS Should check if the user hungup.

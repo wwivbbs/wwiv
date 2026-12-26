@@ -195,7 +195,7 @@ void ChatRoom::Run() {
 
   auto& sess = context().session_context();
   std::optional<TempDisablePause> disable_pause;
-  if (user().ansi() && user().full_screen_chat() && FullChatView::Fits(user())) {
+  if (user().ansi() && user().full_screen_chat() && FullChatView::Fits(out_, user())) {
     view_ = std::make_unique<FullChatView>(out_, in_, user());
   } else {
     // Notice() would draw the pause prompt again, as if the user had typed it.
@@ -224,7 +224,9 @@ void ChatRoom::Run() {
   setiia(saved_iia);
   AnnounceMove(false);
   sess.in_chatroom(false);
-  view_ = std::make_unique<LineChatView>(out_, in_, user());
+  // It uses view_.
+  set_inst_msg_handler({});
+  view_.reset();
   out_.outstr("\r\n|#2Exiting Chatroom\r\n");
 }
 
@@ -372,7 +374,6 @@ void ChatRoom::Reply(const std::string& args) {
   }
 }
 
-// Returns false if the user didn't enter a channel.
 int ChatRoom::AskForFirstChannel() {
   if (config_.prompt_for_channel) {
     out_.nl();
@@ -454,6 +455,11 @@ bool ChatRoom::MayEnter(int channel) {
 void ChatRoom::EnterChannel(int channel) {
   channel_ = channel;
   write_inst(channel_loc(channel), 0, INST_FLAGS_NONE);
+  // A view that scrolls back has room for all of the history, but only shows the
+  // end of it. So that goes first, or the user wouldn't see the rest of this.
+  if (view_->scrolls_back()) {
+    ShowHistory(config_.channels[channel - 1].history_lines);
+  }
   // Before the user's name is sent there.
   ShowIrcNotice();
   AnnounceMove(true);
@@ -462,8 +468,9 @@ void ChatRoom::EnterChannel(int channel) {
               : config_.channels[channel - 1].name);
   view_->Notice("");
   ShowIntro();
-  ShowHistory(view_->scrolls_back() ? config_.channels[channel - 1].history_lines
-                                    : HISTORY_ON_JOINING);
+  if (!view_->scrolls_back()) {
+    ShowHistory(HISTORY_ON_JOINING);
+  }
 }
 
 void ChatRoom::ShowHistory(int max) {

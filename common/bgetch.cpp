@@ -23,6 +23,7 @@
 #include "common/output.h"
 #include "core/eventbus.h"
 #include "core/log.h"
+#include "core/scope_exit.h"
 #include "core/strings.h"
 #include "local_io/keycodes.h"
 #include "local_io/local_io.h"
@@ -169,6 +170,14 @@ void Output::reset() {
 namespace wwiv::common {
 
 
+// Runs fn, which writes to the screen, without a message from another node
+// showing up in the middle of that.
+template <typename F> static void without_instance_messages(F fn) {
+  bus().invoke<PauseProcessingInstanceMessages>();
+  ScopeExit at_exit([] { bus().invoke<ResetProcessingInstanceMessages>(); });
+  fn();
+}
+
 static char HandleControlKey(const char c, const SessionContext& context, wwiv::sdk::User& user) {
   if (c == CBACKSPACE) {
     return BACKSPACE;
@@ -192,26 +201,28 @@ static char HandleControlKey(const char c, const SessionContext& context, wwiv::
     }
     break;
   case CT: // CTRL - T
-    bus().invoke<DisplayTimeLeft>();
+    without_instance_messages([] { bus().invoke<DisplayTimeLeft>(); });
     break;
-  case CU: { // CTRL-U
-    const auto line = bout.SaveCurrentLine();
-    bout.ansic(0);
-    bout.nl(2);
-    bus().invoke<DisplayMultiInstanceStatus>();
-    bout.nl();
-    bout.RestoreCurrentLine(line);
-  } break;
+  case CU: // CTRL-U
+    without_instance_messages([] {
+      const auto line = bout.SaveCurrentLine();
+      bout.ansic(0);
+      bout.nl(2);
+      bus().invoke<DisplayMultiInstanceStatus>();
+      bout.nl();
+      bout.RestoreCurrentLine(line);
+    });
+    break;
   case 18: // CR
     bout.RedrawCurrentLine();
     break;
   case CL: // CTRL - L
     if (so(context)) {
-      bus().invoke<ToggleInvisble>();
+      without_instance_messages([] { bus().invoke<ToggleInvisble>(); });
     }
     break;
   case CN: // CTRL - N
-    bus().invoke<ToggleAvailable>();
+    without_instance_messages([] { bus().invoke<ToggleAvailable>(); });
     break;
   case CY:
     user.toggle_flag(User::pauseOnPage);

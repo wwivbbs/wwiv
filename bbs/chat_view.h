@@ -97,7 +97,7 @@ private:
 class FullChatView final : public ChatView {
 public:
   /** Is there enough room for it on the user's screen? */
-  static bool Fits(const wwiv::sdk::User& user);
+  static bool Fits(const wwiv::common::Output& out, const wwiv::sdk::User& user);
 
   FullChatView(wwiv::common::Output& out, wwiv::common::Input& in, const wwiv::sdk::User& user);
   ~FullChatView() override;
@@ -126,6 +126,8 @@ private:
   void Redraw();
   // Moves back (if it's negative) or forward in the conversation.
   void Scroll(int num_rows);
+  // Forgets the lines in unread_ that are on the screen now, or were dropped.
+  void PruneUnread();
   [[nodiscard]] int last_top() const;
   // How many characters fit on a row. The last column isn't used, since the
   // cursor may wrap after it.

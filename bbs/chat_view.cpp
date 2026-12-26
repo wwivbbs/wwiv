@@ -81,10 +81,52 @@ std::string::size_type color_code_len(const std::string& s, std::string::size_ty
   return s[pos] == '\x03' && is_digit(pos + 1) ? 2 : 0;
 }
 
+// Shows text that others wrote, so only colors work in it. The rest of what
+// outstr handles, like |[2J to clear the screen, is shown as it is.
+void out_chat_text(Output& out, const std::string& text) {
+  for (std::string::size_type i = 0; i < text.size();) {
+    if (const auto len = color_code_len(text, i)) {
+      out.outstr(text.substr(i, len));
+      i += len;
+      continue;
+    }
+    const auto ch = text[i++];
+    // Controls like ESC may move the cursor too.
+    if (static_cast<unsigned char>(ch) >= ' ' || ch == '\r' || ch == '\n' || ch == '\t') {
+      out.outchr(ch, true);
+    }
+  }
+  out.flush();
+}
+
+// The color codes that are in effect at some point of a text.
+class ActiveColors {
+public:
+  void Add(const std::string& code) {
+    if (code[0] != '|' || code[1] == '#') {
+      // Sets both the foreground and the background.
+      user_color_ = code;
+      foreground_.clear();
+      background_.clear();
+    } else if (to_number<int>(code.substr(1)) < 16) {
+      foreground_ = code;
+    } else {
+      background_ = code;
+    }
+  }
+  [[nodiscard]] std::string str() const { return StrCat(user_color_, foreground_, background_); }
+
+private:
+  std::string user_color_;
+  std::string foreground_;
+  std::string background_;
+};
+
 // Like fullscreen_length_for_user_lines in fsed: 25 lines has always meant 24,
-// since the local screen has a status line.
-int full_screen_length(const User& user) {
-  const auto lines = user.screen_lines();
+// since the local screen has a status line. The local screen may also be smaller
+// than the one in the user's settings.
+int full_screen_length(const Output& out, const User& user) {
+  const auto lines = std::min<int>(user.screen_lines(), out.sess().num_screen_lines());
   return lines >= 25 ? lines - 1 : lines;
 }
 
@@ -95,8 +137,8 @@ std::vector<std::string> wrap_chat_line(const std::string& text, int width) {
   std::string row;
   auto row_width = 0;
   // The color codes so far that still matter, now and after the last space.
-  std::string color;
-  std::string color_at_space;
+  ActiveColors color;
+  ActiveColors color_at_space;
   // Where the text after the last space in row starts.
   std::string::size_type after_space = 0;
 
@@ -104,8 +146,7 @@ std::vector<std::string> wrap_chat_line(const std::string& text, int width) {
     if (const auto len = color_code_len(text, i)) {
       const auto code = text.substr(i, len);
       row += code;
-      // A |00 to |23 only sets the foreground or the background.
-      color = code[0] == '|' && code[1] != '#' ? StrCat(color, code) : code;
+      color.Add(code);
       i += len;
       continue;
     }
@@ -113,10 +154,10 @@ std::vector<std::string> wrap_chat_line(const std::string& text, int width) {
     if (row_width == width) {
       std::string next;
       if (ch != ' ' && after_space > 0) {
-        next = StrCat(color_at_space, row.substr(after_space));
+        next = StrCat(color_at_space.str(), row.substr(after_space));
         row.resize(after_space - 1);
       } else {
-        next = color;
+        next = color.str();
       }
       rows.push_back(row);
       row = next;
@@ -177,13 +218,8 @@ void LineChatView::Notice(const std::string& text) {
       out_.bs();
     }
   }
-  {
-    // Others wrote this, so it may only have colors in it.
-    const auto saved_mci = out_.mci_enabled();
-    out_.disable_mci();
-    ScopeExit at_exit([&] { out_.set_mci_enabled(saved_mci); });
-    out_.pl(text);
-  }
+  out_chat_text(out_, text);
+  out_.nl();
   out_.ansic(0);
   out_.RestoreCurrentLine(typed);
 }
@@ -202,13 +238,13 @@ std::string LineChatView::ReadLine(const std::string& prompt) {
 
 bool LineChatView::IsTyping() const { return in_.has_typed(); }
 
-bool FullChatView::Fits(const User& user) {
-  return user.screen_width() >= 40 && full_screen_length(user) >= 12;
+bool FullChatView::Fits(const Output& out, const User& user) {
+  return out.screen_width() >= 40 && full_screen_length(out, user) >= 12;
 }
 
 FullChatView::FullChatView(Output& out, Input& in, const User& user)
     : out_(out), in_(in), user_(user),
-      fs_(out, in, HEADER_ROWS, user.screen_width(), full_screen_length(user), INPUT_ROWS) {}
+      fs_(out, in, HEADER_ROWS, out.screen_width(), full_screen_length(out, user), INPUT_ROWS) {}
 
 FullChatView::~FullChatView() {
   if (drawn_) {
@@ -231,6 +267,7 @@ void FullChatView::Notice(const std::string& text) {
     for (auto& row : unread_) {
       row -= extra;
     }
+    PruneUnread();
   }
   if (at_end) {
     top_ = last_top();
@@ -252,6 +289,10 @@ int FullChatView::last_top() const { return std::max(0, size_int(rows_) - fs_.me
 
 void FullChatView::Scroll(int num_rows) {
   top_ = std::clamp(top_ + num_rows, 0, last_top());
+  PruneUnread();
+}
+
+void FullChatView::PruneUnread() {
   std::erase_if(unread_, [this](int row) { return row < top_ + fs_.message_height(); });
 }
 
@@ -268,7 +309,7 @@ void FullChatView::Draw() {
     drawn_rows_.assign(fs_.message_height(), "");
     drawn_status_.clear();
     fs_.DrawBottomBar("");
-    drawn_input_.assign(columns() * INPUT_ROWS, {' ', 0});
+    drawn_input_.assign(columns() * INPUT_ROWS, {' ', user_.color(0)});
     drawn_ = true;
   }
   DrawBody();
@@ -287,10 +328,6 @@ void FullChatView::DrawHeader() {
 }
 
 void FullChatView::DrawBody() {
-  // Others wrote this, so it may only have colors in it.
-  const auto saved_mci = out_.mci_enabled();
-  out_.disable_mci();
-  ScopeExit at_exit([&] { out_.set_mci_enabled(saved_mci); });
   for (auto i = 0; i < size_int(drawn_rows_); i++) {
     const auto row = top_ + i < size_int(rows_) ? rows_[top_ + i] : "";
     if (row == drawn_rows_[i]) {
@@ -298,7 +335,7 @@ void FullChatView::DrawBody() {
     }
     out_.goxy(1, fs_.lines_start() + i);
     out_.ansic(0);
-    out_.outstr(row);
+    out_chat_text(out_, row);
     out_.ansic(0);
     out_.clreol();
     drawn_rows_[i] = row;
@@ -344,9 +381,13 @@ void FullChatView::DrawInput() {
   };
   // Where the last character left the cursor.
   auto next = -1;
+  // Only the background of a space shows.
+  const auto same = [](const InputCell& a, const InputCell& b) {
+    return a == b ||
+           (a.first == ' ' && b.first == ' ' && (a.second & 0xf0) == (b.second & 0xf0));
+  };
   for (auto i = 0; i < size_int(cells); i++) {
-    // The color of a space doesn't show.
-    if (cells[i] == drawn_input_[i] || (cells[i].first == ' ' && drawn_input_[i].first == ' ')) {
+    if (same(cells[i], drawn_input_[i])) {
       continue;
     }
     if (i != next || i % columns() == 0) {
