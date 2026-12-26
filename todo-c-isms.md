@@ -78,7 +78,7 @@ P0 (memory-safety bugs) is finished; see `docs/done/todo-c-isms.md`.
 - [x] **`bbs/chat.cpp`:** rewritten as a `ChatRoom` class, with no statics or fixed buffers (which covered its P2 and P3 items too). `chat_test.cpp` drives it with typed lines. (#1913)
 - [x] **`BbsAllocA` in `voteedit.cpp` and `diredit.cpp`** → `std::vector`. (#1913)
 - [x] **`BbsAllocA`** is gone. `multmail.cpp` was the last caller. (#1921)
-- [x] **`bbs/message_file.cpp`:** the static `gat` is gone. (#PRNUM)
+- [x] **`bbs/message_file.cpp`:** the static `gat` is gone. (#1944)
 
 ### P2
 
