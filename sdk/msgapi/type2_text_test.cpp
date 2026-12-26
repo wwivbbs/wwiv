@@ -132,7 +132,8 @@ TEST_F(Type2TextTest, Reuse_Block_After_Delete) {
 TEST_F(Type2TextTest, Move_To_Next_Gat_Section) {
   ASSERT_TRUE(CreateMsgTextFile());
 
-  const std::string msg32k(32 * 1024, 'x'); 
+  // 64 blocks with the ^Z that savefile adds.
+  const std::string msg32k(32 * 1024 - 1, 'x');
   // Fill up first section.  First section will have only 63 free blocks
   for (auto i = 0; i < 31; i++) {
     auto m = save_message(msg32k);
@@ -161,11 +162,12 @@ TEST_F(Type2TextTest, Read_StripsControlZ) {
   }
 }
 
-// A message's blocks must all be in one section, and block 0 isn't used.
+// A message's blocks, including the ^Z that savefile adds, must all be in one section, and block 0
+// isn't used.
 TEST_F(Type2TextTest, Save_LargestMessage) {
   ASSERT_TRUE(CreateMsgTextFile());
 
-  const std::string largest((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE, 'x');
+  const std::string largest((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE - 1, 'x');
   const auto m = save_message(largest);
   ASSERT_TRUE(m.has_value());
   EXPECT_EQ(largest, readfile(*m).value_or("<<NONE>>"));
@@ -175,7 +177,7 @@ TEST_F(Type2TextTest, Save_TooLarge) {
   ASSERT_TRUE(CreateMsgTextFile());
 
   const auto size = std::filesystem::file_size(path_);
-  const std::string too_large((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE + 1, 'x');
+  const std::string too_large((GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE, 'x');
   EXPECT_FALSE(save_message(too_large).has_value());
   // It didn't add sections looking for one with room.
   EXPECT_EQ(size, std::filesystem::file_size(path_));
@@ -209,4 +211,14 @@ TEST_F(Type2TextTest, TextPastTheEnd_LeavesFileAlone) {
     EXPECT_FALSE(t_->remove_link(m));
     EXPECT_EQ(size, std::filesystem::file_size(path_));
   }
+}
+
+TEST_F(Type2TextTest, OtherStorageTypes_LeaveFileAlone) {
+  const auto m = save_message("Hello World");
+  ASSERT_TRUE(m.has_value());
+  auto old = *m;
+  old.storage_type = 1;
+  EXPECT_FALSE(readfile(old).has_value());
+  EXPECT_FALSE(t_->remove_link(old));
+  EXPECT_EQ("Hello World", readfile(*m).value_or("<<NONE>>"));
 }

@@ -22,7 +22,6 @@
 #include "common/output.h"
 #include "core/file.h"
 #include "core/strings.h"
-#include "local_io/keycodes.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/msgapi/type2_text.h"
@@ -47,7 +46,7 @@ static void increment_posts_changed() {
 }
 
 void remove_link(const messagerec* msg, const std::string& fileName) {
-  if (msg->storage_type == STORAGE_TYPE && OpenText(fileName).remove_link(*msg)) {
+  if (OpenText(fileName).remove_link(*msg)) {
     increment_posts_changed();
   }
 }
@@ -58,12 +57,7 @@ bool savefile(const std::string& text, messagerec* msg, const std::string& fileN
   case 1:
     return true;
   case STORAGE_TYPE: {
-    // End the text with a ^Z, which readfile removes. WWIV 4.x needs it.
-    auto contents = text;
-    if (!contents.ends_with(wwiv::local::io::CZ)) {
-      contents.push_back(wwiv::local::io::CZ);
-    }
-    const auto saved = OpenText(fileName).savefile(contents);
+    const auto saved = OpenText(fileName).savefile(text);
     if (!saved) {
       LOG(ERROR) << "Unable to save message to " << fileName;
       msg->stored_as = 0xffffffff;
@@ -81,9 +75,6 @@ bool savefile(const std::string& text, messagerec* msg, const std::string& fileN
 }
 
 std::optional<std::string> readfile(const messagerec* msg, const std::string& fileName) {
-  if (msg->storage_type != STORAGE_TYPE) {
-    return std::nullopt;
-  }
   auto text = OpenText(fileName).readfile(*msg);
   // Block 0 isn't used, so there's no text there.
   if (text && msg->stored_as % GAT_NUMBER_ELEMENTS == 0) {

@@ -52,6 +52,9 @@ static bool has_section(const File& file, uint32_t section) {
 }
 
 bool Type2Text::remove_link(const messagerec& msg) {
+  if (msg.storage_type != STORAGE_TYPE) {
+    return false;
+  }
   auto file = OpenMessageFile();
   if (!file || !file->IsOpen()) {
     return false;
@@ -129,6 +132,9 @@ void Type2Text::save_gat(File& file, int section, const std::vector<gati_t>& gat
 }
 
 std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
+  if (msg.storage_type != STORAGE_TYPE) {
+    return std::nullopt;
+  }
   auto file(OpenMessageFile());
   if (!file || !file->IsOpen()) {
     // TODO(rushfan): set error code,
@@ -168,7 +174,12 @@ std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
   return {out};
 }
 
-std::optional<messagerec> Type2Text::savefile(const std::string& text) {
+std::optional<messagerec> Type2Text::savefile(std::string text) {
+  // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
+  // does not, and removes it on read.
+  if (!text.ends_with(CZ)) {
+    text.push_back(CZ);
+  }
   // All of a message's blocks must be in one section, and block 0 isn't used.
   constexpr size_t max_text_size = (GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE;
   if (text.size() > max_text_size) {

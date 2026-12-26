@@ -41,7 +41,6 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 constexpr char CD = 4;
-constexpr char CZ = 26;
 
 WWIVEmail::WWIVEmail(const Config& config, const std::filesystem::path& data_filename,
                      const std::filesystem::path& text_filename, int max_net_num)
@@ -121,20 +120,11 @@ mailrec WWIVEmail::create_mailrec(const EmailData& data) const {
   return m;
 }
 
-std::optional<messagerec> WWIVEmail::save_text(std::string text) {
-  // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
-  // does not, and removes it on read.
-  if (!text.ends_with(CZ)) {
-    text.push_back(CZ);
-  }
-  return savefile(text);
-}
-
 // Expects data.text is of the form:
 // SENDER_NAME<cr/lf>DATE_STRING<cr/lf>MESSAGE_TEXT.
 bool WWIVEmail::AddMessage(EmailData& data) {
   auto m = create_mailrec(data);
-  const auto msg = save_text(data.text);
+  const auto msg = savefile(data.text);
   if (!msg) {
     return false;
   }
@@ -156,7 +146,7 @@ std::vector<uint16_t> WWIVEmail::AddMultiMail(const EmailData& data,
   auto m = create_mailrec(data);
   m.tosys = 0;
   m.status |= status_multimail;
-  const auto msg = save_text(data.text);
+  const auto msg = savefile(data.text);
   if (!msg) {
     return {};
   }
