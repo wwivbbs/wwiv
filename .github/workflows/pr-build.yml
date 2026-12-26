@@ -44,6 +44,13 @@ jobs:
             # ccache, not sccache: sccache runs the MSVC preprocessor on every
             # cache hit, while ccache's direct mode skips it.
             compiler_cache: ccache
+          # The same builds with libssh in place of cryptlib.
+          - os: ubuntu-26.04
+            preset: linux-debug-libssh
+            compiler_cache: ccache
+          - os: windows-2022
+            preset: windows-x86-debug-libssh
+            compiler_cache: ccache
     runs-on: ${{ matrix.os }}
     env:
       # Only pushes to main save caches; see "Cache safety" above.

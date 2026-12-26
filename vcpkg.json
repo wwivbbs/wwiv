@@ -11,6 +11,12 @@
     "gtest"
   ],
   "features": {
+    "libssh": {
+      "description": "libssh for SSH support in the BBS (WWIV_SSH=libssh).",
+      "dependencies": [
+        "libssh"
+      ]
+    },
     "wwivbasic": {
       "description": "ANTLR runtime for wwivbasic, the WWIVbasic interpreter (WWIV_WWIVBASIC).",
       "dependencies": [
