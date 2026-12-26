@@ -18,6 +18,7 @@
 #ifndef INCLUDED_WWIVD_IRC_BRIDGE_H
 #define INCLUDED_WWIVD_IRC_BRIDGE_H
 
+#include "sdk/chat_line.h"
 #include "sdk/config.h"
 #include "sdk/irc_bridge.h"
 #include "wwivd/irc_connection.h"
@@ -29,11 +30,11 @@
 namespace wwiv::wwivd {
 class Sessions;
 
-/** What a line from IRC looks like in chat. */
-[[nodiscard]] std::string format_irc_line(const irc_chat_line_t& line);
+/** Converts a line from IRC to one for chat, with text that's safe to display. */
+[[nodiscard]] sdk::chat_line_t to_chat_line(const irc_chat_line_t& line);
 
-/** Shows text to everyone in the chat channel, unless it's secured. */
-void send_to_chat_channel(const sdk::Config& config, int channel, const std::string& text);
+/** Shows line to everyone in the chat channel, unless it's secured. */
+void send_to_chat_channel(const sdk::Config& config, int channel, const sdk::chat_line_t& line);
 
 /**
  * Passes lines between the BBS and IRC over one connection. Returns why it

@@ -22,6 +22,7 @@
 #include "common/output.h"
 #include "core/os.h"
 #include "core/strings.h"
+#include "sdk/chat_line.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
 #include "sdk/names.h"
@@ -56,8 +57,8 @@ protected:
 
   // What the caller sees when Alice, on node 3, sends a message of type.
   std::string Show(instance_message_type_t type) {
-    EXPECT_TRUE(send_instance_string(*a()->config(), type, helper.sess().instance_number(), 1, 3,
-                                     "hello"));
+    EXPECT_TRUE(
+        send_instance_string(*a()->config(), type, helper.sess().instance_number(), 1, 3, text_));
     setiia(std::chrono::milliseconds(1));
     bout.flush();
     helper.io()->captured();
@@ -71,6 +72,7 @@ protected:
     return stripcolors(helper.io()->captured());
   }
 
+  std::string text_{"hello"};
   BbsHelper helper;
 };
 
@@ -87,13 +89,22 @@ TEST_F(InstanceMessageTest, System_IsAnAnnouncement) {
   EXPECT_EQ(std::string::npos, out.find("Alice")) << out;
 }
 
-// Anyone may have written it, so it's never shown as if the BBS says it.
-TEST_F(InstanceMessageTest, Irc_OnlyInTheChatroom) {
-  EXPECT_EQ("", Show(instance_message_type_t::irc));
-  helper.sess().in_chatroom(true);
-  const auto out = Show(instance_message_type_t::irc);
-  EXPECT_NE(std::string::npos, out.find("hello")) << out;
-  EXPECT_EQ(std::string::npos, out.find("SYSTEM ANNOUNCEMENT")) << out;
+// It arrived as the caller left chat.
+TEST_F(InstanceMessageTest, Chat_OnlyWhispersOutsideTheChatroom) {
+  text_ = chat_line_to_json({chat_line_type_t::message, 1, "Rob", chat_source_t::irc, "hello"});
+  EXPECT_EQ("", Show(instance_message_type_t::chat));
+  text_ = chat_line_to_json({chat_line_type_t::whisper, 1, "Alice", chat_source_t::local, "psst"});
+  const auto out = Show(instance_message_type_t::chat);
+  EXPECT_NE(std::string::npos, out.find("Alice #1 (3)> psst")) << out;
+}
+
+TEST_F(InstanceMessageTest, Handler_GetsTheMessages) {
+  std::string got;
+  set_inst_msg_handler([&](const instance_message_t& m) { got = m.message; });
+  const auto out = Show(instance_message_type_t::user);
+  set_inst_msg_handler({});
+  EXPECT_EQ("", out);
+  EXPECT_EQ("hello", got);
 }
 
 class SysopEditTest : public InstanceMessageTest {

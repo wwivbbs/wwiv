@@ -17,6 +17,14 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! The commands in multi-user chat are new, and all start with a slash: /join,
+  /list, /who, /msg, /reply, /me, /page, /lock and /unlock.  /help lists them.
+  Private messages are "/msg name text" instead of "/name text", and actions
+  are "/agree Rob" instead of "agree Rob".  Get the new chat.msg from
+  gfiles.zip.  C1, C2, etc. in chat.ini are no longer used, since each person
+  has their own color now.
+* Multi-user chat shows the time, your own lines, and what others say while
+  you're still typing.
 ! Every display file (gfiles, menu sets, and menus) can now have random
   versions and terminal-size versions, named
   <base>[.<n>][.c<cols>[x<lines>]].<ext>. For example logoff.ans,
