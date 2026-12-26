@@ -761,7 +761,12 @@ static void HandleMessageLoad() {
 }
 
 void HandleMessageReply(int& msg_num) {
-  auto p2 = *get_post(msg_num);
+  const auto* post_to_reply = get_post(msg_num);
+  if (!post_to_reply) {
+    // No post has been read yet.
+    return;
+  }
+  auto p2 = *post_to_reply;
   if (!lcs() && (p2.status & (status_unvalidated | status_delete))) {
     return;
   }
@@ -865,11 +870,12 @@ static void HandleMessageHelp() {
 }
 
 static void HandleValUser(int msg_num) {
-  if (cs() && get_post(msg_num)->ownersys == 0 && msg_num > 0 &&
-      msg_num <= a()->GetNumMessagesInCurrentMessageArea()) {
-    valuser(get_post(msg_num)->owneruser);
-  } else if (cs() && msg_num > 0 &&
-             msg_num <= a()->GetNumMessagesInCurrentMessageArea()) {
+  if (!cs() || msg_num < 1 || msg_num > a()->GetNumMessagesInCurrentMessageArea()) {
+    return;
+  }
+  if (const auto* p = get_post(msg_num); p && p->ownersys == 0) {
+    valuser(p->owneruser);
+  } else {
     bout.nl();
     bout.outstr("|#6Post from another system.\r\n\n");
   }

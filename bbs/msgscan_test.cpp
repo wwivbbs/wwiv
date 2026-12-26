@@ -24,6 +24,7 @@
 #include "bbs/msgbase1.h"
 #include "bbs/qwk/qwk_mail_packet.h"
 #include "bbs/qwk/qwk_struct.h"
+#include "bbs/read_message.h"
 #include "bbs/subacc.h"
 #include "common/common_helper.h"
 #include "core/file.h"
@@ -188,4 +189,22 @@ TEST_F(ScanBusySubTest, QwkGatherSub_RestoresCurrentSub) {
   wwiv::bbs::qwk::qwk_state state{};
   wwiv::bbs::qwk::qwk_gather_sub(1, &state);
   EXPECT_EQ(0, a()->current_user_sub_num());
+}
+
+// Commands that act on a post do nothing before one has been read.
+TEST_F(MessageMoveTest, ScanPrompt_NothingRead) {
+  helper.io()->push_local_keys("W\rV\rQ\r");
+  auto next_sub = false;
+  scan(0, MsgScanOption::SCAN_OPTION_READ_PROMPT, next_sub, true);
+  EXPECT_EQ(3, a()->GetNumMessagesInCurrentMessageArea());
+}
+
+// A centered line can be wider than the screen.
+TEST_F(MessageMoveTest, DisplayMessageText_CenteredLineTooWide) {
+  a()->user()->screen_width(40);
+  auto next = false;
+  const std::string text(50, 'x');
+  helper.io()->Clear();
+  display_message_text("\x02" + text + "\r\n", &next);
+  EXPECT_TRUE(helper.io()->captured().contains('x'));
 }
