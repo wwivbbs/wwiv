@@ -373,6 +373,17 @@ if (WWIV_BUILD_TESTS)
       # 77: no ssh client on this machine.
       set_tests_properties(ssh_logon_test ssh_keepalive_test PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS integration)
+      if (WWIV_SSH STREQUAL "libssh")
+        # The same with each SSH client on this machine. One of them can't log
+        # on to a cryptlib build (issue 1829).
+        add_test(NAME ssh_clients_test
+          COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/ssh_clients_test.py"
+            --bbs "$<TARGET_FILE:bbs>"
+            --wwivconfig "$<TARGET_FILE:wwivconfig>"
+            --source "${PROJECT_SOURCE_DIR}")
+        set_tests_properties(ssh_clients_test PROPERTIES
+          SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS integration)
+      endif()
     endif()
   endif()
 
