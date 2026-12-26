@@ -34,8 +34,7 @@ class Sessions;
 [[nodiscard]] sdk::chat_line_t to_chat_line(const irc_chat_line_t& line);
 
 /** Shows line to everyone in the chat channel, unless it's secured. */
-void send_to_chat_channel(const sdk::Config& config, const sdk::irc_bridge_config_t& irc,
-                          const sdk::chat_line_t& line);
+void send_to_chat_channel(const sdk::Config& config, int channel, const sdk::chat_line_t& line);
 
 /**
  * Passes lines between the BBS and IRC over one connection. Returns why it

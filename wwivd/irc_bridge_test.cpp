@@ -117,7 +117,7 @@ TEST_F(IrcBridgeLoopTest, ToChatLine) {
 }
 
 TEST_F(IrcBridgeLoopTest, SendToChatChannel) {
-  send_to_chat_channel(helper.config(), irc, to_chat_line({"rob", "hi", false}));
+  send_to_chat_channel(helper.config(), irc.chat_channel, to_chat_line({"rob", "hi", false}));
   EXPECT_EQ(Lines{"rob: hi"}, Received(1));
   EXPECT_TRUE(Received(2).empty());
   EXPECT_TRUE(Received(3).empty());
@@ -127,7 +127,7 @@ TEST_F(IrcBridgeLoopTest, SendToChatChannel) {
 TEST_F(IrcBridgeLoopTest, SendToChatChannel_IsInTheHistory) {
   AddNode(1, INST_LOC_MAIN, INST_FLAGS_ONLINE);
   const auto line = to_chat_line({"rob", "hi", false});
-  send_to_chat_channel(helper.config(), irc, line);
+  send_to_chat_channel(helper.config(), irc.chat_channel, line);
   EXPECT_TRUE(Received(1).empty());
   EXPECT_EQ(std::vector<chat_line_t>{line}, read_chat_history(helper.config(), 2, 10));
 }
@@ -142,11 +142,11 @@ TEST_F(IrcBridgeLoopTest, SendToChatChannel_HistoryLinesChange) {
   const auto two = to_chat_line({"rob", "two", false});
   const auto three = to_chat_line({"rob", "three", false});
   set_lines(10);
-  send_to_chat_channel(helper.config(), irc, one);
+  send_to_chat_channel(helper.config(), irc.chat_channel, one);
   set_lines(0);
-  send_to_chat_channel(helper.config(), irc, two);
+  send_to_chat_channel(helper.config(), irc.chat_channel, two);
   set_lines(10);
-  send_to_chat_channel(helper.config(), irc, three);
+  send_to_chat_channel(helper.config(), irc.chat_channel, three);
   EXPECT_EQ((std::vector<chat_line_t>{one, three}), read_chat_history(helper.config(), 2, 10));
 }
 
@@ -155,7 +155,7 @@ TEST_F(IrcBridgeLoopTest, SendToChatChannel_Secured) {
     TextFile f(chat_channel_lock_file(helper.config().root_directory(), 2), "wt");
     f.Write("x");
   }
-  send_to_chat_channel(helper.config(), irc, to_chat_line({"rob", "hi", false}));
+  send_to_chat_channel(helper.config(), irc.chat_channel, to_chat_line({"rob", "hi", false}));
   EXPECT_TRUE(Received(1).empty());
 }
 

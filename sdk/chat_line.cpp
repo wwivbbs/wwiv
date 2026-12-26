@@ -165,8 +165,9 @@ static void add_to_history(const Config& config, int channel, const chat_line_t&
   }
   const auto text = StrCat(chat_line_to_json(line), "\n");
   const auto old = read_all(file);
-  // Not each time, since it writes all of the file.
-  if (std::ranges::count(old, '\n') + 1 < keep * 2) {
+  // Not each time, since it writes all of the file. Only once it has twice as
+  // many lines as it keeps, written this way since keep * 2 could overflow.
+  if ((std::ranges::count(old, '\n') + 1) / 2 < keep) {
     file.Seek(0, File::Whence::end);
     file.Write(text);
     return;

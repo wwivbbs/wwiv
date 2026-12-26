@@ -71,12 +71,11 @@ chat_line_t to_chat_line(const irc_chat_line_t& line) {
   return out;
 }
 
-void send_to_chat_channel(const Config& config, const irc_bridge_config_t& irc,
-                          const chat_line_t& line) {
-  if (!File::Exists(chat_channel_lock_file(config.root_directory(), irc.chat_channel))) {
+void send_to_chat_channel(const Config& config, int channel, const chat_line_t& line) {
+  if (!File::Exists(chat_channel_lock_file(config.root_directory(), channel))) {
     // Read each time, since the BBS uses changes to it without restarting wwivd.
     const IniFile ini(FilePath(config.root_directory(), CHAT_INI), "CHAT");
-    send_chat_line(config, irc.chat_channel, line, chat_history_lines(ini, irc.chat_channel));
+    send_chat_line(config, channel, line, chat_history_lines(ini, channel));
   }
 }
 
@@ -108,7 +107,7 @@ std::string run_irc_connection(const std::stop_token& st, const Config& config,
     for (const auto& line : session.take_chat()) {
       if (from_irc.allow(now)) {
         dropping = false;
-        send_to_chat_channel(config, irc, to_chat_line(line));
+        send_to_chat_channel(config, irc.chat_channel, to_chat_line(line));
       } else if (!dropping) {
         dropping = true;
         LOG(WARNING) << "IRC: too much is being said in " << irc.irc_channel

@@ -627,6 +627,10 @@ void ChatRoom::History(const std::string& args) {
     view_->Notice("|#6Say how many lines to show, like: /history 50");
     return;
   }
+  if (config_.channels[channel_ - 1].history_lines == 0) {
+    view_->Notice("|#6This channel doesn't keep a history.");
+    return;
+  }
   ShowHistory(*max);
   if (shown_history_.empty()) {
     view_->Notice("|#9Nothing has been said here yet.");

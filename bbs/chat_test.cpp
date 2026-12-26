@@ -661,8 +661,18 @@ TEST_F(ChatRoomTest, History_Command) {
   out = Chat({"/history 20"});
   EXPECT_FALSE(Has(out, "line19")) << out;
   EXPECT_TRUE(Has(out, "line20")) << out;
-  EXPECT_TRUE(Has(Chat({"/history x"}), "Say how many lines"));
+  for (const auto* args : {"x", "0", "-1"}) {
+    EXPECT_TRUE(Has(Chat({StrCat("/history ", args)}), "Say how many lines")) << args;
+  }
   EXPECT_TRUE(Has(Chat({"/join 2", "/history"}), "Nothing has been said here yet"));
+}
+
+TEST_F(ChatRoomTest, History_Off) {
+  // Still in the [CHAT] section.
+  actions_ += "HISTORY_LINES = 0\r\n";
+  const auto out = Chat({"hello", "/history"});
+  EXPECT_TRUE(Has(out, "This channel doesn't keep a history")) << out;
+  EXPECT_FALSE(Has(out, "Nothing has been said here yet")) << out;
 }
 
 TEST_F(ChatRoomTest, History_ShowsTheDate) {
