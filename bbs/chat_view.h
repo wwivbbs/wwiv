@@ -141,8 +141,9 @@ private:
   std::vector<std::string> rows_;
   // The first of rows_ that's shown.
   int top_{0};
-  // How many of the rows below the screen came while the user was scrolled back.
-  int unread_{0};
+  // The first row of each line that came while the user was scrolled back, and
+  // that they haven't seen yet.
+  std::vector<int> unread_;
 
   // Only while the user is typing.
   const wwiv::common::InputLineEditor* editor_{nullptr};

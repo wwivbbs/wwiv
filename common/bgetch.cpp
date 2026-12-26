@@ -51,7 +51,7 @@ void Output::RedrawCurrentLine() {
     // Redraw in place: an input field is on this row. (SyncTERM sends Ctrl-R
     // after Ctrl-E, so this happens on every Ctrl-E in Input1.)
     outchr('\r');
-    line_redrawer_();
+    line_redrawer_(true);
     flush();
     return;
   }
@@ -66,7 +66,7 @@ bool Output::RestoreCurrentLine(const SavedLine& line) {
     nl();
   }
   if (line_redrawer_) {
-    line_redrawer_();
+    line_redrawer_(false);
     flush();
     return true;
   }

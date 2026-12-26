@@ -16,6 +16,7 @@
 /*    language governing permissions and limitations under the License.   */
 /*                                                                        */
 /**************************************************************************/
+#include "bbs/bbs_event_handlers.h"
 #include "bbs/bbs_helper.h"
 #include "bbs/chat.h"
 #include "bbs/chat_view.h"
@@ -994,6 +995,72 @@ TEST_F(FullScreenChatTest, Join) {
   EXPECT_TRUE(Has(All(screens_[0]), "You are in Channel 2")) << All(screens_[0]);
   EXPECT_TRUE(screens_[1][0].starts_with("Channel 2")) << All(screens_[1]);
   EXPECT_TRUE(Has(All(screens_[1]), "A security level of 100 is required")) << All(screens_[1]);
+}
+
+TEST_F(FullScreenChatTest, NewCountsMessages) {
+  for (auto i = 0; i < 30; i++) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, daten_t_now(), "Carol", chat_source_t::local, "old"},
+                   200);
+  }
+  Step("");
+  RemoteStep("\x1b[A");
+  // Each takes four rows.
+  steps_.push_back([] { Receive(std::string(200, 'a')); });
+  steps_.push_back([] { Receive(std::string(200, 'b')); });
+  Snapshot();
+  RemoteStep("\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B");
+  RemoteStep("\x1b[B");
+  ChatWithSteps(steps_);
+  ASSERT_EQ(5u, screens_.size());
+  EXPECT_TRUE(Has(screens_[2][21], "2 new, PgDn to see")) << All(screens_[2]);
+  EXPECT_TRUE(Has(screens_[3][21], "1 new, PgDn to see")) << All(screens_[3]);
+  EXPECT_TRUE(Has(screens_[4][21], "PgDn for newer")) << All(screens_[4]);
+}
+
+TEST_F(FullScreenChatTest, HistoryIsDrawnOnce) {
+  for (auto channel = 1; channel <= 2; channel++) {
+    for (auto i = 0; i < 200; i++) {
+      send_chat_line(*a()->config(), channel,
+                     {chat_line_type_t::message, daten_t_now(), "Carol", chat_source_t::local,
+                      StrCat("line", i)},
+                     200);
+    }
+  }
+  Step("");
+  size_t before = 0;
+  steps_.push_back([&] { before = raw_.size(); });
+  Step("/join 2\r");
+  ChatWithSteps(steps_);
+  ASSERT_EQ(2u, screens_.size());
+  EXPECT_TRUE(Has(screens_[1][20], "line199")) << All(screens_[1]);
+  EXPECT_LT(raw_.size() - before, 10000u);
+}
+
+// It writes over the screen, so there's a pause before chat is drawn again.
+TEST_F(FullScreenChatTest, TimeLeft) {
+  wwiv::bbs::bbs_callbacks();
+  Step("half");
+  // The space is for the pause.
+  Step("\x14 ");
+  Step("\x18"); // CTRL-X
+  ChatWithSteps(steps_);
+  ASSERT_EQ(3u, screens_.size());
+  EXPECT_TRUE(Has(raw_, "More?")) << raw_;
+  EXPECT_TRUE(screens_[1][0].starts_with("Channel 1")) << All(screens_[1]);
+  EXPECT_EQ("> half", screens_[1][22]) << All(screens_[1]);
+}
+
+// Once while it's shown, and once at the end.
+TEST_F(FullScreenChatTest, LongListsPause) {
+  helper.user()->set_flag(User::pauseOnPage);
+  helper.user()->screen_lines(12);
+  helper.sess().num_screen_lines(12);
+  Step("/list\r  ");
+  ChatWithSteps(steps_);
+  const auto first = raw_.find("More?");
+  ASSERT_NE(std::string::npos, first) << raw_;
+  EXPECT_NE(std::string::npos, raw_.find("More?", first + 1)) << raw_;
 }
 
 TEST_F(FullScreenChatTest, SmallScreenUsesLineMode) {

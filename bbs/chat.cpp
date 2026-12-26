@@ -194,10 +194,12 @@ void ChatRoom::Run() {
   }
 
   auto& sess = context().session_context();
-  // Notice() would draw the pause prompt again, as if the user had typed it.
-  TempDisablePause disable_pause(out_);
+  std::optional<TempDisablePause> disable_pause;
   if (user().ansi() && user().full_screen_chat() && FullChatView::Fits(user())) {
     view_ = std::make_unique<FullChatView>(out_, in_, user());
+  } else {
+    // Notice() would draw the pause prompt again, as if the user had typed it.
+    disable_pause.emplace(out_);
   }
   EnterChannel(first_channel);
   sess.in_chatroom(true);

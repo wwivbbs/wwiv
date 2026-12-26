@@ -221,17 +221,22 @@ void FullChatView::Add(const chat_line_t& line) { Notice(format_chat_line(line, 
 void FullChatView::Notice(const std::string& text) {
   const auto at_end = top_ == last_top();
   const auto rows = wrap_chat_line(text, columns());
+  if (!at_end) {
+    unread_.push_back(size_int(rows_));
+  }
   rows_.insert(rows_.end(), rows.begin(), rows.end());
   if (const auto extra = size_int(rows_) - MAX_ROWS; extra > 0) {
     rows_.erase(rows_.begin(), rows_.begin() + extra);
     top_ = std::max(0, top_ - extra);
+    for (auto& row : unread_) {
+      row -= extra;
+    }
   }
   if (at_end) {
     top_ = last_top();
-  } else {
-    unread_ += size_int(rows);
   }
-  if (drawn_) {
+  // Otherwise ReadLine draws it, all at once if there's more, like a history.
+  if (editor_) {
     Draw();
   }
 }
@@ -247,7 +252,7 @@ int FullChatView::last_top() const { return std::max(0, size_int(rows_) - fs_.me
 
 void FullChatView::Scroll(int num_rows) {
   top_ = std::clamp(top_ + num_rows, 0, last_top());
-  unread_ = std::min(unread_, last_top() - top_);
+  std::erase_if(unread_, [this](int row) { return row < top_ + fs_.message_height(); });
 }
 
 void FullChatView::Redraw() {
@@ -302,8 +307,8 @@ void FullChatView::DrawBody() {
 
 void FullChatView::DrawStatus() {
   std::string status;
-  if (unread_ > 0) {
-    status = fmt::format("{} new, PgDn to see", unread_);
+  if (!unread_.empty()) {
+    status = fmt::format("{} new, PgDn to see", unread_.size());
   } else if (top_ < last_top()) {
     status = "PgDn for newer";
   } else if (top_ > 0) {
@@ -360,8 +365,14 @@ std::string FullChatView::ReadLine(const std::string& prompt) {
   const auto width = std::min(MAX_LINE_LEN, columns() * INPUT_ROWS - ssize(prompt_));
   InputLineEditor ed("", MAX_LINE_LEN, width, InputMode::MIXED, true);
   editor_ = &ed;
-  // For CTRL-R, and anything else that writes over the screen.
-  out_.set_line_redrawer([this] { Redraw(); });
+  // For CTRL-R, and keys like CTRL-T that write over the screen. Those need a
+  // pause, or what they show would be gone at once.
+  out_.set_line_redrawer([this](bool in_place) {
+    if (!in_place) {
+      out_.pausescr();
+    }
+    Redraw();
+  });
   ScopeExit at_exit([this] {
     out_.set_line_redrawer({});
     editor_ = nullptr;

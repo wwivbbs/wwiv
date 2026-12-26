@@ -305,7 +305,7 @@ std::string Input::Input1(const std::string& orig_text, int max_length, bool ins
   // redraw the current line. Replaying what was output on this line would show
   // every partial redraw of the field end to end, so draw the prompt and the
   // whole field again instead, and anchor the field on the new row.
-  bout.set_line_redrawer([&] {
+  bout.set_line_redrawer([&](bool) {
     for (const auto& [ch, attr] : prompt.line) {
       bout.setc(attr);
       bout.outchr(ch);
