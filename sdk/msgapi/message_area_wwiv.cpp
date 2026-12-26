@@ -270,8 +270,8 @@ std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
     // TODO: throw exception
     return std::nullopt;
   }
-  if (const auto num_messages = CountMessages(sub); message_number > num_messages) {
-    message_number = num_messages;
+  if (message_number > CountMessages(sub)) {
+    return std::nullopt;
   }
   postrec header{};
   sub.Read(message_number, &header);
@@ -689,7 +689,7 @@ bool WWIVMessageArea::ResyncMessageImpl(int& message_number, const Message& mess
     if (!pp1) {
       continue;
     }
-    if (p.qscan >= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
+    if (p.qscan <= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
       message_number = i;
       return true;
     }
@@ -718,7 +718,10 @@ bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_
     return false;
   }
 
-  for (const auto& h : headers) {
+  // Records after the last post are left from deleted ones.
+  const auto num_messages = CountMessages(sub);
+  for (auto i = 1; i <= num_messages && i < stl::size_int(headers); i++) {
+    const auto& h = headers[i];
     if (h.status & status_delete) {
       continue;
     }

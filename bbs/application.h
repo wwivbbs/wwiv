@@ -394,7 +394,6 @@ public:
   int wwivfoss_heartbeat_seconds_{10};
   int door_exit_grace_seconds_{10};
   int network_num_{0};
-  int subchg{0};
 
   std::string net_email_name;
   uint8_t primary_port_{1};

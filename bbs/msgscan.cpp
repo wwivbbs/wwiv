@@ -64,6 +64,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -93,6 +94,16 @@ static std::string GetScanReadPrompts(int msg_num) {
       "|#7[|#1%s|#7] [|#2%s|#7]", local_network_name, a()->current_sub().name);
   return fmt::sprintf("%s |#7(|#1Read |#2%d |#1of |#2%d|#1|#7) : ", sub_name_prompt,
                       msg_num, a()->GetNumMessagesInCurrentMessageArea());
+}
+
+// Finds the post at msg_num again, in case another node has changed the sub. If it's gone, says
+// so and returns false.
+static bool ResynchPost(int& msg_num) {
+  if (resynch(&msg_num, nullptr)) {
+    return true;
+  }
+  bout.outstr("\r\n|#6That message has been deleted.\r\n\n");
+  return false;
 }
 
 static void HandleScanReadAutoReply(int& msgnum, const char* user_input,
@@ -666,7 +677,11 @@ void HandleMessageMove(int& msg_num) {
     }
     if (temp_sub_num != -1) {
       open_sub(true);
-      resynch(&msg_num, nullptr);
+      if (!ResynchPost(msg_num)) {
+        close_sub();
+        tmp_disable_conf(false);
+        return;
+      }
       auto p2 = *get_post(msg_num);
       auto p1 = p2;
       const auto text = readfile(&(p2.msg), (a()->current_sub().filename));
@@ -801,6 +816,19 @@ void HandleMessageReply(int& msg_num) {
   clear_quotes(a()->sess());
 }
 
+static void HandleMessagePost(int& msg_num) {
+  // Posting to a full sub deletes an older post.
+  std::optional<postrec> reading;
+  if (const auto* p = get_post(msg_num)) {
+    reading = *p;
+  }
+  a()->sess().clear_irt();
+  post(PostData());
+  if (reading) {
+    resynch(&msg_num, &*reading);
+  }
+}
+
 static void HandleMessageDelete(int& msg_num) {
   if (!lcs()) {
     return;
@@ -815,7 +843,10 @@ static void HandleMessageDelete(int& msg_num) {
   }
 
   open_sub(true);
-  resynch(&msg_num, nullptr);
+  if (!ResynchPost(msg_num)) {
+    close_sub();
+    return;
+  }
   auto p2 = *get_post(msg_num);
   delete_message(msg_num);
   close_sub();
@@ -881,11 +912,13 @@ static void HandleValUser(int msg_num) {
   }
 }
 
-static void HandleToggleAutoPurge(int msg_num) {
+static void HandleToggleAutoPurge(int& msg_num) {
   if (lcs() && msg_num > 0 &&
       msg_num <= a()->GetNumMessagesInCurrentMessageArea()) {
     wwiv::bbs::OpenSub opened_sub(true);
-    resynch(&msg_num, nullptr);
+    if (!ResynchPost(msg_num)) {
+      return;
+    }
     auto p3 = get_post(msg_num);
     p3->status ^= status_no_delete;
     write_post(msg_num, p3);
@@ -899,11 +932,13 @@ static void HandleToggleAutoPurge(int msg_num) {
   }
 }
 
-static void HandleTogglePendingNet(int msg_num, int& val) {
+static void HandleTogglePendingNet(int& msg_num, int& val) {
   if (lcs() && msg_num > 0 && msg_num <= a()->GetNumMessagesInCurrentMessageArea() &&
       a()->current_sub().anony & anony_val_net && !a()->current_sub().nets.empty()) {
     wwiv::bbs::OpenSub opened_sub(true);
-    resynch(&msg_num, nullptr);
+    if (!ResynchPost(msg_num)) {
+      return;
+    }
     auto p3 = get_post(msg_num);
     p3->status ^= status_pending_net;
     write_post(msg_num, p3);
@@ -935,10 +970,12 @@ static void HandleRemoveFromNewScan() {
   }
 }
 
-static void HandleToggleUnAnonymous(int msg_num) {
+static void HandleToggleUnAnonymous(int& msg_num) {
   if (lcs() && msg_num > 0 && msg_num <= a()->GetNumMessagesInCurrentMessageArea()) {
     wwiv::bbs::OpenSub opened_sub(true);
-    resynch(&msg_num, nullptr);
+    if (!ResynchPost(msg_num)) {
+      return;
+    }
     postrec* p3 = get_post(msg_num);
     p3->anony = 0;
     write_post(msg_num, p3);
@@ -950,12 +987,21 @@ static void HandleToggleUnAnonymous(int msg_num) {
 static void HandleScanReadPrompt(int& msgnum, MsgScanOption& scan_option, bool& nextsub,
                                  bool& title_scan, bool& done, bool& quit, int& val) {
   bin.resetnsp();
+  if (msgnum > 0) {
+    ResynchPost(msgnum);
+    // Listing titles or searching may have read other posts, so make sure that resynch looks for
+    // the one the prompt shows.
+    get_post(msgnum);
+  }
   const auto read_prompt = GetScanReadPrompts(msgnum);
   bout.nl();
   bout.outstr(read_prompt);
   char szUserInput[81];
   bin.input(szUserInput, 5, true);
-  resynch(&msgnum, nullptr);
+  if (msgnum > 0 && !ResynchPost(msgnum)) {
+    // Ask again, since what they typed was about that post.
+    return;
+  }
   while (szUserInput[0] == 32) {
     char szTempBuffer[255];
     strcpy(szTempBuffer, &(szUserInput[1]));
@@ -1036,8 +1082,7 @@ static void HandleScanReadPrompt(int& msgnum, MsgScanOption& scan_option, bool& 
       HandleToggleAutoPurge(msgnum);
       break;
     case 'P':
-      a()->sess().clear_irt();
-      post(PostData());
+      HandleMessagePost(msgnum);
       break;
     case 'U':
       HandleToggleUnAnonymous(msgnum);
@@ -1147,6 +1192,16 @@ static void scan_new(int msgnum, MsgScanOption scan_option, bool& nextsub, bool 
         // Only try to read messages we can.
         auto next = true;
         result = read_post(msgnum, &next, &val);
+        if (result.option != ReadMessageOption::COMMAND) {
+          if (!resynch(&msgnum, nullptr) && result.option == ReadMessageOption::PREV_MSG) {
+            // msgnum is the previous post already.
+            ++msgnum;
+          }
+        } else if (!ResynchPost(msgnum)) {
+          // The command was about that post.
+          bout.pausescr();
+          continue;
+        }
       } else {
         result.option = ReadMessageOption::NEXT_MSG;
       }
@@ -1223,10 +1278,9 @@ static void scan_new(int msgnum, MsgScanOption scan_option, bool& nextsub, bool 
       case 'N':
         HandleToggleAutoPurge(msgnum);
         break;
-      case 'P': {
-	a()->sess().clear_irt();
-        post(PostData());
-      } break;
+      case 'P':
+        HandleMessagePost(msgnum);
+        break;
       case 'U':
         HandleToggleUnAnonymous(msgnum);
         break;
@@ -1309,6 +1363,9 @@ void scan(int msg_num, MsgScanOption scan_option, bool& nextsub, bool title_scan
           a()->sess().incom(false);
         }
         read_post(msg_num, &next, &val);
+        if (next) {
+          resynch(&msg_num, nullptr);
+        }
         if (a()->sess().forcescansub()) {
           a()->sess().incom(old_incom);
         }

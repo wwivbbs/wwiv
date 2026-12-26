@@ -31,6 +31,7 @@
 #include "core/strings.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/message_api_wwiv.h"
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 #include "gtest/gtest.h"
@@ -207,4 +208,70 @@ TEST_F(MessageMoveTest, DisplayMessageText_CenteredLineTooWide) {
   helper.io()->Clear();
   display_message_text("\x02" + text + "\r\n", &next);
   EXPECT_TRUE(helper.io()->captured().contains('x'));
+}
+
+// Another node changes the sub while this one is on a post.
+class OtherNodeTest : public MessageMoveTest {
+protected:
+  // Deletes a post without this node knowing, as another node does.
+  static void DeleteOnOtherNode(int msg_num) {
+    msgapi::WWIVMessageApi api({}, *a()->config(), {}, new msgapi::NullLastReadImpl());
+    ASSERT_TRUE(api.Open(a()->current_sub(), -1)->DeleteMessage(msg_num));
+  }
+};
+
+TEST_F(OtherNodeTest, Resynch_EarlierPostDeleted) {
+  auto msg_num = 2;
+  ASSERT_STREQ("two", get_post(msg_num)->title);
+  DeleteOnOtherNode(1);
+  EXPECT_TRUE(resynch(&msg_num, nullptr));
+  EXPECT_EQ(1, msg_num);
+  EXPECT_STREQ("two", get_post(msg_num)->title);
+  EXPECT_EQ(2, a()->GetNumMessagesInCurrentMessageArea());
+}
+
+TEST_F(OtherNodeTest, Resynch_LastPostMoves) {
+  auto msg_num = 3;
+  ASSERT_STREQ("three", get_post(msg_num)->title);
+  DeleteOnOtherNode(1);
+  EXPECT_TRUE(resynch(&msg_num, nullptr));
+  EXPECT_EQ(2, msg_num);
+}
+
+TEST_F(OtherNodeTest, Resynch_PostDeleted) {
+  auto msg_num = 2;
+  ASSERT_STREQ("two", get_post(msg_num)->title);
+  DeleteOnOtherNode(2);
+  EXPECT_FALSE(resynch(&msg_num, nullptr));
+  // The one before it, so that the next one is the post that followed it.
+  EXPECT_EQ(1, msg_num);
+}
+
+TEST_F(OtherNodeTest, Resynch_AllDeleted) {
+  auto msg_num = 1;
+  ASSERT_STREQ("one", get_post(msg_num)->title);
+  for (auto i = 0; i < 3; i++) {
+    DeleteOnOtherNode(1);
+  }
+  EXPECT_FALSE(resynch(&msg_num, nullptr));
+  EXPECT_EQ(0, msg_num);
+}
+
+TEST_F(OtherNodeTest, Move_EarlierPostDeleted) {
+  auto msg_num = 2;
+  ASSERT_STREQ("two", get_post(msg_num)->title);
+  DeleteOnOtherNode(1);
+  Move(msg_num, "2Y");
+  EXPECT_EQ((Strings{"three"}), Titles(0));
+  EXPECT_EQ((Strings{"two"}), Titles(1));
+}
+
+// It used to move the post that took its number.
+TEST_F(OtherNodeTest, Move_PostDeleted) {
+  auto msg_num = 2;
+  ASSERT_STREQ("two", get_post(msg_num)->title);
+  DeleteOnOtherNode(2);
+  Move(msg_num, "2Y");
+  EXPECT_EQ((Strings{"one", "three"}), Titles(0));
+  EXPECT_EQ(Strings{}, Titles(1));
 }
