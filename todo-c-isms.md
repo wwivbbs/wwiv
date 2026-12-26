@@ -57,7 +57,7 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
   - `bbs/crc.h:27` (`extern uint16_t crc`)
   - `bbs/listplus.h:25,79` (`foundany`, `lp_config`)
   - `bbs/lpfunc.cpp`, `utility.cpp`, `srsend.cpp`, `xferovl1.cpp`
-- [ ] **Architectural (long term, not a quick fix):** about 3,800 `a()->` and 4,500 `bout.`/`bin.` uses form a service locator that makes most of `bbs/` hard to unit test. Do this gradually: pass `Context&`/`Output&` into new and refactored functions instead of reaching for `a()`. Tracked as #3 in `todo-claude.md`.
+- [ ] **Architectural (long term, not a quick fix):** about 3,800 `a()->` and 4,500 `bout.`/`bin.` uses form a service locator that makes most of `bbs/` hard to unit test. Do this gradually: pass new and refactored functions what they use instead of having them reach for `a()`. Tracked as #3 in `todo-claude.md`.
 
 ### P4: Smaller idiom and cleanup items
 
