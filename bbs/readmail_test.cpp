@@ -25,7 +25,6 @@
 #include "bbs/qwk/qwk_struct.h"
 #include "bbs/subacc.h"
 #include "common/output.h"
-#include "common/pause.h"
 #include "core/datafile.h"
 #include "core/file.h"
 #include "core/strings.h"
@@ -591,9 +590,9 @@ TEST_F(QwkEmailTest, WriteError_KeepsMail) {
   state.file = std::make_unique<DataFile<wwiv::bbs::qwk::qwk_record>>(
       FilePath(helper.sess().dirs().qwk_directory(), "MESSAGES.DAT"),
       File::modeReadOnly | File::modeBinary);
-  // As build_qwk_packet does.
-  wwiv::common::TempDisablePause disable_pause(bout);
   MailList list;
+  // It pauses after the error.
+  helper.io()->push_local_keys("\r");
   Run("", [&] { list = wwiv::bbs::qwk::qwk_gather_email(&state); });
   EXPECT_TRUE(state.abort);
   wwiv::bbs::qwk::qwk_remove_email(list);
