@@ -169,6 +169,8 @@ struct OnlineUser {
   int node;
   int user_number;
   std::string name;
+
+  bool SameAs(const OnlineUser& o) const { return node == o.node && user_number == o.user_number; }
 };
 
 // Who a command is for, and the text after the name.
@@ -227,6 +229,7 @@ private:
 
   void Whisper(const OnlineUser& to, const std::string& text);
   bool HandleAction(const std::string& word, const std::string& args);
+  bool RefuseWhilePrivate() const;
   void ShowActionHelp(const ChatAction& action) const;
   void AnnounceMove(bool arriving) const;
   chat_line_t NewLine(chat_line_type_t type, const std::string& text) const;
@@ -268,6 +271,9 @@ private:
   std::optional<OnlineUser> private_to_;
   // Who sent the last private message, for /reply.
   std::optional<OnlineUser> last_whisper_;
+  // Did last_whisper_ change to someone else while the user was typing? They
+  // may be answering the one before.
+  bool reply_changed_{false};
 };
 
 const std::vector<ChatRoom::Command> ChatRoom::commands_{
@@ -313,6 +319,7 @@ void ChatRoom::Run() {
     }
     app_.tleft(true);
     sess.chatline(false);
+    reply_changed_ = false;
     const auto line = StringTrim(view_->ReadLine(Prompt()));
     if (!line.empty() && !HandleLine(line)) {
       break;
@@ -358,19 +365,23 @@ void ChatRoom::HandleMessage(const instance_message_t& m) {
     view_->Notice(StrCat("|#6[SYSTEM ANNOUNCEMENT]|#1 ", m.message));
     return;
   }
-  std::optional<chat_line_t> line;
-  if (m.message_type == instance_message_type_t::chat) {
-    line = chat_line_from_json(m.message);
-  } else if (const auto u = app_.users()->readuser(m.from_user)) {
-    // From someone who isn't in chat.
-    line = chat_line_t{chat_line_type_t::whisper, m.daten, properize(u->name()),
-                       chat_source_t::local, m.message};
+  if (m.message_type == instance_message_type_t::user) {
+    // From outside of chat. It may be to everyone, like "Rob Just logged on!",
+    // so it's not something to /reply to.
+    view_->Notice(fmt::format("|#1{} ({})|#0> |#2{}", app_.names()->UserName(m.from_user),
+                              m.from_instance, m.message));
+    return;
   }
+  const auto line = chat_line_from_json(m.message);
   if (!line) {
     return;
   }
   if (line->type == chat_line_type_t::whisper) {
-    last_whisper_ = OnlineUser{m.from_instance, m.from_user, line->from};
+    const OnlineUser from{m.from_instance, m.from_user, line->from};
+    if (last_whisper_ && !last_whisper_->SameAs(from) && view_->IsTyping()) {
+      reply_changed_ = true;
+    }
+    last_whisper_ = from;
   }
   view_->Add(*line);
 }
@@ -399,7 +410,22 @@ void ChatRoom::Me(const std::string& args) {
     view_->Notice("|#6Say what you do, like: /me waves");
     return;
   }
+  if (RefuseWhilePrivate()) {
+    return;
+  }
   Say(chat_line_type_t::action, StrCat(Name(), " ", args));
+}
+
+// Everyone in the channel sees an action, so don't send one while the user has
+// been told that only one person sees what they type.
+bool ChatRoom::RefuseWhilePrivate() const {
+  if (!private_to_) {
+    return false;
+  }
+  view_->Notice(fmt::format("|#6The whole channel would see that, so it wasn't sent.  Type /msg to "
+                            "stop talking privately to {} first.",
+                            private_to_->name));
+  return true;
 }
 
 // "/msg name text" sends one private message. "/msg name" sends all that
@@ -433,6 +459,10 @@ void ChatRoom::Reply(const std::string& args) {
     view_->Notice("|#6Nobody has sent you a private message.");
   } else if (args.empty()) {
     view_->Notice(fmt::format("|#6Say what to tell {}, like: /reply hello", last_whisper_->name));
+  } else if (reply_changed_) {
+    view_->Notice(fmt::format("|#6{} sent you a private message while you were typing, so this "
+                              "wasn't sent.  Type /reply again to answer them.",
+                              last_whisper_->name));
   } else {
     Whisper(*last_whisper_, args);
   }
@@ -772,9 +802,9 @@ void ChatRoom::Whisper(const OnlineUser& to, const std::string& text) {
   // Someone else may be on that node by now, and mustn't get it.
   if (!ir.online() || ir.user_number() != to.user_number) {
     view_->Notice(fmt::format("|#6{} is no longer online, so this wasn't sent.", to.name));
-    if (private_to_ && private_to_->node == to.node && private_to_->user_number == to.user_number) {
-      view_->Notice("|#9You're talking to the channel again.");
-      private_to_.reset();
+    if (private_to_ && private_to_->SameAs(to)) {
+      // Don't go back to the channel by itself. They may be typing the next line.
+      view_->Notice("|#9Type /msg to go back to the channel.");
     }
     return;
   }
@@ -797,6 +827,9 @@ bool ChatRoom::HandleAction(const std::string& word, const std::string& args) {
   }
   if (args == "?") {
     ShowActionHelp(*action);
+    return true;
+  }
+  if (RefuseWhilePrivate()) {
     return true;
   }
   std::string text;

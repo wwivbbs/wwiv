@@ -265,6 +265,7 @@ std::string Input::Input1(const std::string& orig_text, int max_length, bool ins
   const Cell unknown{CellKind::text, '\0'};
   std::vector<Cell> drawn(width, auto_mpl ? unknown : Cell{});
 
+  ScopeExit clear_has_typed([this] { has_typed_ = false; });
   bout.SavePosition();
   auto redraw = [&] {
     auto first = -1;
@@ -363,6 +364,7 @@ std::string Input::Input1(const std::string& orig_text, int max_length, bool ins
       }
       break;
     }
+    has_typed_ = !ed.text().empty();
     bus().invoke<CheckForHangupEvent>();
   } while (!done && !sess().hangup());
 
@@ -390,6 +392,7 @@ void Input::input1(char* out_text, int max_length, InputMode lc, bool crend, boo
     bout.mpl(max_length);
   }
 
+  ScopeExit clear_has_typed([this] { has_typed_ = false; });
   auto curpos = 0, in_ansi = 0;
   auto done = false;
 
@@ -518,6 +521,7 @@ void Input::input1(char* out_text, int max_length, InputMode lc, bool crend, boo
     if (in_ansi == 3) {
       in_ansi = 0;
     }
+    has_typed_ = curpos != 0;
   }
   if (sess().hangup()) {
     out_text[0] = '\0';

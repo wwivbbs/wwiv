@@ -45,6 +45,8 @@ public:
   virtual void Notice(const std::string& text) = 0;
   /** Reads a line from the user. */
   virtual std::string ReadLine(const std::string& prompt) = 0;
+  /** Has the user typed part of a line? */
+  [[nodiscard]] virtual bool IsTyping() const = 0;
   /** Runs fn, which writes to the screen and may ask the user for something. */
   virtual void Run(const std::function<void()>& fn) = 0;
 };
@@ -59,6 +61,7 @@ public:
   void AddOwn(const wwiv::sdk::chat_line_t& line) override;
   void Notice(const std::string& text) override;
   std::string ReadLine(const std::string& prompt) override;
+  [[nodiscard]] bool IsTyping() const override;
   void Run(const std::function<void()>& fn) override { fn(); }
 
 private:

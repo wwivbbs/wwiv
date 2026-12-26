@@ -119,3 +119,5 @@ std::string LineChatView::ReadLine(const std::string& prompt) {
   out_.clear_whole_line();
   return line;
 }
+
+bool LineChatView::IsTyping() const { return in_.has_typed(); }

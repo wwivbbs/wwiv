@@ -20,9 +20,12 @@
 #include "bbs/chat.h"
 #include "bbs/chat_view.h"
 #include "bbs/instmsg.h"
+#include "common/common_events.h"
 #include "common/input.h"
 #include "common/output.h"
+#include "core/eventbus.h"
 #include "core/file.h"
+#include "core/os.h"
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "sdk/chat_line.h"
@@ -37,6 +40,7 @@
 #include "gtest/gtest.h"
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -98,6 +102,54 @@ protected:
     helper.sess().SetUserOnline(true);
     helper.sess().SetLogonTime();
     helper.user()->add_extratime(std::chrono::hours(1));
+  }
+
+  // Runs steps in chat, one each time that it waits for a key. They can
+  // type more, or do what happens while the caller is typing.
+  std::string ChatWithSteps(std::vector<std::function<void()>> steps) {
+    // The bus can't remove a handler, so this one stays, but does nothing.
+    static std::function<void()> on_idle;
+    static const auto added = [] {
+      bus().add_handler<GiveupTimeslices>([] {
+        if (on_idle) {
+          on_idle();
+        }
+      });
+      return true;
+    }();
+    EXPECT_TRUE(added);
+    helper.user()->set_flag(User::flag_ansi);
+    Listen();
+    WriteIni();
+    size_t next = 0;
+    on_idle = [&] {
+      if (next < steps.size()) {
+        steps[next++]();
+      }
+    };
+    steps.push_back([this] { Type("x\r"); });
+    chat_room();
+    on_idle = {};
+    bout.flush();
+    return stripcolors(helper.io()->captured());
+  }
+
+  void Type(const std::string& keys) { helper.io()->push_local_keys(keys); }
+
+  static void GetWhisper(int from_node, int from_user, const std::string& from) {
+    ASSERT_TRUE(send_chat_line_to_node(
+        *a()->config(), 42,
+        {chat_line_type_t::whisper, daten_t_now(), from, chat_source_t::local, "psst"}, from_user,
+        from_node));
+    GetMessages();
+  }
+
+  static void GetMessages() {
+    const auto saved = setiia(std::chrono::milliseconds(1));
+    // It does nothing if it's less than that since the last time.
+    wwiv::os::sleep_for(std::chrono::milliseconds(5));
+    process_inst_msgs();
+    setiia(saved);
   }
 
   void WriteIni() {
@@ -320,6 +372,27 @@ TEST_F(ChatRoomTest, Msg_PrivateUntilTurnedOff) {
   EXPECT_EQ(Lines{"<Alice> three"}, Sent(1));
 }
 
+// The next line may have been typed before they saw that Bob left.
+TEST_F(ChatRoomTest, Msg_PrivateStaysPrivateWhenTheyLeave) {
+  LinkToIrc(1);
+  const auto out =
+      ChatWithSteps({[&] { Type("/msg bob s\r"); }, [&] { AddNode(2, 0, INST_LOC_WFC, 0); },
+                     [&] { Type("secret one\rsecret two\r/msg\rhello\r"); }});
+  EXPECT_TRUE(Has(out, "Bob Smith is no longer online")) << out;
+  EXPECT_EQ(Lines{"<Alice> hello"}, Sent(1));
+  EXPECT_TRUE(Sent(2).empty());
+  EXPECT_EQ((Lines{"* Alice joined", "<Alice> hello", "* Alice left"}), SentToIrc());
+}
+
+// The whole channel sees these.
+TEST_F(ChatRoomTest, Msg_NoActionsWhilePrivate) {
+  LinkToIrc(1);
+  const auto out = Chat({"/msg bob s", "/me secret", "/hug 1", "/smile", "/msg", "/me waves"});
+  EXPECT_TRUE(Has(out, "The whole channel would see that")) << out;
+  EXPECT_EQ(Lines{"* Alice waves"}, Sent(1));
+  EXPECT_EQ((Lines{"* Alice joined", "* Alice waves", "* Alice left"}), SentToIrc());
+}
+
 TEST_F(ChatRoomTest, Msg_NoName) {
   const auto out = Chat({"/msg"});
   EXPECT_TRUE(Has(out, "Say who it's for")) << out;
@@ -346,6 +419,44 @@ TEST_F(ChatRoomTest, Reply_SomeoneElseIsOnThatNodeNow) {
   EXPECT_TRUE(Has(out, "Dave is no longer online")) << out;
   EXPECT_TRUE(Sent(3).empty());
   EXPECT_TRUE(Sent(1).empty());
+}
+
+// They may be answering Carol.
+TEST_F(ChatRoomTest, Reply_SomeoneElseWroteWhileTyping) {
+  const auto out = ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); }, [&] { Type("/reply for "); },
+                                  [&] { GetWhisper(1, 11, "Bob Jones"); }, [&] { Type("carol\r"); },
+                                  [&] { Type("/reply hi bob\r"); }});
+  EXPECT_TRUE(Has(out, "Bob Jones sent you a private message while you were typing")) << out;
+  EXPECT_EQ(Lines{"[Alice] hi bob"}, Sent(1));
+  EXPECT_TRUE(Sent(3).empty());
+}
+
+TEST_F(ChatRoomTest, Reply_SomeoneElseWroteBeforeTyping) {
+  ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); }, [&] { GetWhisper(1, 11, "Bob Jones"); },
+                 [&] { Type("/reply hi bob\r"); }});
+  EXPECT_EQ(Lines{"[Alice] hi bob"}, Sent(1));
+}
+
+TEST_F(ChatRoomTest, Reply_SamePersonWroteWhileTyping) {
+  ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); }, [&] { Type("/reply for "); },
+                 [&] { GetWhisper(3, 13, "Carol"); }, [&] { Type("carol\r"); }});
+  EXPECT_EQ(Lines{"[Alice] for carol"}, Sent(3));
+}
+
+// Logging on sends the same kind of message.
+TEST_F(ChatRoomTest, Reply_IgnoresMessagesFromOutsideOfChat) {
+  const auto out =
+      ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); },
+                     [&] {
+                       send_instance_string(*a()->config(), instance_message_type_t::user, 42, 14,
+                                            4, "DAVE Just logged on!");
+                       GetMessages();
+                     },
+                     [&] { Type("/reply for carol\r"); }});
+  EXPECT_TRUE(Has(out, "Dave #14 (4)> DAVE Just logged on!")) << out;
+  EXPECT_FALSE(Has(out, "[from Dave]")) << out;
+  EXPECT_EQ(Lines{"[Alice] for carol"}, Sent(3));
+  EXPECT_TRUE(Sent(4).empty());
 }
 
 TEST_F(ChatRoomTest, Reply_NobodyWrote) {
@@ -531,7 +642,7 @@ TEST_F(ChatRoomTest, Messages_FromOutsideOfChat) {
   ASSERT_TRUE(
       send_instance_string(*a()->config(), instance_message_type_t::system, 42, 14, 4, "bye"));
   const auto out = Chat({"hi"});
-  EXPECT_TRUE(Has(out, "[from Dave] yo")) << out;
+  EXPECT_TRUE(Has(out, "Dave #14 (4)> yo")) << out;
   EXPECT_TRUE(Has(out, "[SYSTEM ANNOUNCEMENT] bye")) << out;
 }
 
