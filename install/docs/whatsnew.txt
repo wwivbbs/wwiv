@@ -23,6 +23,11 @@ What's New in WWIV 5.10.0 (2026)
   are "/agree Rob" instead of "agree Rob".  Get the new chat.msg from
   gfiles.zip.  C1, C2, etc. in chat.ini are no longer used, since each person
   has their own color now.
++ Multi-user chat uses the full screen for callers with ANSI.  What people say
+  scrolls in the middle, and what you type stays in two rows at the bottom.
+  PgUp, PgDn and the up and down arrows go back and forward.  To have it line
+  by line as before, use H in the defaults menu (user:fs_chat in your own
+  menus).  Get the new defaults menu from menus.zip.
 + Each channel in multi-user chat keeps its last 200 lines.  You see the last
   few when you enter it, and /history shows more.  HISTORY_LINES in chat.ini
   changes how many are kept, and 0 turns it off.

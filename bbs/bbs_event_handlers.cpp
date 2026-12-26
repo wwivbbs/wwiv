@@ -30,6 +30,9 @@
 #include "common/datetime.h"
 #include "common/output.h"
 
+#include <chrono>
+#include <vector>
+
 namespace wwiv::bbs {
 
 using namespace wwiv::common;
@@ -76,8 +79,16 @@ bool bbs_callbacks() {
       process_inst_msgs();
     }
   });
-  bus().add_handler<ResetProcessingInstanceMessages>([]() { setiia(std::chrono::seconds(5)); });
-  bus().add_handler<PauseProcessingInstanceMessages>([]() { setiia(std::chrono::seconds(0)); });
+  // How often to check for messages after each pause that hasn't ended yet.
+  static std::vector<std::chrono::milliseconds> paused_iia;
+  bus().add_handler<PauseProcessingInstanceMessages>(
+      []() { paused_iia.push_back(setiia(std::chrono::milliseconds(0))); });
+  bus().add_handler<ResetProcessingInstanceMessages>([]() {
+    if (!paused_iia.empty()) {
+      setiia(paused_iia.back());
+      paused_iia.pop_back();
+    }
+  });
   bus().add_handler<CheckForHangupEvent>(CheckForHangup);
   bus().add_handler<HangupEvent>([]() { a()->Hangup(); });
   bus().add_handler<UpdateTopScreenEvent>([]() { a()->UpdateTopScreen(); });

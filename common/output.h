@@ -306,10 +306,11 @@ public:
    * Sets what RestoreCurrentLine (and so Ctrl-R, Ctrl-U, instance messages,
    * ...) calls to draw the current line. For input fields that move the
    * cursor and redraw parts of the line: what was output on the line is then
-   * not what's on screen, so it can't be replayed. An empty function clears
-   * it.
+   * not what's on screen, so it can't be replayed. in_place is true for
+   * Ctrl-R, and false if something else was shown first. An empty function
+   * clears it.
    */
-  void set_line_redrawer(std::function<void()> fn) { line_redrawer_ = std::move(fn); }
+  void set_line_redrawer(std::function<void(bool in_place)> fn) { line_redrawer_ = std::move(fn); }
 
   /**
    * Saves the current line and returns it.
@@ -448,7 +449,7 @@ private:
 
   std::string outchr_buffer_;
   std::vector<std::pair<char, uint8_t>> current_line_;
-  std::function<void()> line_redrawer_;
+  std::function<void(bool in_place)> line_redrawer_;
   int x_{0};
   // Means we need to reset the color before displaying our
   // next newline character.

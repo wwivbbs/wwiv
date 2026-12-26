@@ -14,7 +14,7 @@
 |#1        /msg user             |#9Talks privately with a user
 |#1        /msg                  |#9Goes back to talking to the channel
 |#1        /reply text           |#9Answers the last private message
-|#1        /history lines        |#9Shows the last lines said here
+|#1        PgUp or /history      |#9Shows what was said before
 |#1        /me text              |#9Says what you do, like /me waves
 |#1        /actions              |#9Lists the actions
 |#1        /action user          |#9Does an action, like /agree Rob
