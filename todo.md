@@ -68,7 +68,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [ ] Add tests for `UserManager` and `User` (in SDK).
 - [ ] Stop using `strncpy`, `strcpy`. (Tracked in detail in `todo-c-isms.md`.)
 - [ ] Finish the SDK QScan class (`sdk/qscan.h`; `UserQScan` is experimental) and move BBS qscan handling onto it.
-- [ ] Move to LibSSH on all platforms.
+- [ ] Move to LibSSH on all platforms. It can be built with `WWIV_SSH=libssh`; next is making that the default, then removing cryptlib.
 - [ ] Run the sanitizers regularly. ASan/UBSan has a preset (`linux-asan`) but doesn't run in CI; TSan has nothing yet.
 - [ ] Use `Clock` more.
 - [ ] Move to `datetime` as much as possible.
