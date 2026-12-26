@@ -25,6 +25,7 @@
 #include "common/datetime.h"
 #include "common/input.h"
 #include "common/output.h"
+#include "common/terminal_caps.h"
 #include "core/stl.h"
 #include "core/strings.h"
 #include "local_io/keycodes.h"
@@ -330,7 +331,12 @@ bool sysop2() {
 
 // Returns 1 if ANSI detected, or if local user, else returns 0. Uses the
 // cursor position interrogation ANSI sequence for remote detection.
+//
+// DA1 (ESC [ c) is sent right before the cursor position query, so the same
+// round trip also finds out whether the terminal can draw Sixel graphics.
+// The result is kept in the session's terminal_caps().
 int check_ansi() {
+  a()->sess().terminal_caps(TerminalCaps{});
   if (!a()->sess().incom()) {
     return 1;
   }
@@ -342,11 +348,25 @@ int check_ansi() {
     LOG(WARNING) << "Unable to get screen size from terminal.";
   }
 
-  if (const auto pos = bin.remoteIO()->screen_position()) {
-    return 1;
+  auto* io = bin.remoteIO();
+  if (!io->can_probe_terminal()) {
+    return io->screen_position() ? 1 : 0;
   }
 
-  return 0;
+  const auto replies = ProbeTerminal(*io, kDA1Query);
+  auto caps = ToTerminalCaps(replies);
+  if (caps.sixel && replies.position) {
+    // Only Sixel terminals are asked for their cell size, so everyone else
+    // keeps a single round trip.
+    const auto cell = ProbeTerminal(*io, kCellSizeQuery);
+    caps.cell_width_px = cell.cell_width_px;
+    caps.cell_height_px = cell.cell_height_px;
+  }
+  a()->sess().terminal_caps(caps);
+  VLOG(1) << "Terminal: DA1: " << (replies.da1 ? "yes" : "no")
+          << "; CTerm: " << replies.cterm_version << "; Sixel: " << (caps.sixel ? "yes" : "no")
+          << "; cell: " << caps.cell_width_px << "x" << caps.cell_height_px;
+  return replies.position ? 1 : 0;
 }
 
 std::string YesNoString(bool bYesNo) {

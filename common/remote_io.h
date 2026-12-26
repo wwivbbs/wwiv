@@ -83,6 +83,13 @@ class RemoteIO {
 
   virtual std::optional<ScreenPos> screen_position();
 
+  /**
+   * True if this connection can send terminal queries and read the replies
+   * byte by byte with getW(), as ProbeTerminal() does at logon. Connections
+   * that can't fall back to screen_position().
+   */
+  [[nodiscard]] virtual bool can_probe_terminal() const { return false; }
+
 protected:
   bool binary_mode_{false};
 
