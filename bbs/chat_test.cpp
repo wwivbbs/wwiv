@@ -281,8 +281,55 @@ TEST_F(ChatRoomTest, Join_NoSuchChannel) {
   EXPECT_EQ(Lines{"<Alice> hi"}, Sent(1));
 }
 
+TEST_F(ChatRoomTest, Join_ByShortName) {
+  actions_ += "CH2H = lounge\r\nCH3H = #music\r\n";
+  AddNode(5, 14, INST_LOC_CH3);
+  const auto out = Chat({"/join LOUNGE", "one", "/join #mus", "two", "/list"});
+  EXPECT_TRUE(Has(out, "You are in #lounge, Channel 2 with")) << out;
+  EXPECT_TRUE(Has(out, "3 - #music, Channel 3")) << out;
+  EXPECT_EQ(Lines{"<Alice> one"}, Sent(3));
+  EXPECT_EQ(Lines{"<Alice> two"}, Sent(5));
+}
+
+TEST_F(ChatRoomTest, Join_ShortNameBeforeName) {
+  actions_ += "CH2H = other\r\nCH3H = Channel\r\nCH11A = other\r\n";
+  EXPECT_TRUE(Has(Chat({"/join other"}), "You are in #other, Channel 2"));
+  EXPECT_TRUE(Has(Chat({"/join channel"}), "You are in #Channel, Channel 3"));
+}
+
+TEST_F(ChatRoomTest, InvalidShortNames) {
+  actions_ += "CH2H = two words\r\nCH3H = 4\r\nCH4H = a|b\r\n";
+  const auto out = Chat({"/list"});
+  EXPECT_TRUE(Has(out, "2 - Channel 2")) << out;
+  EXPECT_TRUE(Has(out, "3 - Channel 3")) << out;
+  EXPECT_TRUE(Has(out, "4 - Channel 4")) << out;
+}
+
+TEST_F(ChatRoomTest, MoreThanTenChannels) {
+  // Only the name is needed. 11 and 99 don't exist.
+  actions_ += "CH12A = Twelve\r\nCH100H = last\r\nCH101A = Too many\r\n";
+  AddNode(5, 14, INST_LOC_CH1 + 11);
+  AddNode(6, 14, INST_LOC_CH1 + 99);
+  const auto out =
+      Chat({"/list", "/join 12", "a", "/lock", "/join last", "b", "/join 11", "/join 101"});
+  EXPECT_TRUE(Has(out, "12 - Twelve")) << out;
+  EXPECT_TRUE(Has(out, "100 - #last")) << out;
+  EXPECT_FALSE(Has(out, "11 - ")) << out;
+  EXPECT_TRUE(Has(out, "There is no channel 11.")) << out;
+  EXPECT_TRUE(Has(out, "There is no channel 101.")) << out;
+  EXPECT_TRUE(File::Exists(LockFile(12)));
+  EXPECT_EQ((Lines{"<Alice> a", "* Alice secured the channel"}), Sent(5));
+  EXPECT_EQ(Lines{"<Alice> b"}, Sent(6));
+}
+
 TEST_F(ChatRoomTest, Join_AsksForAChannel) {
   Chat({"/join", "2", "hi"});
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
+}
+
+TEST_F(ChatRoomTest, Join_AsksAgain) {
+  // None of the first ones is a channel.
+  Chat({"/join", "", "nope", "0", "channel 2", "hi"});
   EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
 }
 

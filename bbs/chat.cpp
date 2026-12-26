@@ -61,6 +61,7 @@ using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::local::io;
 using namespace wwiv::sdk;
+using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 namespace {
@@ -162,7 +163,7 @@ private:
   const irc_bridge_config_t irc_;
   const ChatUsers users_;
   std::unique_ptr<ChatView> view_;
-  // The channel the user is in, from 1 to NUM_CHANNELS, or 0 for none.
+  // The channel the user is in, or 0 for none.
   int channel_{0};
   // While set, what the user types goes only to them.
   std::optional<ChatUser> private_to_;
@@ -394,20 +395,20 @@ int ChatRoom::AskForChannel() {
   out_.nl();
   ListChannels();
   out_.nl();
-  auto channel = 0;
-  while (channel < 1 || channel > NUM_CHANNELS) {
+  for (;;) {
     app_.CheckForHangup();
     if (context().session_context().hangup()) {
       return 0;
     }
-    out_.print("|#1Enter a channel number, 1 to {}, Q to quit: ", NUM_CHANNELS);
-    const auto s = in_.input(2);
-    if (s.starts_with('Q')) {
+    out_.outstr("|#1Enter a channel's name or number, Q to quit: ");
+    const auto text = StringTrim(in_.input(30));
+    if (text == "Q") {
       return 0;
     }
-    channel = to_number<int>(s);
+    if (const auto channel = config_.FindChannel(text)) {
+      return *channel;
+    }
   }
-  return channel;
 }
 
 void ChatRoom::Join(const std::string& args) {
@@ -463,9 +464,8 @@ void ChatRoom::EnterChannel(int channel) {
   // Before the user's name is sent there.
   ShowIrcNotice();
   AnnounceMove(true);
-  view_->SetTitle(
-      OnIrc() ? StrCat(config_.channels[channel - 1].name, " (", irc_.irc_channel, " on IRC)")
-              : config_.channels[channel - 1].name);
+  const auto title = config_.channels[channel - 1].title();
+  view_->SetTitle(OnIrc() ? StrCat(title, " (", irc_.irc_channel, " on IRC)") : title);
   view_->Notice("");
   ShowIntro();
   if (!view_->scrolls_back()) {
@@ -552,8 +552,11 @@ bool ChatRoom::CanEnter(const ChatChannel& channel) const {
 }
 
 void ChatRoom::ListChannels() const {
-  for (auto channel = 1; channel <= NUM_CHANNELS; channel++) {
-    out_.print("|#1{} |#7-|#9 {}\r\n", channel, config_.channels[channel - 1].name);
+  for (auto channel = 1; channel <= size_int(config_.channels); channel++) {
+    if (!config_.HasChannel(channel)) {
+      continue;
+    }
+    out_.print("|#1{} |#7-|#9 {}\r\n", channel, config_.channels[channel - 1].title());
     const auto names = users_.NamesIn(channel);
     if (names.empty()) {
       continue;
@@ -583,7 +586,7 @@ void ChatRoom::ListActions(const std::string&) {
 // Displays which channel the user is in, who's in the channel with them,
 // whether or not the channel is secured, and tells the user how to obtain help.
 void ChatRoom::ShowIntro() const {
-  view_->Notice(fmt::format("|#7You are in {} with:", config_.channels[channel_ - 1].name));
+  view_->Notice(fmt::format("|#7You are in {} with:", config_.channels[channel_ - 1].title()));
   const auto names = users_.NamesIn(channel_);
   view_->Notice(names.empty() ? "|#7You are the only one here." : format_names(names));
   if (const auto nicks = IrcNicks(); !nicks.empty()) {
@@ -665,7 +668,7 @@ void ChatRoom::Unlock(const std::string&) {
 
 // Unsecures the channels that everyone has left.
 void ChatRoom::RemoveUnusedLocks() const {
-  for (auto channel = 2; channel <= NUM_CHANNELS; channel++) {
+  for (auto channel = 2; channel <= size_int(config_.channels); channel++) {
     if (const auto fn = LockFile(channel); File::Exists(fn) && channel != channel_ &&
         !users_.Occupied(channel)) {
       File::Remove(fn);

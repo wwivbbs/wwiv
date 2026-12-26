@@ -64,7 +64,7 @@ TEST_F(IrcBridgeTest, Config_OffUnlessComplete) {
   EXPECT_FALSE(LoadConfig("[IRC]\r\nCHAT_CHANNEL = 2\r\nCHANNEL = #wwiv\r\n").enabled);
   EXPECT_FALSE(LoadConfig("[IRC]\r\nENABLED = Y\r\nCHANNEL = #wwiv\r\n").enabled);
   EXPECT_FALSE(
-      LoadConfig("[IRC]\r\nENABLED = Y\r\nCHAT_CHANNEL = 11\r\nCHANNEL = #wwiv\r\n").enabled);
+      LoadConfig("[IRC]\r\nENABLED = Y\r\nCHAT_CHANNEL = 101\r\nCHANNEL = #wwiv\r\n").enabled);
   EXPECT_FALSE(LoadConfig("[IRC]\r\nENABLED = Y\r\nCHAT_CHANNEL = 2\r\n").enabled);
 }
 

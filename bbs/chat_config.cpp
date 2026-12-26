@@ -19,9 +19,13 @@
 #include "bbs/chat_config.h"
 
 #include "core/inifile.h"
+#include "core/log.h"
+#include "core/stl.h"
 #include "core/strings.h"
 #include "sdk/chat_line.h"
+#include "sdk/instance.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,27 +34,64 @@
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
+using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 static char first_char(const std::string& s) { return s.empty() ? '\0' : s.front(); }
+
+// Short names follow the rules for room names in MRC (Multi Relay Chat), so that
+// a channel could be linked to a room there.
+static std::string read_short_name(const IniFile& ini, const std::string& key) {
+  constexpr size_t MAX_SHORT_NAME_LEN = 29;
+  auto name = StringTrim(ini.value<std::string>(key));
+  if (name.starts_with('#')) {
+    name.erase(0, 1);
+  }
+  const auto valid = [](char c) { return c > ' ' && c < 127 && c != '#' && c != '|' && c != '~'; };
+  // One that's only a number would be mistaken for the channel's number.
+  if (!name.empty() && (name.size() > MAX_SHORT_NAME_LEN || !std::ranges::all_of(name, valid) ||
+                        parse_number<int>(name))) {
+    LOG(ERROR) << key << " in chat.ini isn't a short name for a channel: " << name;
+    return {};
+  }
+  return name;
+}
+
+std::string ChatChannel::title() const {
+  if (short_name.empty()) {
+    return name;
+  }
+  return name == short_name ? StrCat("#", name) : StrCat("#", short_name, ", ", name);
+}
 
 ChatConfig::ChatConfig(const IniFile& ini)
     // No user has an SL of 256.
     : chatop_sl(ini.value<int>("CHATOP_SL", 256)),
       prompt_for_channel(ini.value<bool>("CH_PROMPT")) {
-  auto num = 0;
-  for (auto& c : channels) {
-    const auto key = StrCat("CH", ++num);
+  for (auto num = 1; num <= MAX_CHAT_CHANNELS; num++) {
+    const auto key = StrCat("CH", num);
+    auto& c = channels.emplace_back();
     c.name = StringTrim(ini.value<std::string>(StrCat(key, "A")));
     c.sl = ini.value<int>(StrCat(key, "B"));
     c.ar = first_char(ini.value<std::string>(StrCat(key, "C")));
     if (c.ar == '0') {
       c.ar = 0;
     }
-    c.sex = first_char(ini.value<std::string>(StrCat(key, "D")));
+    c.sex = first_char(ini.value<std::string>(StrCat(key, "D"), "A"));
     c.min_age = ini.value<int>(StrCat(key, "E"));
-    c.max_age = ini.value<int>(StrCat(key, "F"));
+    c.max_age = ini.value<int>(StrCat(key, "F"), 127);
     c.history_lines = chat_history_lines(ini, num);
+    c.short_name = read_short_name(ini, StrCat(key, "H"));
+    if (c.name.empty()) {
+      c.name = c.short_name;
+    }
+  }
+  // Everyone starts in channel 1, so there always is one.
+  if (channels.front().name.empty()) {
+    channels.front().name = "Channel 1";
+  }
+  while (channels.back().name.empty()) {
+    channels.pop_back();
   }
 
   const auto num_actions = ini.value<int>("NUM_ACTIONS");
@@ -67,24 +108,41 @@ ChatConfig::ChatConfig(const IniFile& ini)
   }
 }
 
+bool ChatConfig::HasChannel(int channel) const {
+  return channel >= 1 && channel <= size_int(channels) && !channels[channel - 1].name.empty();
+}
+
 std::optional<int> ChatConfig::FindChannel(const std::string& text) const {
   if (const auto n = parse_number<int>(text)) {
-    return *n >= 1 && *n <= NUM_CHANNELS ? n : std::nullopt;
+    return HasChannel(*n) ? n : std::nullopt;
   }
-  const auto prefix = ToStringUpperCase(text);
+  const auto word = text.starts_with('#') ? text.substr(1) : text;
+  if (word.empty()) {
+    return std::nullopt;
+  }
+  // Not from one loop, since a name may be the same as another's short name.
+  for (const auto field : {&ChatChannel::short_name, &ChatChannel::name}) {
+    for (auto channel = 1; channel <= size_int(channels); channel++) {
+      if (iequals(channels[channel - 1].*field, word)) {
+        return channel;
+      }
+    }
+  }
+  const auto prefix = ToStringUpperCase(word);
+  const auto matches = [&](const std::string& s) {
+    return ToStringUpperCase(s).starts_with(prefix);
+  };
   std::optional<int> found;
-  auto matches = 0;
-  for (auto channel = 1; channel <= NUM_CHANNELS; channel++) {
-    const auto name = ToStringUpperCase(channels[channel - 1].name);
-    if (name == prefix) {
-      return channel;
-    }
-    if (name.starts_with(prefix)) {
+  for (auto channel = 1; channel <= size_int(channels); channel++) {
+    const auto& c = channels[channel - 1];
+    if (matches(c.short_name) || matches(c.name)) {
+      if (found) {
+        return std::nullopt;
+      }
       found = channel;
-      matches++;
     }
   }
-  return matches == 1 ? found : std::nullopt;
+  return found;
 }
 
 std::string expand_action(std::string_view text, const std::vector<std::string>& names) {
