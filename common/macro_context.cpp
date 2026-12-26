@@ -78,6 +78,10 @@ Interpreted MacroContext::interpret(std::string::const_iterator& it,
     return text;
   }
   case '@': { // macro
+    if (it == end) {
+      res.text = "|@";
+      return res;
+    }
     res.text = interpret_macro_char(*it++);
     return res;
   }
