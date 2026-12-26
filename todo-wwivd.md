@@ -48,7 +48,7 @@ Finished phases (1 and 3) are in `docs/done/todo-wwivd.md`.
 
 ### Phase 5: issues and features
 
-- [x] **#1577: country blocking.** `CountryLookup` (`wwivd/country_lookup.h`) uses a DNS zone, an `.mmdb` file, or one of the web services in `country_web_services()`; to support another service, add it to that list. The file is `.mmdb` rather than CSV because every free database comes that way, so one reader does for all of them. It's opened for each lookup, so a new one needs no HUP, and Windows can replace it. (PRNUM)
+- [x] **#1577: country blocking.** `CountryLookup` (`wwivd/country_lookup.h`) uses a DNS zone, an `.mmdb` file, or one of the web services in `country_web_services()`; to support another service, add it to that list. The file is `.mmdb` rather than CSV because every free database comes that way, so one reader does for all of them. It's opened for each lookup, so a new one needs no HUP, and Windows can replace it. (#1941)
 - [x] **#1640: node liveness.**
   - [x] `DeleteAllSemaphores` removed `nodeinuse.N` at startup without checking. `CheckNodeSemaphores` now checks the pid recorded in the semaphore file: the file records the node's pid and start time, which tells a reused pid apart better than its name, since the child may be `sh` or the BBS. Its process group counts too. Windows deletes the file when wwivd exits, so there's nothing to check there.
   - [x] A watchdog that kills a child still running a grace period after its socket closed. (`HangupWatchdog`, 60 seconds, in pipe mode. In socket mode wwivd hands the socket over and can't see the hangup.)
