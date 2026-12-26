@@ -19,6 +19,8 @@ add_library(
   bbsutl2.cpp
   chains.cpp
   chat.cpp
+  chat_config.cpp
+  chat_users.cpp
   chat_view.cpp
   chnedit.cpp
   conf.cpp

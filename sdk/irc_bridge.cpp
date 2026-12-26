@@ -80,10 +80,6 @@ bool replace_file(const std::filesystem::path& temp, const std::filesystem::path
   return !ec;
 }
 
-// Between the prefix and the text of a line in a message. Neither can have one,
-// since control characters are removed from both.
-constexpr char PREFIX_END = '\n';
-
 bool is_control(char c) {
   const auto u = static_cast<unsigned char>(c);
   return u < 32 || u == 127;
@@ -170,10 +166,6 @@ irc_bridge_config_t load_irc_bridge_config(const IniFile& ini) {
   return c;
 }
 
-std::filesystem::path chat_channel_lock_file(const std::filesystem::path& bbsdir, int channel) {
-  return FilePath(bbsdir, StrCat("CHANNEL.", channel));
-}
-
 std::filesystem::path irc_bridge_directory(const Config& config) {
   return FilePath(config.datadir(), "irc");
 }
@@ -212,31 +204,38 @@ irc_bridge_status_t load_irc_bridge_status(const Config& config) {
   return s;
 }
 
+irc_line_t to_irc_line(const chat_line_t& line) {
+  if (line.type == chat_line_type_t::message) {
+    return {bbs_text_to_irc(StrCat("<", line.from, "> ")), bbs_text_to_irc(line.text)};
+  }
+  // The name goes in the prefix, which starts each part of a long line.
+  const auto name = StrCat(line.from, " ");
+  if (line.text.starts_with(name)) {
+    return {bbs_text_to_irc(StrCat("* ", name)), bbs_text_to_irc(line.text.substr(name.size()))};
+  }
+  return {"* ", bbs_text_to_irc(line.text)};
+}
+
 bool send_to_irc_bridge(const Config& config, int from_user, int from_instance,
-                        const irc_line_t& line) {
+                        const chat_line_t& line) {
   if (!make_bridge_directory(config)) {
     return false;
   }
   instance_message_t m{};
-  m.message_type = instance_message_type_t::user;
+  m.message_type = instance_message_type_t::chat;
   m.from_instance = from_instance;
   m.from_user = from_user;
   m.daten = daten_t_now();
-  m.message = bbs_text_to_irc(line.prefix);
-  m.message.push_back(PREFIX_END);
-  m.message += bbs_text_to_irc(line.text);
+  m.message = chat_line_to_json(line);
   return send_message_to_directory(irc_bridge_directory(config), m);
 }
 
 std::vector<irc_line_t> read_lines_for_irc(const Config& config) {
   std::vector<irc_line_t> lines;
   for (const auto& m : read_messages_in_directory(irc_bridge_directory(config))) {
-    const auto end = m.message.find(PREFIX_END);
-    if (end == std::string::npos) {
-      LOG(WARNING) << "Skipping a line for IRC that doesn't say who it's from.";
-      continue;
+    if (const auto line = chat_line_from_json(m.message)) {
+      lines.push_back(to_irc_line(*line));
     }
-    lines.push_back({m.message.substr(0, end), m.message.substr(end + 1)});
   }
   return lines;
 }
