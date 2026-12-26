@@ -29,6 +29,7 @@
 #include "core/os.h"
 #include "core/strings.h"
 #include "core/textfile.h"
+#include "fmt/format.h"
 #include "sdk/chat_line.h"
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
@@ -681,6 +682,21 @@ TEST_F(ChatRoomTest, History_ShowsTheDate) {
   const auto today = out.find(DateTime::now().to_string("%m/%d/%Y"));
   EXPECT_LT(out.find("<Rob> two"), today) << out;
   EXPECT_LT(today, out.find("<Rob> three")) << out;
+}
+
+// It would take a key from what the caller types, and be drawn after each line.
+TEST_F(ChatRoomTest, History_DoesNotPause) {
+  helper.user()->set_flag(User::flag_ansi | User::pauseOnPage);
+  helper.sess().num_screen_lines(15);
+  for (auto day = 1; day <= 10; day++) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, date_to_daten(fmt::format("03/{:02}/20", day)),
+                    "Rob", chat_source_t::local, "hi"},
+                   200);
+  }
+  const auto out = Chat({"first words"});
+  EXPECT_FALSE(Has(out, "More?")) << out;
+  EXPECT_TRUE(Has(out, "<Alice> first words")) << out;
 }
 
 // It was sent after Alice entered, but before the history was read.

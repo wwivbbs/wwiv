@@ -315,12 +315,13 @@ std::string format_names(const std::vector<std::string>& names) {
 void ChatRoom::Run() {
   RemoveUnusedLocks();
   out_.outstr("\r\n|#2Welcome to the WWIV Chatroom\n\r\n");
+  // Notice() would draw the pause prompt again, as if the user had typed it.
+  TempDisablePause disable_pause(out_);
   if (!EnterFirstChannel()) {
     return;
   }
 
   auto& sess = context().session_context();
-  TempDisablePause disable_pause(out_);
   sess.in_chatroom(true);
   set_inst_msg_handler([this](const instance_message_t& m) { HandleMessage(m); });
   ScopeExit clear_handler([] { set_inst_msg_handler({}); });
