@@ -25,13 +25,13 @@
 #include "bbs/confutil.h"
 #include "bbs/connect1.h"
 #include "bbs/dropfile.h"
-#include "bbs/email.h"
 #include "bbs/execexternal.h"
 #include "bbs/finduser.h"
 #include "bbs/instmsg.h"
 #include "bbs/mmkey.h"
 #include "bbs/multinst.h"
 #include "bbs/read_message.h"
+#include "bbs/readmail.h"
 #include "bbs/shortmsg.h"
 #include "bbs/stuffin.h"
 #include "bbs/sysoplog.h"
@@ -53,12 +53,13 @@
 #include "sdk/arword.h"
 #include "sdk/bbslist.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/email_attachments.h"
+#include "sdk/msgapi/message_utils_wwiv.h"
 #include "sdk/names.h"
+#include "sdk/net/networks.h"
 #include "sdk/status.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
-#include "sdk/msgapi/message_utils_wwiv.h"
-#include "sdk/net/networks.h"
 
 #include <memory>
 #include <string>
@@ -694,107 +695,52 @@ void query_print_net_listing(bool force_pause) {
 }
 
 void mailr() {
-  mailrec m, m1;
-  filestatusrec fsr;
-
-  auto pFileEmail(OpenEmailFile(false));
-  if (!pFileEmail->IsOpen()) {
+  MailList mail;
+  if (!mail.Load([](const mailrec& m) { return m.touser != 0; })) {
     return;
   }
-  auto nRecordNumber = (pFileEmail->length() / sizeof(mailrec)) - 1;
-  char c = ' ';
-  while (nRecordNumber >= 0 && c != 'Q' && !a()->sess().hangup()) {
-    pFileEmail->Seek(nRecordNumber * sizeof(mailrec), File::Whence::begin);
-    pFileEmail->Read(&m, sizeof(mailrec));
-    if (m.touser != 0) {
-      pFileEmail->Close();
-      do {
-        User user;
-        a()->users()->readuser(&user, m.touser);
-        const auto unn = a()->names()->UserName(m.touser);
-        bout.outstr("|#9  To|#7: ");
-        bout.ansic(a()->GetMessageColor());
-        bout.pl(unn);
-        set_net_num(network_number_from(&m));
-        bout.outstr("|#9Subj|#7: ");
-        bout.ansic(a()->GetMessageColor());
-        bout.pl(m.title);
-        if (m.status & status_file) {
-          File attachDat(FilePath(a()->config()->datadir(), ATTACH_DAT));
-          if (attachDat.Open(File::modeReadOnly | File::modeBinary)) {
-            bool found = false;
-            auto lAttachFileSize = attachDat.Read(&fsr, sizeof(fsr));
-            while (lAttachFileSize > 0 && !found) {
-              if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                bout.print("|#9Filename.... |#2{} ({} bytes)|#0\r\n", fsr.filename, fsr.numbytes);
-                found = true;
-              }
-              if (!found) {
-                lAttachFileSize = attachDat.Read(&fsr, sizeof(fsr));
-              }
-            }
-            if (!found) {
-              bout.outstr("|#1Filename|#0.... |#2File : Unknown or Missing|#0\r\n");
-            }
-            attachDat.Close();
-          } else {
-            bout.outstr("|#1Filename|#0.... |#2|#2File : Unknown or Missing|#0\r\n");
-          }
-        }
-        bool next{false};
-        int fake_msgno = -1;
-        if (auto msg =
-                read_type2_message(&m.msg, m.anony & 0x0f, true, "email", m.fromsys, m.fromuser)) {
-          display_type2_message(fake_msgno, msg.value(), &next);
-        }
-        bout.outstr("|#2R,D,Q,<space>  : ");
-        if (next) {
-          c = ' ';
-        } else {
-          c = onek("QRD ");
-        }
-        if (c == 'D') {
-          pFileEmail = OpenEmailFile(true);
-          pFileEmail->Seek(nRecordNumber * sizeof(mailrec), File::Whence::begin);
-          pFileEmail->Read(&m1, sizeof(mailrec));
-          if (memcmp(&m, &m1, sizeof(mailrec)) == 0) {
-            delmail(*pFileEmail.get(), static_cast<size_t>(nRecordNumber));
-            bool found = false;
-            if (m.status & status_file) {
-              File attachFile(FilePath(a()->config()->datadir(), ATTACH_DAT));
-              if (attachFile.Open(File::modeReadWrite | File::modeBinary)) {
-                auto lAttachFileSize = attachFile.Read(&fsr, sizeof(fsr));
-                while (lAttachFileSize > 0 && !found) {
-                  if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                    found = true;
-                    fsr.id = 0;
-                    attachFile.Seek(static_cast<long>(sizeof(filestatusrec)) * -1L, File::Whence::current);
-                    attachFile.Write(&fsr, sizeof(filestatusrec));
-                    File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr.filename));
-                  } else {
-                    attachFile.Read(&fsr, sizeof(filestatusrec));
-                  }
-                }
-                attachFile.Close();
-              }
-            }
-          } else {
-            bout.outstr("Mail file changed; try again.\r\n");
-          }
-          pFileEmail->Close();
-          if (!a()->sess().IsUserOnline() && m.touser == 1 && m.tosys == 0) {
-            a()->user()->email_waiting(a()->user()->email_waiting() - 1);
-          }
-        }
-        bout.nl(2);
-      } while (c == 'R' && !a()->sess().hangup());
-
-      pFileEmail = OpenEmailFile(false);
-      if (!pFileEmail->IsOpen()) {
-        break;
-      }
+  const EmailAttachments attachments(a()->config()->datadir());
+  for (auto num = mail.size() - 1; num >= 0; num--) {
+    mailrec m{};
+    if (!mail.read(num, m)) {
+      continue;
     }
-    nRecordNumber -= 1;
+    auto c = ' ';
+    do {
+      bout.outstr("|#9  To|#7: ");
+      bout.ansic(a()->GetMessageColor());
+      bout.pl(m.tosys == 0 ? a()->names()->UserName(m.touser)
+                           : fmt::format("#{} @{}", m.touser, m.tosys));
+      set_net_num(network_number_from(&m));
+      bout.outstr("|#9Subj|#7: ");
+      bout.ansic(a()->GetMessageColor());
+      bout.pl(m.title);
+      if (m.status & status_file) {
+        if (const auto file = attachments.find(m.daten)) {
+          bout.print("|#9Filename.... |#2{} ({} bytes)|#0\r\n", file->filename, file->numbytes);
+        } else {
+          bout.outstr("|#1Filename|#0.... |#2File : Unknown or Missing|#0\r\n");
+        }
+      }
+      bool next{false};
+      int fake_msgno = -1;
+      if (auto msg =
+              read_type2_message(&m.msg, m.anony & 0x0f, true, "email", m.fromsys, m.fromuser)) {
+        display_type2_message(fake_msgno, msg.value(), &next);
+      }
+      bout.outstr("|#2R,D,Q,<space>  : ");
+      c = next ? ' ' : onek("QRD ");
+      if (a()->sess().hangup()) {
+        return;
+      }
+      if (c == 'D') {
+        delete_mail(mail, num, m, false);
+      }
+      bout.nl(2);
+    } while (c == 'R');
+    if (c == 'Q') {
+      return;
+    }
   }
 }
 

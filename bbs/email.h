@@ -56,7 +56,6 @@ public:
 };
 
 bool ForwardMessage(uint16_t* user_number, uint16_t* system_number);
-[[nodiscard]] std::unique_ptr<wwiv::core::File> OpenEmailFile(bool allow_write);
 // Opens the mail with the SDK, or returns nullptr. If another node has it open, this tries again a
 // few times, waiting for retry_delay in between. Close it before waiting for the user, because
 // other nodes can't open the mail until then.
@@ -73,7 +72,6 @@ bool sendout_email(::EmailData& data);
 void email(const std::string& title, uint16_t user_number, uint16_t system_number, bool force_it,
            int anony, bool allow_fsed = true);
 void imail(const std::string& title, uint16_t user_number, uint16_t system_number);
-void delmail(wwiv::core::File& pFile, size_t loc);
 
 [[nodiscard]] std::string fixup_user_entered_email(const std::string& user_input);
 

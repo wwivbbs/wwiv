@@ -20,6 +20,7 @@
 
 #include "sdk/vardec.h"
 
+#include <functional>
 #include <vector>
 
 namespace wwiv::sdk::msgapi {
@@ -27,8 +28,9 @@ class WWIVEmail;
 }
 
 /**
- * The mail to a user, as it was when it was listed. The mail file is only open during a call, so
- * other nodes may delete or move mail in between. Each call finds the mail again if it moved.
+ * A list of mail, such as the mail to a user, as it was when it was listed. The mail file is only
+ * open during a call, so other nodes may delete or move mail in between. Each call finds the mail
+ * again if it moved.
  */
 class MailList {
 public:
@@ -36,6 +38,8 @@ public:
 
   // Lists the mail to this user. Returns false if the mail can't be opened.
   [[nodiscard]] bool Load(int user_number);
+  // Lists the mail that matches. Returns false if the mail can't be opened.
+  [[nodiscard]] bool Load(const std::function<bool(const mailrec&)>& matches);
 
   [[nodiscard]] int size() const noexcept { return static_cast<int>(mail_.size()); }
   [[nodiscard]] bool empty() const noexcept { return mail_.empty(); }
@@ -61,6 +65,8 @@ private:
   std::vector<entry_t> mail_;
 };
 
+// Deletes the mail and its attached file, or tells the user that it can't.
+bool delete_mail(MailList& mail, int num, const mailrec& m, bool ask_about_file);
 void readmail(bool newmail_only);
 int check_new_mail(int user_number);
 

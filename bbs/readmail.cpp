@@ -78,15 +78,25 @@ using namespace wwiv::strings;
 // Implementation
 
 bool MailList::Load(int user_number) {
+  if (!Load([=](const mailrec& m) { return m.tosys == 0 && m.touser == user_number; })) {
+    return false;
+  }
+  if (size() > MAXMAIL) {
+    mail_.resize(MAXMAIL);
+  }
+  return true;
+}
+
+bool MailList::Load(const std::function<bool(const mailrec&)>& matches) {
   mail_.clear();
   const auto email = OpenEmailApi();
   if (!email) {
     return false;
   }
   const auto num_records = email->number_of_email_records();
-  for (auto i = 0; i < num_records && size() < MAXMAIL; i++) {
+  for (auto i = 0; i < num_records; i++) {
     mailrec m{};
-    if (email->read_email_header(i, m) && m.tosys == 0 && m.touser == user_number) {
+    if (email->read_email_header(i, m) && matches(m)) {
       mail_.push_back({i, m});
     }
   }
@@ -148,7 +158,10 @@ bool MailList::Delete(int num) {
   }
   e.recno = -1;
   // DeleteMessage only updates the user's record on disk.
-  if (e.m.touser == a()->sess().user_num() && a()->user()->email_waiting() > 0) {
+  // At the WFC, the current user is the sysop, but user_num may be 0.
+  const auto is_current =
+      e.m.touser == a()->sess().user_num() || (!a()->sess().IsUserOnline() && e.m.touser == 1);
+  if (e.m.tosys == 0 && is_current && a()->user()->email_waiting() > 0) {
     a()->user()->email_waiting(a()->user()->email_waiting() - 1);
   }
   return true;
@@ -171,8 +184,7 @@ static void delete_attachment(daten_t daten, bool ask) {
   File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr->filename));
 }
 
-// Deletes the mail and its attached file.
-static bool delete_mail(MailList& mail, int num, const mailrec& m, bool ask_about_file) {
+bool delete_mail(MailList& mail, int num, const mailrec& m, bool ask_about_file) {
   if (!mail.Delete(num)) {
     bout.outstr("\r\n|#6Unable to delete the mail.\r\n");
     return false;

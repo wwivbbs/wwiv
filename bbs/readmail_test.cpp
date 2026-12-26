@@ -21,9 +21,11 @@
 #include "bbs/bbs.h"
 #include "bbs/email_fixture.h"
 #include "bbs/message_file.h"
+#include "bbs/misccmd.h"
 #include "bbs/qwk/qwk_email.h"
 #include "bbs/qwk/qwk_struct.h"
 #include "bbs/subacc.h"
+#include "bbs/sysopf.h"
 #include "common/output.h"
 #include "core/datafile.h"
 #include "core/file.h"
@@ -656,4 +658,116 @@ TEST_F(QwkEmailTest, NoMail) {
                 list = wwiv::bbs::qwk::qwk_gather_email(&state);
               }).contains("You have no mail"));
   EXPECT_TRUE(list.empty());
+}
+
+// The sysop's mail reader, which starts at the newest mail.
+class MailrTest : public MailListTest {
+protected:
+  std::string Mailr(const std::string& keys) {
+    return Run(keys, [] { mailr(); });
+  }
+};
+
+TEST_F(MailrTest, Browse) {
+  AddMail("first", 2);
+  AddRecord(NewMail("second", 3, 2, 0));
+  const auto out = Mailr("R  ");
+  const auto second = out.find("Text of second");
+  ASSERT_NE(std::string::npos, second);
+  const auto again = out.find("Text of second", second + 1);
+  ASSERT_NE(std::string::npos, again);
+  EXPECT_NE(std::string::npos, out.find("Text of first", again));
+  EXPECT_TRUE(out.contains("User3 #3"));
+  // Nobody read it yet.
+  EXPECT_FALSE(seen(mail()[0]));
+}
+
+TEST_F(MailrTest, Quit) {
+  AddMail("first", 2);
+  AddMail("second", 2);
+  EXPECT_FALSE(Mailr("Q").contains("Text of first"));
+}
+
+TEST_F(MailrTest, Delete) {
+  AddMail("first", 2);
+  auto m = NewMail("second", 3, 2, 0);
+  m.status |= status_file;
+  AddRecord(m);
+  AddAttachment(m, "file.txt");
+  EXPECT_TRUE(Mailr("DQ").contains("file.txt"));
+  EXPECT_TRUE(titles(3).empty());
+  EXPECT_EQ((Strings{"first"}), titles(1));
+  EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "file.txt")));
+  EXPECT_EQ(0, attachments().at(0).id);
+}
+
+// This never ended if attach.dat had files, but not this one.
+TEST_F(MailrTest, Delete_AttachmentNotListed) {
+  auto other = NewMail("other", 3, 2, 0);
+  other.daten += 100;
+  AddAttachment(other, "other.txt");
+  auto m = NewMail("hello", 1, 2, 0);
+  m.status |= status_file;
+  AddRecord(m);
+  EXPECT_TRUE(Mailr("D").contains("Unknown or Missing"));
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_TRUE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "other.txt")));
+}
+
+// Deletes mail that the user sent.
+class KillOldEmailTest : public MailListTest {
+protected:
+  void SetUp() override {
+    MailListTest::SetUp();
+    AddRecord(NewMail("first", 2, 1, 0));
+    AddRecord(NewMail("not mine", 2, 3, 0));
+    AddRecord(NewMail("second", 3, 1, 0));
+  }
+  std::string Kill(const std::string& keys) {
+    return Run(keys, [] { kill_old_email(); });
+  }
+};
+
+TEST_F(KillOldEmailTest, NewestFirst) {
+  const auto out = Kill("YNN");
+  EXPECT_LT(out.find("second"), out.find("first"));
+  EXPECT_FALSE(out.contains("not mine"));
+  // Who it's to, not who sent it.
+  EXPECT_TRUE(out.contains("User2 #2")) << out;
+  EXPECT_TRUE(out.contains("User3 #3")) << out;
+  EXPECT_FALSE(out.contains("USER1")) << out;
+}
+
+TEST_F(KillOldEmailTest, OldestFirst) {
+  const auto out = Kill("NNQ");
+  EXPECT_LT(out.find("first"), out.find("second"));
+}
+
+TEST_F(KillOldEmailTest, ReadAndDelete) {
+  const auto out = Kill("YRDQ");
+  EXPECT_TRUE(out.contains("Text of second"));
+  EXPECT_TRUE(out.contains("Mail deleted"));
+  EXPECT_TRUE(titles(3).empty());
+  EXPECT_EQ((Strings{"first", "not mine"}), titles(2));
+}
+
+TEST_F(KillOldEmailTest, Delete_RemovesAttachment) {
+  auto m = NewMail("third", 2, 1, 0);
+  m.status |= status_file;
+  AddRecord(m);
+  AddAttachment(m, "file.txt");
+  EXPECT_TRUE(Kill("YDQ").contains("Mail and file deleted"));
+  EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "file.txt")));
+}
+
+TEST_F(KillOldEmailTest, Recipients) {
+  auto m = NewMail("network", 5, 1, 0);
+  m.tosys = 2;
+  AddRecord(m);
+  m = NewMail("secret", 3, 1, 0);
+  m.anony = anony_receiver;
+  AddRecord(m);
+  const auto out = Kill("YNNQ");
+  EXPECT_TRUE(out.contains(">UNKNOWN<")) << out;
+  EXPECT_TRUE(out.contains("#5 @2")) << out;
 }

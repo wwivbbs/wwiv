@@ -292,6 +292,10 @@ What's New in WWIV 5.10.0 (2026)
   too.
 * Fixed a hang when sending mail to more people than fit on one "Carbon
   Copy:" line, with the recipients shown in the message.
+* Fixed the sysop's reader for all mail, which never ended after the oldest
+  mail, or after deleting mail whose attached file is not on record.
+* Deleting mail that you sent shows who it was sent to. It showed your own
+  name.
 * Fixed QWK downloads with the option to delete mail: mail that came in
   during the download was deleted too, and so was all mail if the packet
   was set to leave mail out.
