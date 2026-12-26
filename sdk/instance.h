@@ -256,6 +256,12 @@ private:
   instancerec ir_;
 };
 
+/**
+ * Name of the semaphore file, in a node's scratch directory, that tells the
+ * node a sysop changed the record of the user who is online there.
+ */
+constexpr char READUSER_SEMAPHORE[] = "readuser.wwiv";
+
 class Instances final {
 public:
   typedef std::vector<Instance>::iterator iterator;
@@ -297,6 +303,16 @@ private:
   const std::filesystem::path data_dir_;
   std::vector<Instance> instances_;
 };
+
+/**
+ * Tells every node where user_number is online to merge the sysop's changes
+ * from the user's record on disk. Call this after the record was written.
+ * Returns the number of nodes told.
+ */
+int signal_user_changed(const Config& config, int user_number);
+
+/** Is user_number online on any node? */
+[[nodiscard]] bool is_user_online(const Config& config, int user_number);
 
 } // namespace wwiv::sdk
 

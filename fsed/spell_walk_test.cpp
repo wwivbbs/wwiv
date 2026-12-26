@@ -557,3 +557,48 @@ TEST(SpellWalkTest, Prompt) {
       SPELL_PROMPT);
   EXPECT_LT(std::string(SPELL_PROMPT_NARROW).size(), 80u);
 }
+
+TEST(SpellWalkTest, Replace_HyphenWrapBreaksAfterHyphen) {
+  // Like typing, a replacement rewraps after an in-word hyphen.
+  auto ed = model_of({{false, "a wel-known word"}}, 10);
+  ASSERT_TRUE(spell_replace_word(ed, find_word(ed, "wel"), "well").has_value());
+  EXPECT_THAT(text_of(ed), ElementsAre("a well-", "known word"));
+  EXPECT_THAT(wraps_of(ed), ElementsAre(true, false));
+
+  FsedModel typed(255);
+  typed.set_max_line_len(10);
+  for (const auto ch : std::string("a well-known word")) {
+    typed.add(ch);
+  }
+  EXPECT_EQ(text_of(typed), text_of(ed));
+  EXPECT_EQ(wraps_of(typed), wraps_of(ed));
+}
+
+TEST(SpellWalkTest, Replace_HyphenWrapJoinsWithoutSpace) {
+  // "well-" / "known" is one hyphenated word; replacing "known" must not
+  // put a space after the hyphen.
+  auto ed = model_of({{true, "a well-"}, {false, "knwon"}}, 20);
+  ed.line(0).hyphen_wrapped(true);
+  ASSERT_TRUE(spell_replace_word(ed, find_word(ed, "knwon"), "known").has_value());
+  EXPECT_THAT(text_of(ed), ElementsAre("a well-known"));
+  EXPECT_THAT(ed.to_lines(false), ElementsAre("a well-known"));
+}
+
+TEST(SpellWalkTest, Replace_HyphenWrapAcrossLines_ReplacesFirstHalf) {
+  auto ed = model_of({{true, "a well-"}, {true, "knwon thing "}, {false, "here"}}, 20);
+  ed.line(0).hyphen_wrapped(true);
+  ASSERT_TRUE(spell_replace_word(ed, find_word(ed, "well"), "good").has_value());
+  EXPECT_THAT(text_of(ed), ElementsAre("a good-knwon thing ", "here"));
+}
+
+TEST(SpellWalkTest, Replace_LeadingHyphenStaysTogether) {
+  auto ed = model_of({{false, "options -flag"}}, 10);
+  ASSERT_TRUE(spell_replace_word(ed, find_word(ed, "options"), "option").has_value());
+  EXPECT_THAT(text_of(ed), ElementsAre("option ", "-flag"));
+}
+
+TEST(SpellWalkTest, Replace_HyphenWrap_NextLineStartsWithHyphenKeepsSpace) {
+  auto ed = model_of({{true, "a well-"}, {false, "-knwon"}}, 20);
+  ASSERT_TRUE(spell_replace_word(ed, find_word(ed, "knwon"), "known").has_value());
+  EXPECT_THAT(text_of(ed), ElementsAre("a well- -known"));
+}

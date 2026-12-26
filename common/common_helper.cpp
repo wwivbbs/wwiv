@@ -102,8 +102,10 @@ wwiv::common::Context& CommonHelper::context() {
 }
 
 TestIO::TestIO() {
-  local_io_ = new TestLocalIO(&this->captured_);
-  remote_io_ = new TestRemoteIO(&this->rcaptured_);
+  owned_local_io_ = std::make_unique<TestLocalIO>(&this->captured_);
+  owned_remote_io_ = std::make_unique<TestRemoteIO>(&this->rcaptured_);
+  local_io_ = owned_local_io_.get();
+  remote_io_ = owned_remote_io_.get();
 }
 
 void TestIO::push_local_keys(const std::string& keys) {

@@ -83,7 +83,7 @@ bool SetBlockingMode(SOCKET sock, bool blocking_mode) {
 #endif // _WIN32
 }
 
-bool SetNoDelayMode(SOCKET sock, bool no_delay) {
+bool SetNoDelayMode([[maybe_unused]] SOCKET sock, [[maybe_unused]] bool no_delay) {
 #ifdef _WIN32
   int one = no_delay ? 1 : 0;
   return setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&one), sizeof(one)) !=
@@ -253,10 +253,11 @@ static int read_TYPE(const SOCKET sock, TYPE* data, const duration<double> d, bo
     if (result <= 0) {
       return total_read;
     }
-    total_read += result;
+    // result is at most remaining, an int.
+    total_read += static_cast<int>(result);
     if (total_read < static_cast<int>(size)) {
       p += result;
-      remaining -= result;
+      remaining -= static_cast<int>(result);
       continue;
     }
     return total_read;

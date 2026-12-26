@@ -72,11 +72,12 @@ public:
 
     if (auto o = um.readuser(user_number)) {
       auto& user = o.value();
+      const auto before = user;
       if (const auto& v = config()->config()->auto_val(asv_num); !user.asv(v)) {
         std::cout << "Failed to apply ASV to user number: " << user_number;
         return 1;
       }
-      if (!um.writeuser(&user, user_number)) {
+      if (!um.save_sysop_edits(user_number, before, user)) {
         std::cout << "Unable to save user number: " << user_number;
         return 1;
       }

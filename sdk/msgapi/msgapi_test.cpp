@@ -471,7 +471,7 @@ TEST_F(MsgApiNetTest, Hosted_NotSentToSelf) {
   ASSERT_TRUE(area->AddMessage(m, o));
   const auto sent = packets();
   ASSERT_EQ(1u, sent.size());
-  EXPECT_EQ(net_.sysnum, sent.front().nh.fromsys);
+  EXPECT_EQ(net_.sysnum, +sent.front().nh.fromsys);
   EXPECT_EQ((std::vector<uint16_t>{5, 6}), sent.front().list);
 }
 
@@ -506,36 +506,79 @@ TEST_F(MsgApiNetTest, TwoNetworks_SentOnBoth) {
 
   const auto a_packets = packets(net_a.dir);
   ASSERT_EQ(1u, a_packets.size());
-  EXPECT_EQ(2, a_packets.front().nh.tosys);
-  EXPECT_EQ(1, a_packets.front().nh.fromsys);
-  EXPECT_EQ(1, a_packets.front().nh.fromuser);
+  EXPECT_EQ(2, +a_packets.front().nh.tosys);
+  EXPECT_EQ(1, +a_packets.front().nh.fromsys);
+  EXPECT_EQ(1, +a_packets.front().nh.fromuser);
   EXPECT_TRUE(a_packets.front().text().starts_with("TA\0Title\0SYSOP #1\r\n"s));
 
   const auto b_packets = packets(net_b.dir);
   ASSERT_EQ(1u, b_packets.size());
-  EXPECT_EQ(20, b_packets.front().nh.tosys);
-  EXPECT_EQ(10, b_packets.front().nh.fromsys);
-  EXPECT_EQ(1, b_packets.front().nh.fromuser);
+  EXPECT_EQ(20, +b_packets.front().nh.tosys);
+  EXPECT_EQ(10, +b_packets.front().nh.fromsys);
+  EXPECT_EQ(1, +b_packets.front().nh.fromuser);
   EXPECT_TRUE(b_packets.front().text().starts_with("TB\0Title\0SYSOP #1\r\n"s));
   // Both have the same text after the subtype.
   EXPECT_EQ(a_packets.front().text().substr(2), b_packets.front().text().substr(2));
 }
 
-// AddMessage doesn't check a post's length: one longer than the BBS's
-// network limit is sent whole, where the BBS's send_net_post would cut it
-// short. See #1802.
-TEST_F(MsgApiNetTest, LongerThanNetworkLimit_SentWhole) {
+// A post that just fits is sent whole, and one a byte longer is refused, with
+// nothing saved or sent. See #1802.
+TEST_F(MsgApiNetTest, NetworkLimit) {
   auto area = CreateArea(net::network_type_t::wwivnet, 0);
+  EXPECT_TRUE(area->has_network_post_limit());
+  MessageAreaOptions o{};
+  o.send_post_to_network = true;
+  auto fits = NewPost(*area, "Title", "Rushfan");
+  fits.set_text("");
+  const std::string body(net::kMaxNetworkPostLength - area->network_post_length(fits, o), 'x');
+  auto too_long = NewPost(*area, "Title", "Rushfan");
+  too_long.set_text(body + "x");
+  EXPECT_FALSE(area->AddMessage(too_long, o));
+  EXPECT_EQ(0, area->number_of_messages());
+  EXPECT_EQ(0, packets_sent());
+
+  fits.set_text(body);
+  ASSERT_TRUE(area->AddMessage(fits, o));
+  const auto sent = packets();
+  ASSERT_EQ(1u, sent.size());
+  // The packet has the subtype and a NUL too.
+  EXPECT_EQ(net::kMaxNetworkPostLength + 5, +sent.front().nh.length);
+  EXPECT_TRUE(sent.front().text().ends_with(body));
+}
+
+// One held for validation would be sent later, so it's refused too.
+TEST_F(MsgApiNetTest, NetworkLimit_ValNet) {
+  auto area = CreateArea(net::network_type_t::wwivnet, anony_val_net);
   MessageAreaOptions o{};
   o.send_post_to_network = true;
   auto m = NewPost(*area, "Title", "");
-  const std::string body(net::kMaxNetworkPostLength, 'x');
+  m.set_text(std::string(net::kMaxNetworkPostLength, 'x'));
+  EXPECT_FALSE(area->AddMessage(m, o));
+  EXPECT_EQ(0, area->number_of_messages());
+  EXPECT_EQ(0, ssms_sent());
+}
+
+// A post that isn't being sent, such as one that came from a network, has no
+// limit.
+TEST_F(MsgApiNetTest, NetworkLimit_NotSent) {
+  auto area = CreateArea(net::network_type_t::wwivnet, 0);
+  auto m = NewPost(*area, "Title", "");
+  m.set_text(std::string(40000, 'x'));
+  EXPECT_TRUE(area->AddMessage(m, {}));
+}
+
+// Nor does one on an FTN network.
+TEST_F(MsgApiNetTest, NetworkLimit_Ftn) {
+  auto area = CreateArea(net::network_type_t::ftn, 0);
+  EXPECT_FALSE(area->has_network_post_limit());
+  MessageAreaOptions o{};
+  o.send_post_to_network = true;
+  auto m = NewPost(*area, "Title", "");
+  const std::string body(40000, 'x');
   m.set_text(body);
   ASSERT_TRUE(area->AddMessage(m, o));
-
   const auto sent = packets();
   ASSERT_EQ(1u, sent.size());
-  EXPECT_GT(sent.front().nh.length, net::kMaxNetworkPostLength);
   EXPECT_TRUE(sent.front().text().ends_with(body));
 }
 

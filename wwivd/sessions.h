@@ -114,7 +114,7 @@ public:
 
   /**
    * Runs fn on a new thread, passing it a std::stop_token if it takes one.
-   * Returns false, without running fn, once stop() has begun.
+   * Returns false, without running fn, once drain() or stop() has begun.
    */
   template <typename Fn> bool start(Fn&& fn) {
     std::lock_guard lock(mu_);
@@ -166,6 +166,14 @@ public:
    */
   bool kill_child(child_id_t id);
 
+  /**
+   * Starts winding down: no new threads start, and every thread is asked to
+   * stop, but callers and children are left alone until stop().
+   */
+  void drain();
+  /** True once drain() or stop() has begun. */
+  [[nodiscard]] bool draining() const;
+
   /** True once stop() has begun. */
   [[nodiscard]] bool stopping() const;
 
@@ -190,7 +198,7 @@ public:
 
 private:
   friend class WatchedSocket;
-  enum class phase_t { running, hanging_up, killing };
+  enum class phase_t { running, draining, hanging_up, killing };
   struct thread_t {
     std::jthread thread;
     bool done{false};

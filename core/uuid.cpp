@@ -93,7 +93,8 @@ int from_single_hex_byte(const char r) {
   return 0;
 }
 uint8_t from_hex_bytes(char l, char r) {
-  return (from_single_hex_byte(l) << 4 & 0xf0) | (from_single_hex_byte(r) & 0x0f);
+  return static_cast<uint8_t>((from_single_hex_byte(l) << 4 & 0xf0) |
+                              (from_single_hex_byte(r) & 0x0f));
 }
 
 std::optional<uuid_t> uuid_t::from_string(const std::string& s) {
@@ -146,10 +147,10 @@ uuid_t uuid_generator::generate() {
   std::array<uint8_t, 16> data{};
   for (auto i = 0; i < 4; i++) {
     const auto u = static_cast<uint32_t>(rd_());
-    data[(i * 4) + 0] = (u >> 24) & 0xff;
-    data[(i * 4) + 1] = (u >> 16) & 0xff;
-    data[(i * 4) + 2] = (u >> 8) & 0xff;
-    data[(i * 4) + 3] = u & 0xff;
+    data[(i * 4) + 0] = static_cast<uint8_t>(u >> 24);
+    data[(i * 4) + 1] = static_cast<uint8_t>(u >> 16);
+    data[(i * 4) + 2] = static_cast<uint8_t>(u >> 8);
+    data[(i * 4) + 3] = static_cast<uint8_t>(u);
   }
 
   // From https://tools.ietf.org/html/rfc4122#page-6

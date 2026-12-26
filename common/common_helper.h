@@ -89,8 +89,16 @@ public:
   void push_remote_keys(const std::string& keys);
   [[nodiscard]] wwiv::local::io::LocalIO* local_io() const { return local_io_; }
   [[nodiscard]] wwiv::common::RemoteIO* remote_io() const { return remote_io_; }
+  /**
+   * Hands ownership of the I/O objects to a caller that deletes them (bbs's Application).
+   * local_io() and remote_io() keep returning them.
+   */
+  std::unique_ptr<wwiv::local::io::LocalIO> take_local_io() { return std::move(owned_local_io_); }
+  std::unique_ptr<wwiv::common::RemoteIO> take_remote_io() { return std::move(owned_remote_io_); }
 
 private:
+  std::unique_ptr<wwiv::local::io::LocalIO> owned_local_io_;
+  std::unique_ptr<wwiv::common::RemoteIO> owned_remote_io_;
   wwiv::local::io::LocalIO* local_io_;
   wwiv::common::RemoteIO* remote_io_;
   std::string captured_;

@@ -28,6 +28,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace wwiv::stl {
@@ -39,9 +40,13 @@ bool contains(C const& container, typename C::const_reference key) {
   return std::find(std::begin(container), std::end(container), key) != std::end(container);
 }
 
+// Orders strings ignoring case. Transparent, so a map keyed with it can be
+// searched with a const char* or std::string_view without making a
+// std::string.
 struct ci_less {
-  bool operator()(const std::string& left, const std::string& right) const {
-    return strcasecmp(left.c_str(), right.c_str()) < 0;
+  using is_transparent = void;
+  bool operator()(std::string_view left, std::string_view right) const noexcept {
+    return strings::icompare(left, right) < 0;
   }
 };
 

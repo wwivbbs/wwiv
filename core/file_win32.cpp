@@ -22,10 +22,10 @@
 
 namespace wwiv::core {
 
-const int File::shareDenyReadWrite = SH_DENYRW;
-const int File::shareDenyWrite = SH_DENYWR;
-const int File::shareDenyRead = SH_DENYRD;
-const int File::shareDenyNone = SH_DENYNO;
+const File::Share File::shareDenyReadWrite = static_cast<File::Share>(SH_DENYRW);
+const File::Share File::shareDenyWrite = static_cast<File::Share>(SH_DENYWR);
+const File::Share File::shareDenyRead = static_cast<File::Share>(SH_DENYRD);
+const File::Share File::shareDenyNone = static_cast<File::Share>(SH_DENYNO);
 
 const int File::permReadWrite = (_S_IREAD | _S_IWRITE);
 

@@ -18,7 +18,25 @@
 /**************************************************************************/
 #include "wwivutil/util.h"
 
+#include "fmt/format.h"
+#include <iostream>
+
 namespace wwiv::wwivutil {
+
+int show_pack_result(const std::expected<sdk::msgapi::pack_result_t, std::string>& result) {
+  if (!result) {
+    std::clog << "Not packed: " << result.error() << std::endl;
+    return 1;
+  }
+  std::cout << fmt::format("Packed {} messages. The text file went from {} to {} bytes.",
+                           result->num_messages, result->old_size, result->new_size)
+            << std::endl;
+  if (result->num_missing_text > 0) {
+    std::cout << fmt::format("{} messages had no text, and still don't.", result->num_missing_text)
+              << std::endl;
+  }
+  return 0;
+}
 
 void dump_char(std::ostream& out, char ch) { 
   

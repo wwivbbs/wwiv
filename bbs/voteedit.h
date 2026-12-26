@@ -1,7 +1,7 @@
 /**************************************************************************/
 /*                                                                        */
 /*                              WWIV Version 5.x                          */
-/*             Copyright (C)1998-2022, WWIV Software Services             */
+/*             Copyright (C)1998-2026, WWIV Software Services             */
 /*                                                                        */
 /*    Licensed  under the  Apache License, Version  2.0 (the "License");  */
 /*    you may not use this  file  except in compliance with the License.  */
@@ -18,8 +18,13 @@
 #ifndef __INCLUDED_BBS_VOTEEDIT_H__
 #define __INCLUDED_BBS_VOTEEDIT_H__
 
-void ivotes();
-void voteprint();
+namespace wwiv::common {
+class Context;
+}
 
+// Lets the sysop change the voting questions.
+void ivotes(wwiv::common::Context& ctx);
+// Writes who voted for what to voting.txt in the gfiles directory.
+void voteprint(wwiv::common::Context& ctx);
 
 #endif  // __INCLUDED_BBS_VOTEEDIT_H__

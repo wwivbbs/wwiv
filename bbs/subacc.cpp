@@ -63,8 +63,7 @@ void close_sub() {
 bool open_sub(bool wr) {
   fileSub.reset(new File(subdat_fn));
   if (wr) {
-    fileSub->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
-    if (fileSub->IsOpen()) {
+    if (fileSub->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
       // re-read info from file, to be safe
       fileSub->Seek(0L, File::Whence::begin);
       postrec p{};
@@ -72,7 +71,7 @@ bool open_sub(bool wr) {
       a()->SetNumMessagesInCurrentMessageArea(p.owneruser);
     }
   } else {
-    fileSub->Open(File::modeReadOnly | File::modeBinary);
+    return fileSub->Open(File::modeReadOnly | File::modeBinary).has_value();
   }
 
   return fileSub->IsOpen();
@@ -348,4 +347,19 @@ void resynch(int* msgnum, postrec* pp) {
       *msgnum = a()->GetNumMessagesInCurrentMessageArea();
     }
   }
+}
+
+bool delete_post(int* msgnum, const postrec& p) {
+  if (!open_sub(true)) {
+    close_sub();
+    return false;
+  }
+  auto post = p;
+  resynch(msgnum, &post);
+  const auto found = IsSamePost(get_post(*msgnum), &post);
+  if (found) {
+    delete_message(*msgnum);
+  }
+  close_sub();
+  return found;
 }

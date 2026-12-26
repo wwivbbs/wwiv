@@ -19,6 +19,9 @@ add_library(
   bbsutl2.cpp
   chains.cpp
   chat.cpp
+  chat_config.cpp
+  chat_users.cpp
+  chat_view.cpp
   chnedit.cpp
   conf.cpp
   confutil.cpp
@@ -191,11 +194,14 @@ if (WWIV_WWIVBASIC)
   target_compile_definitions(bbs_lib PUBLIC WWIV_WWIVBASIC)
 endif()
 
-if (WWIV_SSH_CRYPTLIB AND NOT OS2) 
-  message(STATUS "WWIV_SSH_CRYPTLIB is ON")
-  target_sources(bbs_lib PRIVATE ssh.cpp)
+if (WWIV_SSH STREQUAL "cryptlib")
+  target_sources(bbs_lib PRIVATE ssh.cpp ssh_cryptlib.cpp)
   target_link_libraries(bbs_lib cryptlib)
-  target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH_CRYPTLIB)
+  target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH)
+elseif (WWIV_SSH STREQUAL "libssh")
+  target_sources(bbs_lib PRIVATE ssh.cpp ssh_libssh.cpp)
+  target_link_libraries(bbs_lib ssh)
+  target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH)
 endif()
 
 
@@ -207,7 +213,7 @@ target_link_libraries(bbs bbs_lib fmt::fmt-header-only)
 add_executable(msgcompare msgcompare_main.cpp)
 target_link_libraries(msgcompare bbs_lib fmt::fmt-header-only)
 set_max_warnings(msgcompare)
-if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+if (WWIV_SSH STREQUAL "cryptlib")
   # Copies cl32.dll next to bbs.exe on Windows.
   wwiv_copy_runtime_dlls(bbs)
   # msgcompare and bbs_tests are built into the same directory. vcpkg's
@@ -226,35 +232,51 @@ if (WWIV_BUILD_TESTS)
       bbs_test_main.cpp
       bbs_helper.cpp
       bbs_macro_context_test.cpp
+      attach_test.cpp
       batch_test.cpp
+      chat_test.cpp
       bbslist_test.cpp
       bputs_test.cpp
       bputch_test.cpp
       datetime_test.cpp
       dropfile_test.cpp
       dsz_test.cpp
+      email_fixture.cpp
       email_test.cpp
+      lilo_test.cpp
       hangup_signal_test.cpp
       input_test.cpp
+      instmsg_test.cpp
       make_abs_test.cpp
       message_file_test.cpp
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
+      msgscan_test.cpp
+      multmail_test.cpp
+      net_log_recent_test.cpp
       netsup_test.cpp
+      subedit_test.cpp
+      newuser_test.cpp
+      nscan_daten_test.cpp
       pause_test.cpp
       personal_info_test.cpp
       printfile_test.cpp
       quote_test.cpp
       qwk_test.cpp
+      readmail_test.cpp
       received_files_test.cpp
+      reload_subs_test.cpp
       sr_test.cpp
+      subreq_test.cpp
       stuffin_test.cpp
       trashcan_test.cpp
       utility_test.cpp
+      vote_test.cpp
       wutil_test.cpp
       wwivfoss_inband_test.cpp
       xfer_test.cpp
       xferovl_test.cpp
+      zmodem_receive_test.cpp
     )
     if (WWIV_WWIVBASIC)
       list(APPEND test_sources
@@ -298,7 +320,12 @@ if (WWIV_BUILD_TESTS)
       target_include_directories(bbs_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     endif()
 
-    if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+    if (WWIV_SSH STREQUAL "libssh")
+      # Uses libssh's client to call the BBS's SSH server.
+      target_sources(bbs_tests PRIVATE ssh_libssh_test.cpp)
+    endif()
+
+    if (WWIV_SSH STREQUAL "cryptlib")
       # Copies cl32.dll next to bbs_tests.exe on Windows, so the tests
       # can be discovered and run without copying it by hand.
       wwiv_copy_runtime_dlls(bbs_tests)
@@ -322,9 +349,9 @@ if (WWIV_BUILD_TESTS)
   target_link_libraries(bbs_tests core bbs_lib core_fixtures common_fixtures GTest::gtest)
   gtest_discover_tests(bbs_tests)
 
-  # End-to-end SSH test: OpenSSH client -> bbs -XS (cryptlib SSH server).
-  # Windows uses cryptlib's prebuilt DLL and has no ssh in this setup.
-  if (WWIV_SSH_CRYPTLIB AND NOT WIN32 AND NOT OS2)
+  # End-to-end SSH test: OpenSSH client -> bbs -XS (WWIV's SSH server).
+  # Windows has no ssh in this setup.
+  if (NOT WWIV_SSH STREQUAL "off" AND NOT WIN32)
     find_package(Python3 COMPONENTS Interpreter)
     if (Python3_Interpreter_FOUND)
       add_test(NAME ssh_logon_test
@@ -332,8 +359,19 @@ if (WWIV_BUILD_TESTS)
           --bbs "$<TARGET_FILE:bbs>"
           --wwivconfig "$<TARGET_FILE:wwivconfig>"
           --source "${PROJECT_SOURCE_DIR}")
+      # The same logon, then 15 idle seconds with a client keepalive every 7.
+      # A keepalive request has no data for the BBS, and bbs used to hang up
+      # about 5 seconds after one. 7 is longer than cryptlib's 5 second wait
+      # after it answers a request, so the first keepalive comes after the
+      # logon prompt.
+      add_test(NAME ssh_keepalive_test
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/ssh_logon_test.py"
+          --bbs "$<TARGET_FILE:bbs>"
+          --wwivconfig "$<TARGET_FILE:wwivconfig>"
+          --source "${PROJECT_SOURCE_DIR}"
+          --keepalive 7 --idle 15)
       # 77: no ssh client on this machine.
-      set_tests_properties(ssh_logon_test PROPERTIES
+      set_tests_properties(ssh_logon_test ssh_keepalive_test PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS integration)
     endif()
   endif()

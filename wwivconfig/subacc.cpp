@@ -63,9 +63,7 @@ bool open_sub(bool wr) {
 
   if (wr) {
     fileSub.reset(new File(subdat_fn));
-    fileSub->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite);
-
-    if (fileSub->IsOpen()) {
+    if (fileSub->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
       // re-read info from file, to be safe
       fileSub->Seek(0L, File::Whence::begin);
       fileSub->Read(&p, sizeof(postrec));
@@ -73,7 +71,7 @@ bool open_sub(bool wr) {
     }
   } else {
     fileSub.reset(new File(subdat_fn));
-    fileSub->Open(File::modeReadOnly | File::modeBinary);
+    return fileSub->Open(File::modeReadOnly | File::modeBinary).has_value();
   }
 
   return fileSub->IsOpen();

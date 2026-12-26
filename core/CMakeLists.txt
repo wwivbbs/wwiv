@@ -68,6 +68,13 @@ endif()
 
 configure_file(version_internal.h.in version_internal.h @ONLY)
 
+set_max_warnings(core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  # core/ has no -Wconversion warnings; keep it that way. Other directories
+  # would need a lot of casts first.
+  target_compile_options(core PRIVATE -Wconversion)
+endif()
+
 #target_compile_options(core PRIVATE  /fsanitize=address)
 target_link_libraries(core PUBLIC fmt::fmt-header-only)
 target_link_libraries(core PUBLIC cereal::cereal)

@@ -22,6 +22,8 @@
 #include "core/wwiv_windows.h"
 
 bool WFindFile::open(const std::filesystem::path& file_spec, WFindFileTypeMask nTypeMask) {
+  // Release the handle from an earlier open().
+  close();
   ffdata_ =  std::make_any<WIN32_FIND_DATA>();
   __open(file_spec, nTypeMask);
 
@@ -62,8 +64,11 @@ bool WFindFile::next() {
 }
 
 bool WFindFile::close() {
+  if (hFind != nullptr && hFind != INVALID_HANDLE_VALUE) {
+    FindClose(hFind);
+  }
+  hFind = nullptr;
   __close();
-  FindClose(hFind);
   return true;
 }
 

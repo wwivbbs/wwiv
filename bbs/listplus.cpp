@@ -648,7 +648,7 @@ int prep_search_rec(search_record* r, int type) {
     r->alldirs = THIS_DIR;
     r->nscandate = a()->sess().nscandate();
   } else if (type == LP_NSCAN_NSCAN) {
-    a()->sess().scanned_files(true);
+    record_new_file_scan(daten_t_now());
     r->nscandate = a()->sess().nscandate();
     r->alldirs = ALL_DIRS;
   } else {

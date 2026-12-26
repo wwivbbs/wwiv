@@ -115,7 +115,9 @@ TEST(NodelistTest, ZoneNet) {
   ASSERT_TRUE(nl);
 
   auto n261 = nl.entries(1, 261);
-  EXPECT_EQ(FidoAddress("1:261/1"), n261.front().address());
+  // The Host (net coordinator) is indexed as 1:261/0 and sorts first.
+  EXPECT_EQ(FidoAddress("1:261/0"), n261.front().address());
+  EXPECT_EQ(FidoAddress("1:261/1"), n261.at(1).address());
 }
 
 TEST(NodelistTest, Zones) {
@@ -146,7 +148,8 @@ TEST(NodelistTest, Nets) {
   ASSERT_TRUE(nl);
 
   const auto nets = nl.nets(1);
-  const std::vector<uint16_t>expected{10, 102 ,109, 123, 261};
+  // Net 1 comes from the Zone Coordinator entry (1:1/0).
+  const std::vector<uint16_t>expected{1, 10, 102 ,109, 123, 261};
   EXPECT_EQ(expected, nets);
 }
 
@@ -166,5 +169,57 @@ TEST(NodelistTest, Nodes_261) {
   ASSERT_TRUE(nl);
 
   const auto nets = nl.nodes(1, 261);
-  EXPECT_THAT(nets, testing::ElementsAre(1, 1300));
+  // 0 is the Host (net coordinator) entry.
+  EXPECT_THAT(nets, testing::ElementsAre(0, 1, 1300));
+}
+TEST(NodelistTest, CoordinatorsAreIndexed) {
+  const auto lines = SplitString(raw, "\n");
+  const Nodelist nl(lines, "");
+  ASSERT_TRUE(nl);
+
+  // Zone Coordinator: Zone,1 -> 1:1/0
+  EXPECT_TRUE(nl.contains(FidoAddress("1:1/0")));
+  EXPECT_EQ("Sysop Name1", nl.entry(FidoAddress("1:1/0")).sysop_name());
+  EXPECT_TRUE(nl.contains(FidoAddress("42:42/0")));
+
+  // Region Coordinator: Region,10 -> 1:10/0
+  EXPECT_TRUE(nl.contains(FidoAddress("1:10/0")));
+  EXPECT_EQ("Sysop Name10", nl.entry(FidoAddress("1:10/0")).sysop_name());
+  EXPECT_EQ("Calif-Nevada", nl.entry(FidoAddress("1:10/0")).name());
+  EXPECT_TRUE(nl.contains(FidoAddress("42:21/0")));
+
+  // Net Coordinator: Host,109 -> 1:109/0
+  EXPECT_TRUE(nl.contains(FidoAddress("1:109/0")));
+  EXPECT_EQ("Frank Reid", nl.entry(FidoAddress("1:109/0")).sysop_name());
+
+  // Hub: Hub,500 -> 1:109/500
+  EXPECT_TRUE(nl.contains(FidoAddress("1:109/500")));
+  EXPECT_EQ("Frank Reid", nl.entry(FidoAddress("1:109/500")).sysop_name());
+
+  // Regular, private, and region-independent nodes.
+  EXPECT_TRUE(nl.contains(FidoAddress("1:109/567")));
+  EXPECT_EQ("Frank Reid", nl.entry(FidoAddress("1:109/567")).sysop_name());
+  EXPECT_TRUE(nl.contains(FidoAddress("1:109/264")));
+  EXPECT_TRUE(nl.contains(FidoAddress("1:10/1")));
+
+  // Down nodes are still skipped, and unknown nodes are not found.
+  EXPECT_FALSE(nl.contains(FidoAddress("1:102/943")));
+  EXPECT_FALSE(nl.contains(FidoAddress("1:109/999")));
+}
+
+TEST(NodelistTest, RegionCoordinator_1_13_0) {
+  const std::vector<std::string> lines{
+      "Zone,1,North_America,Slaterville_Springs_NY,Sysop_Name1,1-607-555-1212,9600,CM",
+      "Region,13,RC_-_Mid_Atlantic,DC_DE_MD_NJ_NY_PA_VA_WV,Michael_Luko,-Unpublished-,300,CM",
+      "Host,109,National_Capital_Area_Net_109,Washington_DC,Frank_Reid,1-757-481-6611,9600,CM",
+      ",567,www.bbsdoors.com,Laurel_MD,Frank_Reid,-Unpublished-,300,CM"};
+  const Nodelist nl(lines, "fidonet");
+  ASSERT_TRUE(nl);
+
+  const FidoAddress rc("1:13/0");
+  ASSERT_TRUE(nl.contains(rc));
+  EXPECT_EQ("Michael Luko", nl.entry(rc).sysop_name());
+  EXPECT_TRUE(nl.contains(FidoAddress("1:1/0")));
+  EXPECT_TRUE(nl.contains(FidoAddress("1:109/0")));
+  EXPECT_TRUE(nl.contains(FidoAddress("1:109/567")));
 }

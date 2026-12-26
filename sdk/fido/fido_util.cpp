@@ -29,6 +29,7 @@
 #include "sdk/fido/fido_directories.h"
 #include "sdk/fido/fido_packets.h"
 #include "sdk/fido/flo_file.h"
+#include "sdk/msgapi/hyphen_wrap.h"
 #include <sstream>
 #include <string>
 #include <utility>
@@ -51,14 +52,19 @@ std::string packet_name(const DateTime& dt) {
 
 std::string bundle_name(const wwiv::sdk::fido::FidoAddress& source,
                         const wwiv::sdk::fido::FidoAddress& dest, const std::string& extension) {
-  const int16_t net = source.net() - dest.net();
-  const uint16_t node = source.node() - dest.node();
+  // Use unsigned 16-bit values so that a negative difference is not
+  // sign-extended to eight hex digits when passed to sprintf.
+  const auto net = static_cast<uint16_t>(source.net() - dest.net());
+  const auto node = static_cast<uint16_t>(source.node() - dest.node());
 
   return fmt::sprintf("%04.4x%04.4x.%s", net, node, extension);
 }
 
 std::string net_node_name(const FidoAddress& dest, const std::string& extension) {
-  return fmt::sprintf("%04.4x%04.4x.%s", dest.net(), dest.node(), extension);
+  // Net and node numbers above 32767 are negative int16_t values, so format
+  // them as unsigned 16-bit values to keep each one at four hex digits.
+  return fmt::sprintf("%04.4x%04.4x.%s", static_cast<uint16_t>(dest.net()),
+                      static_cast<uint16_t>(dest.node()), extension);
 }
 
 std::string flo_name(const FidoAddress& dest, fido_bundle_status_t status) {
@@ -126,8 +132,8 @@ static std::string control_file_extension(fido_bundle_status_t status) {
 
 std::string control_file_name(const wwiv::sdk::fido::FidoAddress& dest,
                               fido_bundle_status_t status) {
-  const auto net = dest.net();
-  const auto node = dest.node();
+  const auto net = static_cast<uint16_t>(dest.net());
+  const auto node = static_cast<uint16_t>(dest.node());
 
   const auto ext = control_file_extension(status);
   return fmt::sprintf("%04.4x%04.4x.%s", net, node, ext);
@@ -294,6 +300,75 @@ std::string FidoToWWIVText(const std::string& ft, bool convert_control_codes) {
   return wt;
 }
 
+/**
+ * Returns true if line is a ^A kludge that belongs in the FTN header.
+ * The trailer kludges ^APATH: and ^AVIA: return false so they stay after
+ * the body.
+ */
+static bool is_header_kludge(std::string_view line) {
+  if (line.empty() || line.front() != '\001') {
+    return false;
+  }
+  // ^APATH: and ^AVIA: belong in the trailer after the origin line.
+  const auto kludge = line.substr(1);
+  return !istarts_with(kludge, "PATH:") && !istarts_with(kludge, "VIA:");
+}
+
+/**
+ * Moves the FTN header control lines to the top of converted text.
+ *
+ * WWIV stores ^D0 kludges wherever they were written, and a locally posted
+ * message has its ^D0PID: (and ^D0MSGID:/^D0REPLY: on a reply) after the
+ * sender, date, RE:, and BY: lines. FTN requires the AREA: line first (for
+ * echomail), then all ^A kludge lines, then the message body. Keep any
+ * leading AREA: lines first, then the ^A lines in their original order, then
+ * everything else in its original order. SEEN-BY: lines are not moved, so
+ * they stay after the body. The trailer kludges ^APATH: and ^AVIA: are not
+ * header kludges either, so they also stay after the body.
+ */
+static std::string move_ftn_header_lines_to_top(const std::string& ft) {
+  const auto ends_with_cr = !ft.empty() && ft.back() == '\r';
+  auto lines = SplitString(ft, "\r", false);
+  if (ends_with_cr && !lines.empty() && lines.back().empty()) {
+    // SplitString reports the text after the final CR as an empty line.
+    lines.pop_back();
+  }
+
+  std::vector<std::string> area_lines;
+  std::vector<std::string> kludge_lines;
+  std::vector<std::string> body_lines;
+  auto in_leading_area = true;
+  for (const auto& line : lines) {
+    if (in_leading_area && line.starts_with("AREA:")) {
+      area_lines.push_back(line);
+      continue;
+    }
+    // An AREA: line is only an FTN header when it leads the text, so any
+    // other line, including a kludge, ends the leading AREA: lines.
+    in_leading_area = false;
+    if (is_header_kludge(line)) {
+      kludge_lines.push_back(line);
+    } else {
+      body_lines.push_back(line);
+    }
+  }
+  if (kludge_lines.empty() && area_lines.empty()) {
+    return ft;
+  }
+
+  std::string result;
+  for (const auto* group : {&area_lines, &kludge_lines, &body_lines}) {
+    for (const auto& line : *group) {
+      result.append(line).push_back('\r');
+    }
+  }
+  if (!ends_with_cr && !result.empty()) {
+    // The original text did not end with a CR (a trailing soft wrap).
+    result.pop_back();
+  }
+  return result;
+}
+
 std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& opts) {
   auto temp = wt;
   // Fido Text is CR, not CRLF, so remove the LFs
@@ -349,11 +424,17 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
       //                is exactly 2 chars long?
       continue;
     }
+    auto hyphen_wrapped = false;
     if (line.back() == 0x01 /* CA */) {
       // A line ending in ^A means it soft-wrapped.
       line.pop_back();
+      // FSED marks a soft wrap after an in-word hyphen ("well-" / "known")
+      // with ^C^F just before the ^A. Drop the mark and join the next line
+      // directly instead of writing a CR inside the word.
+      hyphen_wrapped = msgapi::strip_hyphen_wrap_marker(line);
     }
-    if (line.front() == 0x02 /* CB */) {
+    // Popping the ^A (and a hyphen-wrap mark) can leave the line empty.
+    if (!line.empty() && line.front() == 0x02 /* CB */) {
       // Starting with CB is centered. Let's just strip it.
       line = line.substr(1);
     }
@@ -393,9 +474,11 @@ std::string WWIVToFidoText(const std::string& wt, const wwiv_to_fido_options& op
       }
       out << c;
     }
-    out << "\r";
+    if (!hyphen_wrapped) {
+      out << "\r";
+    }
   }
-  return out.str();
+  return move_ftn_header_lines_to_top(out.str());
 }
 
 std::optional<FidoAddress> get_address_from_single_line(const std::string& line) {

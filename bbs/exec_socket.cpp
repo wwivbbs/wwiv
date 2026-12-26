@@ -118,7 +118,8 @@ ExecSocket::ExecSocket(const std::filesystem::path& dir, uint16_t port, exec_soc
     my_addr.sin_family = AF_INET;
     my_addr.sin_port = htons(port);
     memset(&(my_addr.sin_zero), 0, 8);
-    my_addr.sin_addr.s_addr = INADDR_ANY;
+    // The door is a local process, so only listen on loopback.
+    my_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
     if (bind(server_socket_, reinterpret_cast<sockaddr*>(&my_addr), sizeof(my_addr)) == -1) {
       // throw socket_error(msg);
@@ -156,20 +157,39 @@ ExecSocket::~ExecSocket() {
 
 std::optional<int> ExecSocket::accept() {
   VLOG(1) << "ExecSocket::accept()";
-  struct timeval tv;
-  fd_set rfds;
-  FD_ZERO(&rfds);
-  FD_SET(server_socket_, &rfds);
-
-  tv.tv_sec = 20; // 10 seconds
-  tv.tv_usec = 0;
-  
-  if (const auto res = select(server_socket_ + 1, &rfds, nullptr, nullptr, &tv); res > 0) {
-    if (client_socket_ = ::accept(server_socket_, nullptr, nullptr); client_socket_ > 0) {
-      SetBlockingMode(client_socket_, false);
-      VLOG(1) << "Accepted: ";
-      return {client_socket_};
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  for (;;) {
+    const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
+        deadline - std::chrono::steady_clock::now());
+    if (remaining.count() <= 0) {
+      break;
     }
+    struct timeval tv;
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(server_socket_, &rfds);
+    tv.tv_sec = static_cast<long>(remaining.count() / 1000000);
+    tv.tv_usec = static_cast<long>(remaining.count() % 1000000);
+
+    if (select(server_socket_ + 1, &rfds, nullptr, nullptr, &tv) <= 0) {
+      break;
+    }
+    struct sockaddr_in peer {};
+    socklen_t len = sizeof(peer);
+    const auto sock = ::accept(server_socket_, reinterpret_cast<sockaddr*>(&peer), &len);
+    if (sock == INVALID_SOCKET) {
+      break;
+    }
+    // Only the local door may connect; keep waiting for it otherwise.
+    if (type_ == exec_socket_type_t::port && (ntohl(peer.sin_addr.s_addr) >> 24) != 127) {
+      LOG(WARNING) << "Rejected a connection to the door socket from a non-loopback address";
+      closesocket(sock);
+      continue;
+    }
+    client_socket_ = sock;
+    SetBlockingMode(client_socket_, false);
+    VLOG(1) << "Accepted: ";
+    return {client_socket_};
   }
   LOG(ERROR) << "accept error";
   return std::nullopt;

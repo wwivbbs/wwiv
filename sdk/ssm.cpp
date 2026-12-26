@@ -60,7 +60,10 @@ bool SSM::send_remote(const Network& net, uint16_t system_number, uint32_t from_
   nh.method = 0;
   const auto packet_filename = FilePath(net.dir, "p0.net");
   File file(packet_filename);
-  file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+  if (const auto r = file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile); !r) {
+    LOG(ERROR) << "Unable to open " << file << ": " << r.error().message();
+    return false;
+  }
   file.Seek(0L, File::Whence::end);
   file.Write(&nh, sizeof(net_header_rec));
   file.Write(text.c_str(), nh.length);

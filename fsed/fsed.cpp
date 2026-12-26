@@ -98,8 +98,8 @@ bool fsed(Context& ctx, std::vector<std::string>& lin, int maxli, MessageEditorD
 
   FsedModel ed(maxli);
   for (auto l : lin) {
-    const auto wrapped = !l.empty() && l.back() == '\x1';
-    ed.emplace_back(line_t{ wrapped, l });
+    auto line = line_from_saved_text(l);
+    ed.emplace_back(std::move(line));
   }
   if (!fsed(ctx, ed, data, file)) {
     return false;

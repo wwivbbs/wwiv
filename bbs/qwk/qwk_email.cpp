@@ -41,98 +41,32 @@ namespace wwiv::bbs::qwk {
 using namespace core;
 using namespace sdk::msgapi;
 
-void qwk_remove_email() {
-  a()->emchg_ = false;
-
-  std::vector<tmpmailrec> mloc;
-  auto f(OpenEmailFile(true));
-
-  if (!f->IsOpen()) {
-    return;
+void qwk_remove_email(MailList& mail) {
+  for (auto i = 0; i < mail.size() && !a()->sess().hangup(); i++) {
+    mail.Delete(i);
   }
-
-  const auto mfl = f->length() / sizeof(mailrec);
-  uint8_t mw = 0;
-
-  mailrec m{};
-  for (unsigned long i = 0; (i < mfl) && (mw < MAXMAIL); i++) {
-    f->Seek(i * sizeof(mailrec), File::Whence::begin);
-    f->Read(&m, sizeof(mailrec));
-    if (m.tosys == 0 && m.touser == a()->sess().user_num()) {
-      tmpmailrec r{};
-      r.index = static_cast<int16_t>(i);
-      r.fromsys = m.fromsys;
-      r.fromuser = m.fromuser;
-      r.daten = m.daten;
-      r.msg = m.msg;
-      mloc.emplace_back(r);
-      mw++;
-    }
-  }
-  a()->user()->data.waiting = mw;
-
-  if (mloc.empty()) {
-    return;
-  }
-
-  auto curmail = 0;
-  auto done = false;
-  do {
-    delmail(*f, stl::at(mloc, curmail).index);
-
-    ++curmail;
-    if (curmail >= mw) {
-      done = true;
-    }
-
-  } while (!a()->sess().hangup() && !done);
 }
 
-void qwk_gather_email(qwk_state* qwk_info) {
-  mailrec m{};
-  postrec junk{};
-
-  a()->emchg_ = false;
-  std::vector<tmpmailrec> mloc;
-
-  auto f(OpenEmailFile(false));
-  if (!f->IsOpen()) {
+MailList qwk_gather_email(qwk_state* qwk_info) {
+  MailList mail;
+  if (!mail.Load(a()->sess().user_num())) {
     bout.nl(2);
     bout.outstr("No mail file exists!");
     bout.nl();
-    return;
+    return mail;
   }
-  const auto mfl = static_cast<int>(f->length() / sizeof(mailrec));
-  uint8_t mw = 0;
-  for (auto i = 0; i < mfl && mw < MAXMAIL; i++) {
-    f->Seek(static_cast<File::size_type>(i) * sizeof(mailrec), File::Whence::begin);
-    f->Read(&m, sizeof(mailrec));
-    if (m.tosys == 0 && m.touser == a()->sess().user_num()) {
-      tmpmailrec r{};
-      r.index = static_cast<int16_t>(i);
-      r.fromsys = m.fromsys;
-      r.fromuser = m.fromuser;
-      r.daten = m.daten;
-      r.msg = m.msg;
-      mloc.emplace_back(r);
-      mw++;
-    }
-  }
-  f->Close();
-  a()->user()->data.waiting = mw;
+  a()->user()->email_waiting(mail.size());
 
-  if (mw == 0) {
+  if (mail.empty()) {
     bout.nl();
     bout.outstr("You have no mail.");
     bout.nl();
-    return;
+    return mail;
   }
 
   bout.ansic(7);
   bout.outstr("Gathering Email");
 
-  auto curmail = 0;
-  auto done = false;
   qwk_info->in_email = true;
   const auto index_filemode = File::modeReadWrite | File::modeAppend | File::modeBinary | File::modeCreateFile;
 
@@ -145,8 +79,17 @@ void qwk_gather_email(qwk_state* qwk_info) {
   qwk_info->zero = 
       std::make_unique<DataFile<qwk_index>>(zero_filename, index_filemode);
 
-  do {
-    read_same_email(mloc, mw, curmail, m, false, 0);
+  for (auto curmail = 0; curmail < mail.size() && !a()->sess().hangup(); curmail++) {
+    if (qwk_info->abort) {
+      // The packet can't take any more, but the user may still download it. Don't delete the rest.
+      mail.drop(curmail);
+      continue;
+    }
+    mailrec m{};
+    if (!mail.read(curmail, m)) {
+      // Another node deleted it, or it can't be opened. Either way, it won't be deleted later.
+      continue;
+    }
 
     strupr(m.title);
     strncpy(qwk_info->email_title, stripcolors(m.title), 25);
@@ -163,24 +106,24 @@ void qwk_gather_email(qwk_state* qwk_info) {
     set_net_num(network_number_from(&m));
 
     // Hope this isn't killed in the future
+    postrec junk{};
     strcpy(junk.title, m.title);
     junk.anony = m.anony;
-    junk.status = m.status;
+    // The status of mail has other bits than that of a post, so put_in_qwk would skip multi-mail.
+    junk.status = 0;
     junk.ownersys = m.fromsys;
     junk.owneruser = m.fromuser;
     junk.daten = m.daten;
     junk.msg = m.msg;
 
-    put_in_qwk(&junk, "email", curmail, qwk_info);
-
-    ++curmail;
-    if (curmail >= mw) {
-      done = true;
+    if (!put_in_qwk(&junk, "email", curmail, qwk_info)) {
+      // Don't delete it later.
+      mail.drop(curmail);
     }
-
-  } while (!a()->sess().hangup() && !done);
+  }
 
   qwk_info->in_email = false;
+  return mail;
 }
 
 void qwk_email_text(const char* text, char* title, char* to) {
@@ -228,6 +171,10 @@ void qwk_email_text(const char* text, char* title, char* to) {
     }
 
     if (!un && !sy) {
+      return;
+    }
+    if (!ok_to_mail(un, sy, false)) {
+      bout.pausescr();
       return;
     }
 
@@ -282,7 +229,10 @@ void qwk_email_text(const char* text, char* title, char* to) {
     email.set_from_system(a()->current_net().sysnum);
     email.forwarded_code = 0;
     email.from_network_number = a()->net_num();
-    sendout_email(email);
+    if (!sendout_email(email) || sy != 0) {
+      // Only local mail keeps using the text. A network mail has its text in the packet.
+      remove_link(&msg, "email");
+    }
   }
 }
 

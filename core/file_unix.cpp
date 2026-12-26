@@ -24,12 +24,13 @@
 namespace wwiv {
 namespace core {
 
-const int File::shareDenyReadWrite = S_IWRITE;
-const int File::shareDenyWrite = 0;
-const int File::shareDenyRead = S_IREAD;
-const int File::shareDenyNone = 0;
+const File::Share File::shareDenyReadWrite = static_cast<File::Share>(S_IWRITE);
+const File::Share File::shareDenyWrite = static_cast<File::Share>(0);
+const File::Share File::shareDenyRead = static_cast<File::Share>(S_IREAD);
+const File::Share File::shareDenyNone = static_cast<File::Share>(0);
 
-const int File::permReadWrite = O_RDWR;
+// Owner read and write, for chmod.
+const int File::permReadWrite = S_IRUSR | S_IWUSR;
 
 const char File::pathSeparatorChar = '/';
 

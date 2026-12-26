@@ -124,10 +124,11 @@ Contact::~Contact() {
   }
 }
 
-static void fixup_long(daten_t& f) {
+// Takes and returns the value rather than a reference: the fields are in a packed struct.
+static daten_t fixup_long(daten_t f) {
   if (f == 0) {
     // Don't fixup empty dates.
-    return;
+    return f;
   }
   const auto now = daten_t_now();
   if (f > now) {
@@ -139,11 +140,12 @@ static void fixup_long(daten_t& f) {
   if (f + (SECONDS_PER_DAY * 30L) < now) {
     f = 0; // now - (SECONDS_PER_DAY * 30L);
   }
+  return f;
 }
 
 void NetworkContact::fixup() {
-  fixup_long(ncr_.ncr.lastcontactsent);
-  fixup_long(ncr_.ncr.lasttry);
+  ncr_.ncr.lastcontactsent = fixup_long(ncr_.ncr.lastcontactsent);
+  ncr_.ncr.lasttry = fixup_long(ncr_.ncr.lasttry);
 }
 
 void NetworkContact::AddContact(const wwiv::core::DateTime& t) {

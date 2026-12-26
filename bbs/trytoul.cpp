@@ -300,7 +300,6 @@ static int try_to_ul_wh(const std::string& orig_file_name) {
       t2u_error(file_name, "Failed upload event");
       return 1;
     }
-    file.Open(File::modeBinary | File::modeReadOnly);
   }
   f.set_numbytes(static_cast<int>(file.length()));
   file.Close();

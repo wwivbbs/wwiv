@@ -131,3 +131,31 @@ TEST_F(NetworkFTest, RemoveFidoAddr_UserNumberNeedsSpace) {
   EXPECT_EQ(remove_fido_addr("Digital Man#1"), "Digital Man#1");
   EXPECT_EQ(remove_fido_addr("Digital Man #1 (21:1/183)"), "Digital Man");
 }
+
+TEST_F(NetworkFTest, StripLeadingAreaLines_SameTag) {
+  EXPECT_EQ(strip_leading_area_lines("AREA:WEATHER\r\001PID: WWIV 5.10\rHello\r"),
+            "\001PID: WWIV 5.10\rHello\r");
+}
+
+// A message imported under one echo tag can go out on a sub whose subtype
+// differs, so the stored AREA: line is removed whatever tag it has.
+TEST_F(NetworkFTest, StripLeadingAreaLines_DifferentTag) {
+  EXPECT_EQ(strip_leading_area_lines("AREA:OTHERNET.WEATHER\r\001MSGID: 1:2/3 00aa00bb\rHello\r"),
+            "\001MSGID: 1:2/3 00aa00bb\rHello\r");
+  EXPECT_EQ(strip_leading_area_lines("area:lower.case\rHello\r"), "Hello\r");
+}
+
+TEST_F(NetworkFTest, StripLeadingAreaLines_Multiple) {
+  EXPECT_EQ(strip_leading_area_lines("AREA:ONE\rAREA:TWO\r\001PID: WWIV 5.10\rHello\r"),
+            "\001PID: WWIV 5.10\rHello\r");
+  EXPECT_EQ(strip_leading_area_lines("AREA:ONLY"), "");
+}
+
+// Only leading AREA: lines are FTN headers. Text without one, and an AREA:
+// line in the body, is left alone.
+TEST_F(NetworkFTest, StripLeadingAreaLines_LeavesOtherText) {
+  EXPECT_EQ(strip_leading_area_lines("\001PID: WWIV 5.10\rHello\r"), "\001PID: WWIV 5.10\rHello\r");
+  EXPECT_EQ(strip_leading_area_lines("Hello\rAREA: 51 is classified\r"),
+            "Hello\rAREA: 51 is classified\r");
+  EXPECT_EQ(strip_leading_area_lines(""), "");
+}

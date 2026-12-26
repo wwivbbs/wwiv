@@ -265,6 +265,7 @@ std::string Input::Input1(const std::string& orig_text, int max_length, bool ins
   const Cell unknown{CellKind::text, '\0'};
   std::vector<Cell> drawn(width, auto_mpl ? unknown : Cell{});
 
+  ScopeExit clear_has_typed([this] { has_typed_ = false; });
   bout.SavePosition();
   auto redraw = [&] {
     auto first = -1;
@@ -363,6 +364,7 @@ std::string Input::Input1(const std::string& orig_text, int max_length, bool ins
       }
       break;
     }
+    has_typed_ = !ed.text().empty();
     bus().invoke<CheckForHangupEvent>();
   } while (!done && !sess().hangup());
 
@@ -390,6 +392,7 @@ void Input::input1(char* out_text, int max_length, InputMode lc, bool crend, boo
     bout.mpl(max_length);
   }
 
+  ScopeExit clear_has_typed([this] { has_typed_ = false; });
   auto curpos = 0, in_ansi = 0;
   auto done = false;
 
@@ -518,6 +521,7 @@ void Input::input1(char* out_text, int max_length, InputMode lc, bool crend, boo
     if (in_ansi == 3) {
       in_ansi = 0;
     }
+    has_typed_ = curpos != 0;
   }
   if (sess().hangup()) {
     out_text[0] = '\0';
@@ -526,7 +530,11 @@ void Input::input1(char* out_text, int max_length, InputMode lc, bool crend, boo
 
 // private
 std::string Input::input_password_minimal(int max_length) {
-  const char mask_char = okansi(user()) ? '\xFE' : 'X';
+  // The CP437 square (0xFE) used to be the ANSI mask, but UTF-8 terminals
+  // such as xterm.js drop that byte without moving the cursor, so each
+  // Backspace then erased one cell left of the field, into the prompt.
+  // '*' is a single cell on both CP437 and UTF-8 terminals.
+  const char mask_char = okansi(user()) ? '*' : 'X';
   std::string pw;
   bout.mpl(max_length);
 

@@ -90,6 +90,24 @@ std::optional<arcrec> find_arcrec(const std::vector<arcrec>& arcs,
 std::optional<arcrec> find_arcrec(const std::vector<arcrec> arcs, const std::filesystem::path& path,
                                   const std::string& default_ext);
 
+/**
+ * Returns the arcrec whose extension field matches the archiver type (for example
+ * "ZIP" or "ARC"), or std::nullopt if no record matches.  The comparison ignores case.
+ * Unlike find_arcrec(), type is an archiver type, not a file path, and no file is opened.
+ */
+std::optional<arcrec> find_arcrec_by_type(const std::vector<arcrec>& arcs, const std::string& type);
+
+/**
+ * Returns the arcrec whose extension field matches the archiver type (for example
+ * "ZIP" or "ARC").  If type is blank or no record matches, returns the arcrec for
+ * default_type instead, or std::nullopt if that does not match either.
+ *
+ * This is used for outbound FTN bundles, where the per-node Compression setting names
+ * the archiver type to use.
+ */
+std::optional<arcrec> find_arcrec_by_type(const std::vector<arcrec>& arcs, const std::string& type,
+                                          const std::string& default_type);
+
 } // namespace wwiv::sdk::files
 
 #endif

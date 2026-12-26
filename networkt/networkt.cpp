@@ -78,6 +78,13 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
       continue;
     }
     auto t = ot.value();
+    // The file name comes from a TIC received over the network, so only accept a
+    // plain file name. Otherwise a crafted name such as ../../etc/passwd could
+    // make networkt move a file from outside the TIC directory into a file area.
+    if (!files::IsValidTicFileName(t.file)) {
+      LOG(ERROR) << "Invalid file name in tic file: " << f.name << "; file: " << t.file;
+      continue;
+    }
     if (!t.IsValid()) {
       continue;
     }
@@ -96,22 +103,42 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
       LOG(INFO) << "------------------------------------------------------------------------------";
       first = false;
     }
+    // Use t.file, not r, because r is the lower-cased, unaligned filename, and the
+    // file in the TIC directory keeps the exact case from the TIC.
+    const auto src = FilePath(ftn_directories.tic_dir(), t.file);
+    // f.name is the name of the TIC file
+    const auto tic = FilePath(ftn_directories.tic_dir(), f.name);
     files::FileName fn(t.file);
     auto op = fa->FindFile(fn);
     files::FileRecord r;
     r.set_filename(fn);
     r.set_description(t.desc);
     r.set_extended_description(!t.ldesc.empty());
+    // t.size(), t.date(), and the timestamp below may read src from disk, so
+    // compute them before src is moved out of the TIC directory.
     r.set_numbytes(t.size());
     r.set_date(t.date());
     r.set_uploaded_by("WWIV Tic Processor");
-    const auto actual_t = File::last_write_time(FilePath(ftn_directories.tic_dir(), r));
+    const auto actual_t = File::last_write_time(src);
     r.set_actual_date(DateTime::from_time_t(actual_t));
     const auto ext_desc = JoinStrings(t.ldesc, "\r\n");
+    const auto dest = FilePath(d.path, r);
 
-    if (!net.fido.process_tic) {
-      LOG(INFO) << "Skipping processing file. process_tic is not enabled. file: " << t.file;
-      continue;
+    // Transfer the file before changing the file area, so a failed copy or move
+    // does not leave a record for a file that never arrived.
+    if (save_tic_files) {
+      LOG(INFO) << "Not moving file, just copy, --save_tic_files == true";
+      if (!File::Copy(src, dest)) {
+        LOG(ERROR) << "Unable to copy file: " << src.string() << " to: " << dest.string();
+        continue;
+      }
+    } else {
+      LOG(INFO) << "Moving file to: " << dest.string();
+      if (!File::Move(src, dest)) {
+        // Keep the TIC file so the file is retried on the next run.
+        LOG(ERROR) << "Unable to move file: " << src.string() << " to: " << dest.string();
+        continue;
+      }
     }
 
     if (op.has_value()) {
@@ -127,10 +154,12 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
         LOG(ERROR) << "Error adding file: " << r;
         continue;
       }
-      if (!fa->Save()) {
-        LOG(ERROR) << "Error saving file area: " << d.filename;
-        continue;
-      }
+    }
+    // UpdateFile, like AddFile, only changes the in-memory file area, so save it
+    // here for both new and updated files.
+    if (!fa->Save()) {
+      LOG(ERROR) << "Error saving file area: " << d.filename;
+      continue;
     }
     // Display information about the file;
     LOG(INFO) << "Area Name  : " << t.area;
@@ -143,21 +172,9 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
       LOG(INFO) << "    " << l;
     }
     LOG(INFO) << "------------------------------------------------------------------------------";
-    // Use t.file not r here since r will be the unaligned and lower-case filename,
-    // and we have to match the exact case specified. So use t.file.
-    const auto src = FilePath(ftn_directories.tic_dir(), t.file);
-    // f.name is the name of the TIC file
-    const auto tic = FilePath(ftn_directories.tic_dir(), f.name);
-    const auto dest = FilePath(d.path, r);
-    if (save_tic_files) {
-      LOG(INFO) << "Not moving file, just copy, --save_tic_files == true";
-      File::Copy(src, dest);
-    } else {
-      LOG(INFO) << "Moving file to: " << dest.string();
-      File::Move(src, dest);
-      if (!skip_delete) {
-        File::Remove(tic);
-      }
+    // Only remove the TIC file after the file area has been saved.
+    if (!save_tic_files && !skip_delete) {
+      File::Remove(tic);
     }
   }
   return true;

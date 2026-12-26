@@ -49,6 +49,9 @@ struct Type2MessageData {
   std::string from_sys_loc;
 
   std::string title;
+  // Who verified the source of this mail, or empty if nobody did.  It has its own field since
+  // the sender picks the title.
+  std::string source_verified;
   std::set<MessageFlags> flags;
   int message_number{0};
   int total_messages{0};

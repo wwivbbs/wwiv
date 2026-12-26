@@ -43,10 +43,12 @@
 #include "sdk/net/binkp.h"
 #include "sdk/net/net.h"
 #include "sdk/net/networks.h"
+#include "sdk/net/packets.h"
 #include "sdk/net/callout.h"
 #include "sdk/net/callouts.h"
 #include "sdk/net/contact.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -370,9 +372,9 @@ void gate_msg(net_header_rec* nh, char* messageText, int nNetNumber,
 
   auto* original_text = messageText;
   messageText += strlen(original_text) + 1;
-  auto ntl = static_cast<uint16_t>(nh->length - strlen(original_text) - 1);
+  auto ntl = static_cast<uint32_t>(nh->length - strlen(original_text) - 1);
   auto* ss = strchr(messageText, '\r');
-  if (ss && (ss - messageText < 200) && (ss - messageText < ntl)) {
+  if (ss && (ss - messageText < 200) && (static_cast<uint32_t>(ss - messageText) < ntl)) {
     // The name comes from the incoming network message, so it is handled as
     // a std::string rather than in fixed size buffers.
     const std::string nm(messageText, ss - messageText);
@@ -381,7 +383,7 @@ void gate_msg(net_header_rec* nh, char* messageText, int nNetNumber,
       ss++;
     }
     nh->length -= static_cast<uint32_t>(ss - messageText);
-    ntl = ntl - static_cast<uint16_t>(ss - messageText);
+    ntl -= static_cast<uint32_t>(ss - messageText);
     messageText = ss;
 
     const auto from_this_system = !from_net || nh->fromsys == from_net->sysnum;
@@ -392,6 +394,15 @@ void gate_msg(net_header_rec* nh, char* messageText, int nNetNumber,
     nh->length += size_as<uint32_t>(newname);
     if (nh->main_type == main_type_email_name || nh->main_type == main_type_new_post) {
       nh->length += size_as<uint32_t>(subtype_or_author) + 1;
+    }
+    // The name can be longer than the one it replaces, which can make a post
+    // that was already cut to fit too long again.
+    if (to_net.type == network_type_t::wwivnet && nh->length > kMaxNetworkPacketLength) {
+      const auto excess = std::min(ntl, nh->length - kMaxNetworkPacketLength);
+      LOG(WARNING) << "Gated message truncated by " << excess
+                   << " bytes for network: " << to_net.name;
+      ntl -= excess;
+      nh->length -= excess;
     }
     const auto packet_filename = FilePath(to_net.dir, StrCat("p1", a()->network_extension()));
     File file(packet_filename);
@@ -414,6 +425,8 @@ void gate_msg(net_header_rec* nh, char* messageText, int nNetNumber,
       file.Write(newname.data(), newname.size());
       file.Write(messageText, ntl);
       file.Close();
+      // Make the packet visible to networkc now instead of at logoff.
+      flush_bbs_instance_file(packet_filename);
     }
   }
 }

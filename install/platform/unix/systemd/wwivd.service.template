@@ -7,6 +7,9 @@ ExecStart=${WWIV_DIR}/wwivd
 # caller off, and waits for them. Anything still running when wwivd exits
 # is then killed.
 KillMode=mixed
+# systemd kills everything if stopping takes longer than this. It has to be at
+# least "Shutdown Wait" in wwivconfig (30 seconds unless changed) plus 20.
+TimeoutStopSec=90
 EnvironmentFile=/etc/wwiv/config
 [Install]
 WantedBy=multi-user.target

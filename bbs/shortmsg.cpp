@@ -28,6 +28,7 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "sdk/filenames.h"
+#include "sdk/net/packets.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 
@@ -149,11 +150,16 @@ static void SendRemoteShortMessage(int user_num, int system_num, const std::stri
   nh.length = wwiv::stl::size_int(msg);
   nh.method = 0;
   File file(FilePath(net.dir, StrCat("p0", a()->network_extension())));
-  file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+  if (const auto r = file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile); !r) {
+    LOG(ERROR) << "Unable to open " << file << ": " << r.error().message();
+    return;
+  }
   file.Seek(0L, File::Whence::end);
   file.Write(&nh, sizeof(net_header_rec));
   file.Write(msg.c_str(), msg.size());
   file.Close();
+  // Make the packet visible to networkc now instead of at logoff.
+  flush_bbs_instance_file(file.full_pathname());
 }
 
 ssm::~ssm() {

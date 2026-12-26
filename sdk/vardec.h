@@ -567,7 +567,8 @@ struct messagerec {
 struct source_verified_message_t {
   // network number for the message
   uint8_t net_number;
-  // Type for a verified message. (same as minor type)
+  // Type for a verified message: net_header_rec.method, which is 1 for the NC and 256 + the group
+  // number for a GC.
   uint16_t source_verified_type;
 };
 

@@ -29,6 +29,9 @@ bool iscan1(int si);
 int iscan(int b);
 postrec* get_post(int mn);
 void delete_message(int mn);
+// Deletes post p from the current sub, looking for it from *msgnum, which is set to its
+// number. The sub must not be open. Returns false, deleting nothing, if p isn't there.
+[[nodiscard]] bool delete_post(int* msgnum, const postrec& p);
 void write_post(int mn, postrec * pp);
 void add_post(postrec * pp);
 void resynch(int *msgnum, postrec * pp);

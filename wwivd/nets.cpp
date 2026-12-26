@@ -103,7 +103,7 @@ static void one_net_ftn_callout(const Config& config, const Network& net, const 
       last_contact[net.uuid.empty() ? StrCat("name:", net.name) : net.uuid.to_string()];
 
   for (const auto& [address, node_config] : callout.node_configs_map()) {
-    if (sessions.stopping()) {
+    if (sessions.draining()) {
       return;
     }
     const auto& callout_config = node_config.callout_config;
@@ -139,7 +139,7 @@ static void one_net_wwivnet_callout(const Network& net, const wwivd_config_t& c,
   Contact contact(net);
   const Callout callout(net, 0);
   for (const auto& kv : callout.callout_config()) {
-    if (sessions.stopping()) {
+    if (sessions.draining()) {
       return;
     }
     VLOG(2) << "one_net_wwivnet_callout: node @" << kv.first;

@@ -23,10 +23,17 @@ namespace wwiv::wwivd {
 
 // Lock-free atomics, so the handlers may touch them.
 static std::atomic<bool> exit_requested{false};
+static std::atomic<int> exit_count{0};
 static std::atomic<bool> reload_requested{false};
-static_assert(std::atomic<bool>::is_always_lock_free);
+static_assert(std::atomic<bool>::is_always_lock_free && std::atomic<int>::is_always_lock_free);
 
-bool request_exit() noexcept { return exit_requested.exchange(true); }
+int request_exit() noexcept {
+  const auto before = exit_count.fetch_add(1);
+  exit_requested.store(true);
+  return before;
+}
+
+bool exit_now_requested() noexcept { return exit_count.load() > 1; }
 
 std::atomic<bool>& exit_flag() noexcept { return exit_requested; }
 

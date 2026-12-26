@@ -17,6 +17,7 @@
 /**************************************************************************/
 #include "sdk/files/file_record.h"
 
+#include "core/cp437.h"
 #include "core/datetime.h"
 #include "core/file.h"
 #include "core/strings.h"
@@ -246,20 +247,35 @@ std::string FileRecord::unaligned_filename() const {
   return unalign(u_.filename);
 }
 
+// The path for a filename from a file area record. On Windows the BBS sets
+// the C locale to UTF-8, and std::filesystem then decodes narrow strings as
+// UTF-8 and throws std::system_error ("No mapping for the Unicode character
+// exists...") on any byte that isn't valid UTF-8. Names in .dir files come
+// from DOS-era BBSes and damaged records, so a name that isn't UTF-8 is read
+// as CP437 instead of ending the session (#1869). Elsewhere paths are bytes.
+static std::filesystem::path filename_to_path(const std::string& name) {
+#ifdef _WIN32
+  if (!is_valid_utf8(name)) {
+    return {cp437_to_utf8w(name)};
+  }
+#endif
+  return {name};
+}
+
 std::filesystem::path FilePath(const std::filesystem::path& directory_name,
                                    const FileRecord& f) {
   if (directory_name.empty()) {
-    return f.unaligned_filename();
+    return filename_to_path(f.unaligned_filename());
   }
-  return directory_name / f.unaligned_filename();
+  return directory_name / filename_to_path(f.unaligned_filename());
 }
 
 std::filesystem::path FilePath(const std::filesystem::path& directory_name,
                                    const FileName& f) {
   if (directory_name.empty()) {
-    return f.unaligned_filename();
+    return filename_to_path(f.unaligned_filename());
   }
-  return directory_name / f.unaligned_filename();
+  return directory_name / filename_to_path(f.unaligned_filename());
 }
 
 std::ostream& operator<<(std::ostream& os, const FileName& f) {

@@ -35,6 +35,10 @@ static constexpr int32_t GAT_NUMBER_ELEMENTS = 2048;
 static constexpr int32_t GAT_SECTION_SIZE = GAT_NUMBER_ELEMENTS * sizeof(gati_t);
 static constexpr int32_t MSG_BLOCK_SIZE = 512;
 static constexpr int32_t GATSECLEN = GAT_SECTION_SIZE + GAT_NUMBER_ELEMENTS * MSG_BLOCK_SIZE;
+// The most sections a text file can have.
+static constexpr int32_t GAT_MAX_SECTIONS = 1024;
+// Marks the last block of a message in the GAT.
+static constexpr gati_t GAT_LAST_BLOCK = 0xffff;
 static constexpr uint8_t STORAGE_TYPE = 2;
 
 

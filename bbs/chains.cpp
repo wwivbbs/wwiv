@@ -246,11 +246,15 @@ void run_chain(const chain_t& c, int chain_num) {
   sysoplog(fmt::format("!Ran \"{}\"", c.description));
   a()->user()->chains_run(a()->user()->chains_run() + 1);
 #ifdef _WIN32
-  ScopeExit at_exit;
-  if (c.local_console_cp437) {
+  const auto cp437 = c.local_console_cp437;
+  if (cp437) {
     set_wwiv_codepage(wwiv_codepage_t::cp437);
-    at_exit.swap([] { set_wwiv_codepage(wwiv_codepage_t::utf8); });
   }
+  auto at_exit = finally([cp437] {
+    if (cp437) {
+      set_wwiv_codepage(wwiv_codepage_t::utf8);
+    }
+  });
 #endif
   wwiv::bbs::CommandLine cl(c.filename);
   cl.args(create_chain_file(), std::to_string(a()->modem_speed_),

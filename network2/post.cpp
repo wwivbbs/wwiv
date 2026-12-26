@@ -130,12 +130,15 @@ static bool attempt_auto_add(Context& context, const ParsedNetPacketText& ppt) {
 // SUBTYPE<nul>TITLE<nul>SENDER_NAME<cr / lf>DATE_STRING<cr / lf>MESSAGE_TEXT.
 inbound_post_t handle_inbound_post(Context& context, NetPacket& p) {
 
-  ScopeExit at_exit;
+  const auto verbose = VLOG_IS_ON(1);
+  auto at_exit = finally([verbose] {
+    if (verbose) {
+      LOG(INFO) << "==============================================================";
+    }
+  });
 
   auto ppt = ParsedNetPacketText::FromNetPacket(p);
-  if (VLOG_IS_ON(1)) {
-    at_exit.swap(
-        [] { LOG(INFO) << "=============================================================="; });
+  if (verbose) {
     VLOG(1) << "==============================================================";
     VLOG(1) << "  Processing New Post on subtype: " << ppt.subtype();
     VLOG(1) << "  Title:   " << ppt.title();
@@ -150,6 +153,11 @@ inbound_post_t handle_inbound_post(Context& context, NetPacket& p) {
   if (!found && can_auto_add) {
     LOG(INFO) << "      Attempting to auto add area: " << ppt.subtype();
     found = attempt_auto_add(context, ppt);
+    if (found) {
+      // attempt_auto_add added the sub to context.subs, but `sub` is still
+      // the empty default, so look it up again to get the new sub's filename.
+      found = find_sub(context.subs, context.network_number, ppt.subtype(), sub);
+    }
     if (found) {
       // Log that we added this both in log file and netdat.
       const auto msg = fmt::format("Auto added sub for type: '{}'", ppt.subtype());
@@ -191,7 +199,8 @@ inbound_post_t handle_inbound_post(Context& context, NetPacket& p) {
   }
 
   if (area->Exists(p.nh.daten, ppt.title(), p.nh.fromsys, p.nh.fromuser)) {
-    const auto msg = fmt::format("Discarding Duplicate Message on sub: {}; daten: {}; title: {}", ppt.subtype(),  p.nh.daten, ppt.title());
+    const daten_t daten = p.nh.daten;
+    const auto msg = fmt::format("Discarding Duplicate Message on sub: {}; daten: {}; title: {}", ppt.subtype(), daten, ppt.title());
     context.netdat().add_message(NetDat::netdat_msgtype_t::normal, msg);
     LOG(INFO) << msg;
     // Handled by discarding it, and it isn't sent on: whoever sent it to us

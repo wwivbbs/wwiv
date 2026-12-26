@@ -233,7 +233,7 @@ std::string IniFile::full_pathname() const noexcept {
   std::vector<int> out;
   out.reserve(list.size());
   for (const auto& i : list) {
-    out.push_back(wwiv::strings::to_number<long>(i));
+    out.push_back(wwiv::strings::to_number<int>(i));
   }
   return out;
 } 

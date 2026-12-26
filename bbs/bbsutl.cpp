@@ -352,9 +352,3 @@ int check_ansi() {
 std::string YesNoString(bool bYesNo) {
   return bYesNo ? "Yes" : "No";
 }
-
-void *BbsAllocA(size_t size) {
-  auto* p = calloc(size + 1, 1);
-  CHECK_NOTNULL(p);
-  return p;
-}

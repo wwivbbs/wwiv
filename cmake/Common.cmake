@@ -10,7 +10,6 @@ set (CMAKE_CXX_STANDARD 23)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(WWIV_BUILD_TESTS "Build WWIV test programs" ON)
-option(WWIV_SSH_CRYPTLIB "Include support for SSH using Cryptlib" ON)
 # Packaging is OFF by default so developer builds skip it. Release builds turn
 # both on: the *-release presets and builds/jenkins/wwiv/build* (used by CI).
 option(WWIV_INSTALL "Create install packages for both zip files and binaries." OFF)
@@ -142,6 +141,28 @@ if( NOT CMAKE_BUILD_TYPE )
 endif()
 message(VERBOSE "CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 
+# libstdc++'s cheap precondition checks in Debug builds: bounds on operator[],
+# front(), back() and similar. They don't change the ABI, so libraries built
+# without them still link.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_definitions($<$<CONFIG:Debug>:_GLIBCXX_ASSERTIONS>)
+endif()
+
+# Sanitizers for every target, such as "address;undefined" (see the linux-asan
+# preset). Any error they find stops the program, so tests fail on it.
+set(WWIV_SANITIZERS "" CACHE STRING
+    "Sanitizers to build with, such as address;undefined (GCC and Clang only)")
+if(WWIV_SANITIZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR "WWIV_SANITIZERS needs GCC or Clang")
+  endif()
+  list(JOIN WWIV_SANITIZERS "," WWIV_SANITIZE_FLAG)
+  message(STATUS "Building with -fsanitize=${WWIV_SANITIZE_FLAG}")
+  add_compile_options(-fsanitize=${WWIV_SANITIZE_FLAG} -fno-sanitize-recover=all
+                      -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${WWIV_SANITIZE_FLAG})
+endif()
+
 
 macro(set_max_warnings target)
   if(UNIX) 
@@ -211,17 +232,9 @@ function(wwiv_copy_runtime_dlls target)
   if (NOT WIN32)
     return()
   endif()
-  if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.21")
-    set(dlls "$<TARGET_RUNTIME_DLLS:${target}>")
-  elseif (TARGET cryptlib)
-    # Older CMake has no $<TARGET_RUNTIME_DLLS>; cryptlib is the one we need.
-    set(dlls "$<TARGET_FILE:cryptlib>")
-  else()
-    return()
-  endif()
   add_custom_command(
     TARGET ${target} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${dlls} "$<TARGET_FILE_DIR:${target}>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_RUNTIME_DLLS:${target}>" "$<TARGET_FILE_DIR:${target}>"
     COMMAND_EXPAND_LISTS
     COMMENT "Copying runtime DLLs next to ${target}"
   )

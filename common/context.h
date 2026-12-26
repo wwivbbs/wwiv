@@ -158,6 +158,9 @@ public:
   void disable_pause(bool b) { disable_pause_ = b; }
   [[nodiscard]] bool scanned_files() const noexcept { return scanned_files_; }
   void scanned_files(bool b) { scanned_files_ = b; }
+  // Time the user started the most recent all-dirs new file scan this session.
+  [[nodiscard]] daten_t nscan_scanned_daten() const noexcept { return nscan_scanned_daten_; }
+  void nscan_scanned_daten(daten_t d) { nscan_scanned_daten_ = d; }
   
   // qsc is the qscan pointer. The 1st 4 bytes are the sysop sub number.
   uint32_t* qsc{nullptr};
@@ -304,6 +307,7 @@ private:
   bool disable_conf_{false};
   bool disable_pause_{false};
   bool scanned_files_{false};
+  daten_t nscan_scanned_daten_{0};
   bool hangup_{false};
   int num_screen_lines_{25};
   chatting_t chatting_{chatting_t::none};

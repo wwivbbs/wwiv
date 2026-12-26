@@ -92,7 +92,7 @@ WatchedSocket Sessions::watch(SocketHandle sock) {
   }
   std::lock_guard lock(mu_);
   sockets_.insert(sock.get());
-  if (phase_ != phase_t::running) {
+  if (phase_ >= phase_t::hanging_up) {
     shutdown_socket(sock.get());
   }
   return {this, std::move(sock)};
@@ -116,6 +116,7 @@ child_id_t Sessions::add_child(child_process_t child, std::string what) {
   children_.push_back({child, id, std::move(what), std::chrono::steady_clock::now()});
   switch (phase_) {
   case phase_t::running:
+  case phase_t::draining:
     break;
   case phase_t::hanging_up:
     HangupChild(child);
@@ -166,9 +167,25 @@ bool HangupWatchdog::caller_gone() {
   return sessions_->kill_child(child_);
 }
 
-bool Sessions::stopping() const {
+void Sessions::drain() {
+  std::lock_guard lock(mu_);
+  if (phase_ != phase_t::running) {
+    return;
+  }
+  phase_ = phase_t::draining;
+  for (auto& t : threads_) {
+    t.thread.request_stop();
+  }
+}
+
+bool Sessions::draining() const {
   std::lock_guard lock(mu_);
   return phase_ != phase_t::running;
+}
+
+bool Sessions::stopping() const {
+  std::lock_guard lock(mu_);
+  return phase_ >= phase_t::hanging_up;
 }
 
 void Sessions::finished(thread_t& t) {
@@ -187,7 +204,7 @@ void Sessions::prune_locked() {
 
 void Sessions::stop() {
   std::unique_lock lock(mu_);
-  if (phase_ == phase_t::running) {
+  if (phase_ < phase_t::hanging_up) {
     phase_ = phase_t::hanging_up;
     LOG(INFO) << "Hanging up " << sockets_.size() << " connection(s) and " << children_.size()
               << " child process(es).";

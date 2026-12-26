@@ -87,9 +87,6 @@ function(wwiv_setup_fast_linker)
     message(STATUS "Linker: using the linker already configured")
     return()
   endif()
-  if (CMAKE_VERSION VERSION_LESS 3.18)
-    return()
-  endif()
 
   include(CheckLinkerFlag)
   # check_linker_flag links a test program, so this only picks a linker the

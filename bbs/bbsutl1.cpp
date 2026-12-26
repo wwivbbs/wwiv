@@ -51,45 +51,6 @@ using namespace wwiv::sdk;
 using namespace wwiv::sdk::net;
 using namespace wwiv::strings;
 
-static const size_t MAX_CONF_LINE = 4096;
-
-
-/*
- * Returns number of "words" in a specified string, using a specified set
- * of characters as delimiters.
- */
-static int wordcount(const std::string& instr, const char* delimstr) {
-  char szTempBuffer[MAX_CONF_LINE];
-  auto i = 0;
-
-  to_char_array(szTempBuffer, instr);
-  for (auto* s = strtok(szTempBuffer, delimstr); s; s = strtok(nullptr, delimstr)) {
-    i++;
-  }
-  return i;
-}
-
-/*
- * Returns pointer to string representing the nth "word" of a string, using
- * a specified set of characters as delimiters.
- */
-static std::string extractword(int ww, const std::string& instr, const char* delimstr) {
-  char buffer[MAX_CONF_LINE];
-  auto i = 0;
-
-  if (!ww) {
-    return {};
-  }
-
-  to_char_array(buffer, instr);
-  for (auto* s = strtok(buffer, delimstr); s && i++ < ww; s = strtok(nullptr, delimstr)) {
-    if (i == ww) {
-      return std::string(s);
-    }
-  }
-  return {};
-}
-
 /**
  * Filters networks by viability.
  *
@@ -390,16 +351,16 @@ bool play_sdf(const std::string& sound_filename, bool abortable) {
     if (abortable && bin.bkbhit()) {
       break;
     }
-    const auto nw = wordcount(soundLine, DELIMS_WHITE);
-    if (nw >= 2) {
-      const auto freq = to_number<int>(extractword(1, soundLine, DELIMS_WHITE));
-      auto dur = to_number<int>(extractword(2, soundLine, DELIMS_WHITE));
+    const auto words = SplitString(soundLine, DELIMS_WHITE);
+    if (words.size() >= 2) {
+      const auto freq = to_number<int>(words[0]);
+      const auto dur = to_number<int>(words[1]);
 
       // only play if freq and duration > 0
       if (freq > 0 && dur > 0) {
         auto pause_delay = 0;
-        if (nw > 2) {
-          pause_delay = to_number<int>(extractword(3, soundLine, DELIMS_WHITE));
+        if (words.size() > 2) {
+          pause_delay = to_number<int>(words[2]);
         }
         sound(freq, milliseconds(dur));
         if (pause_delay > 0) {
