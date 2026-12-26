@@ -97,8 +97,8 @@ TEST_F(WarnAndWaitTest, NobodyOnline) {
 
 // The node is sent an instance message, and wwivd goes on as soon as it exits.
 TEST_F(WarnAndWaitTest, NodeIsTold) {
-  start_node(fmt::format("until [ -e '{}' ]; do sleep 0.05; done",
-                         (scratch() / "msg0.json").string()));
+  start_node(fmt::format("until ls '{}'/msg*.json >/dev/null 2>&1; do sleep 0.05; done",
+                         scratch().string()));
   EXPECT_LT(wait(), 4s);
   EXPECT_EQ(0u, sessions_.children());
   const auto messages = read_all_instance_messages(config_, 1);
