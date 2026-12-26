@@ -151,7 +151,7 @@ IOSSH::IOSSH(SOCKET ssh_socket, Key& key)
     ssh_socket_ = INVALID_SOCKET;
     return;
   }
-  io_.reset(new RemoteSocketIO(plain_socket_, false));
+  io_.reset(new RemoteSocketIO(plain_socket_, false, false));
   RemoteInfo& info = remote_info();
   info.username = session_.GetAndClearRemoteUserName();
   info.password = session_.GetAndClearRemotePassword();
@@ -292,6 +292,13 @@ unsigned int IOSSH::GetHandle() const {
 unsigned int IOSSH::GetDoorHandle() const {
   if (!initialized_) return false;
   return io_->GetDoorHandle();
+}
+
+void IOSSH::set_binary_mode(bool b) {
+  RemoteIO::set_binary_mode(b);
+  if (io_) {
+    io_->set_binary_mode(b);
+  }
 }
 
 } // namespace wwiv::bbs
