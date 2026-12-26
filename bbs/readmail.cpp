@@ -55,10 +55,12 @@
 #include "local_io/keycodes.h"
 #include "local_io/wconstants.h"
 #include "sdk/filenames.h"
-#include "sdk/names.h"
-#include "sdk/status.h"
+#include "sdk/msgapi/email_attachments.h"
+#include "sdk/msgapi/email_wwiv.h"
 #include "sdk/msgapi/message_utils_wwiv.h"
+#include "sdk/names.h"
 #include "sdk/net/networks.h"
+#include "sdk/status.h"
 
 #include <cstdint>
 #include <memory>
@@ -74,153 +76,140 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 // Implementation
-static bool same_email(tmpmailrec& tm, const mailrec& m) {
-  if (tm.fromsys != m.fromsys || tm.fromuser != m.fromuser || m.tosys != 0 ||
-      m.touser != a()->sess().user_num() || tm.daten != m.daten || tm.index == -1 ||
-      memcmp(&tm.msg, &m.msg, sizeof(messagerec)) != 0) {
+
+bool MailList::Load(int user_number) {
+  mail_.clear();
+  const auto email = OpenEmailApi();
+  if (!email) {
     return false;
+  }
+  const auto num_records = email->number_of_email_records();
+  for (auto i = 0; i < num_records && size() < MAXMAIL; i++) {
+    mailrec m{};
+    if (email->read_email_header(i, m) && m.tosys == 0 && m.touser == user_number) {
+      mail_.push_back({i, m});
+    }
   }
   return true;
 }
 
-static void purgemail(std::vector<tmpmailrec>& mloc, int mw, int* curmail, mailrec* m1, slrec* sl) {
-  mailrec m{};
+bool MailList::find(WWIVEmail& email, entry_t& e) {
+  if (email.reread_email_header(e.recno, e.m)) {
+    return true;
+  }
+  const auto num_records = email.number_of_email_records();
+  for (auto i = 0; i < num_records; i++) {
+    if (email.reread_email_header(i, e.m)) {
+      e.recno = i;
+      return true;
+    }
+  }
+  e.recno = -1;
+  return false;
+}
 
-  if (m1->anony & anony_sender && (sl->ability & ability_read_email_anony) == 0) {
+bool MailList::read(int num, mailrec& m) {
+  auto& e = at(mail_, num);
+  if (e.recno < 0) {
+    return false;
+  }
+  const auto email = OpenEmailApi();
+  if (!email) {
+    // Treat it as gone from now on, so that mail nobody could read isn't deleted later.
+    e.recno = -1;
+    return false;
+  }
+  if (!find(*email, e)) {
+    return false;
+  }
+  m = e.m;
+  return true;
+}
+
+bool MailList::add_status(int num, uint8_t status) {
+  auto& e = at(mail_, num);
+  if (e.recno < 0) {
+    return false;
+  }
+  const auto email = OpenEmailApi();
+  return email && find(*email, e) && email->add_status(e.recno, e.m, status);
+}
+
+bool MailList::Delete(int num) {
+  auto& e = at(mail_, num);
+  if (e.recno < 0) {
+    return false;
+  }
+  const auto email = OpenEmailApi();
+  if (!email || !find(*email, e) || !email->DeleteMessage(e.recno)) {
+    return false;
+  }
+  e.recno = -1;
+  // DeleteMessage only updates the user's record on disk.
+  if (e.m.touser == a()->sess().user_num() && a()->user()->email_waiting() > 0) {
+    a()->user()->email_waiting(a()->user()->email_waiting() - 1);
+  }
+  return true;
+}
+
+static void delete_attachment(daten_t daten, bool ask) {
+  const auto fsr = EmailAttachments(a()->config()->datadir()).Remove(daten);
+  if (!fsr) {
+    return;
+  }
+  if (ask && so()) {
+    bout.outstr("|#5Delete attached file? ");
+    if (!bin.yesno()) {
+      bout.print("\r\nOrphaned attach '{}' remains in '{}'\r\n", fsr->filename,
+                 a()->GetAttachmentDirectory());
+      bout.pausescr();
+      return;
+    }
+  }
+  File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr->filename));
+}
+
+// Deletes the mail and its attached file.
+static bool delete_mail(MailList& mail, int num, const mailrec& m, bool ask_about_file) {
+  if (!mail.Delete(num)) {
+    bout.outstr("\r\n|#6Unable to delete the mail.\r\n");
+    return false;
+  }
+  if (m.status & status_file) {
+    delete_attachment(m.daten, ask_about_file);
+  }
+  return true;
+}
+
+static void purgemail(MailList& mail, int& curmail, const mailrec& m1, const slrec& sl) {
+  if (m1.anony & anony_sender && (sl.ability & ability_read_email_anony) == 0) {
     bout.outstr("|#5Delete all mail to you from this user? ");
   } else {
     bout.outstr("|#5Delete all mail to you from ");
-    if (m1->fromsys) {
-      bout.print("#{} @{}? ", m1->fromuser, m1->fromsys);
+    if (m1.fromsys) {
+      bout.print("#{} @{}? ", m1.fromuser, m1.fromsys);
     } else {
-      if (m1->fromuser == 65535) {
+      if (m1.fromuser == 65535) {
         bout.outstr("Networks? ");
       } else {
-        bout.print("#{}? ", m1->fromuser);
+        bout.print("#{}? ", m1.fromuser);
       }
     }
   }
-  if (bin.yesno()) {
-    auto pFileEmail(OpenEmailFile(true));
-    if (!pFileEmail->IsOpen()) {
-      return;
-    }
-    for (int i = 0; i < mw; i++) {
-      if (mloc[i].index >= 0) {
-        pFileEmail->Seek(mloc[i].index * sizeof(mailrec), File::Whence::begin);
-        pFileEmail->Read(&m, sizeof(mailrec));
-        if (same_email(mloc[i], m)) {
-          if (m.fromuser == m1->fromuser && m.fromsys == m1->fromsys) {
-            bout.print("Deleting mail msg #{}\r\n", i + 1);
-            delmail(*pFileEmail, mloc[i].index);
-            mloc[i].index = -1;
-            if (*curmail == i) {
-              ++(*curmail);
-            }
-          }
-        }
-      } else {
-        if (*curmail == i) {
-          ++(*curmail);
-        }
-      }
-    }
-    pFileEmail->Close();
+  if (!bin.yesno()) {
+    return;
   }
-}
-
-static void resynch_email(std::vector<tmpmailrec>& mloc, int mw, int rec, mailrec* m, bool del,
-                          uint16_t stat) {
-  int i;
-  mailrec m1{};
-
-  auto pFileEmail(OpenEmailFile(del || stat));
-  if (pFileEmail->IsOpen()) {
-    const auto mfl = static_cast<File::size_type>(pFileEmail->length() / sizeof(mailrec));
-
-    for (i = 0; i < mw; i++) {
-      if (mloc[i].index >= 0) {
-        mloc[i].index = -2;
-      }
+  for (auto i = 0; i < mail.size(); i++) {
+    mailrec m{};
+    auto gone = !mail.read(i, m);
+    if (!gone && m.fromuser == m1.fromuser && m.fromsys == m1.fromsys) {
+      bout.print("Deleting mail msg #{}\r\n", i + 1);
+      gone = delete_mail(mail, i, m, false);
     }
-
-    int mp = 0;
-
-    for (i = 0; i < mfl; i++) {
-      pFileEmail->Seek(i * sizeof(mailrec), File::Whence::begin);
-      pFileEmail->Read(&m1, sizeof(mailrec));
-
-      if (m1.tosys == 0 && m1.touser == a()->sess().user_num()) {
-        for (int i1 = mp; i1 < mw; i1++) {
-          if (same_email(mloc[i1], m1)) {
-            mloc[i1].index = static_cast<int16_t>(i);
-            mp = i1 + 1;
-            if (i1 == rec) {
-              *m = m1;
-            }
-            break;
-          }
-        }
-      }
+    if (gone && curmail == i) {
+      ++curmail;
     }
-
-    for (i = 0; i < mw; i++) {
-      if (mloc[i].index == -2) {
-        mloc[i].index = -1;
-      }
-    }
-
-    if (stat && !del && (mloc[rec].index >= 0)) {
-      m->status |= stat;
-      pFileEmail->Seek(mloc[rec].index * sizeof(mailrec), File::Whence::begin);
-      pFileEmail->Write(m, sizeof(mailrec));
-    }
-    if (del && (mloc[rec].index >= 0)) {
-      delmail(*pFileEmail, mloc[rec].index);
-      mloc[rec].index = -1;
-    }
-    pFileEmail->Close();
-  } else {
-    mloc[rec].index = -1;
   }
-}
-
-// used in qwk1.cpp
-bool read_same_email(std::vector<tmpmailrec>& mloc, int mw, int rec, mailrec& m, bool del,
-                     uint16_t stat) {
-  if (at(mloc, rec).index < 0) {
-    return false;
-  }
-
-  auto file = OpenEmailFile(del || stat);
-  if (!file->IsOpen()) {
-    LOG(ERROR) << "read_same_email: Failed to open email file.";
-    return false;
-  }
-  file->Seek(mloc[rec].index * sizeof(mailrec), File::Whence::begin);
-  file->Read(&m, sizeof(mailrec));
-
-  if (!same_email(mloc[rec], m)) {
-    file->Close();
-    a()->status_manager()->reload_status();
-    if (a()->emchg_) {
-      resynch_email(mloc, mw, rec, &m, del, stat);
-    } else {
-      mloc[rec].index = -1;
-    }
-  } else {
-    if (stat && !del && mloc[rec].index >= 0) {
-      m.status |= stat;
-      file->Seek(mloc[rec].index * sizeof(mailrec), File::Whence::begin);
-      file->Write(&m, sizeof(mailrec));
-    }
-    if (del) {
-      delmail(*file, mloc[rec].index);
-      mloc[rec].index = -1;
-    }
-    file->Close();
-  }
-  return mloc[rec].index != -1;
 }
 
 static void add_netsubscriber(const Network& net, int network_number, int system_number) {
@@ -274,40 +263,6 @@ static void add_netsubscriber(const Network& net, int network_number, int system
   }
 }
 
-void delete_attachment(unsigned long daten, int forceit) {
-  filestatusrec fsr{};
-
-  auto found = false;
-  File fileAttach(FilePath(a()->config()->datadir(), ATTACH_DAT));
-  if (fileAttach.Open(File::modeBinary | File::modeReadWrite)) {
-    auto l = fileAttach.Read(&fsr, sizeof(fsr));
-    while (l > 0 && !found) {
-      if (daten == static_cast<unsigned long>(fsr.id)) {
-        found = true;
-        fsr.id = 0;
-        fileAttach.Seek(static_cast<long>(sizeof(filestatusrec)) * -1L, File::Whence::current);
-        fileAttach.Write(&fsr, sizeof(filestatusrec));
-        auto delfile = true;
-        if (!forceit) {
-          if (so()) {
-            bout.outstr("|#5Delete attached file? ");
-            delfile = bin.yesno();
-          }
-        }
-        if (delfile) {
-          File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr.filename));
-        } else {
-          bout.print("\r\nOrphaned attach '{}' remains in '{}'\r\n", fsr.filename, a()->GetAttachmentDirectory());
-          bout.pausescr();
-        }
-      } else {
-        l = fileAttach.Read(&fsr, sizeof(filestatusrec));
-      }
-    }
-    fileAttach.Close();
-  }
-}
-
 static std::string from_name(const mailrec& m, const Network& net, const slrec& sl, int nn) {
   if (m.anony & anony_sender && (sl.ability & ability_read_email_anony) == 0) {
     return ">UNKNOWN<";
@@ -346,6 +301,10 @@ static std::string from_name(const mailrec& m, const Network& net, const slrec& 
 
 static std::tuple<Network, int> network_and_num(const mailrec& m) {
   Network net{};
+  if (m.fromsys == 0 && a()->nets().empty()) {
+    // Local mail doesn't need a network.
+    return std::make_tuple(net, 0);
+  }
   auto nn = network_number_from(&m);
   if (nn < a()->nets().size()) {
     net = a()->nets()[nn];
@@ -358,6 +317,120 @@ static std::tuple<Network, int> network_and_num(const mailrec& m) {
   return std::make_tuple(net, nn);
 }
 
+// The short message that tells the sender that their mail was read.
+static std::string read_your_mail_message(const mailrec& m) {
+  std::string name = a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
+  if (m.fromsys != 0) {
+    name = StrCat(a()->network_name(), ": ", name);
+  }
+  if (m.anony & anony_receiver) {
+    name = ">UNKNOWN<";
+  }
+  return StrCat(name, " read your mail on ", fulldate());
+}
+
+// Returns true if the mail was forwarded.
+static bool forward_mail(MailList& mail, int curmail, mailrec& m, int nn) {
+  bout.outstr("|#2Forward to: ");
+  auto [un, sn] = parse_email_info(fixup_user_entered_email(bin.input(75)));
+  if (!un && !sn) {
+    return false;
+  }
+  if (ForwardMessage(&un, &sn)) {
+    bout.outstr("Mail forwarded.\r\n");
+  }
+  if (un == a()->sess().user_num() && sn == 0 && !cs()) {
+    bout.outstr("Can't forward to yourself.\r\n");
+    un = 0;
+  }
+  if (!un && !sn) {
+    return false;
+  }
+  std::string fwd_email_name;
+  if (sn) {
+    if (sn == 1 && un == 0 && a()->current_net().type == network_type_t::internet) {
+      fwd_email_name = a()->net_email_name;
+    } else {
+      const auto netname = size_int(a()->nets()) > 1 ? a()->network_name() : "";
+      fwd_email_name = username_system_net_as_string(un, a()->net_email_name, sn, netname);
+    }
+  } else {
+    set_net_num(nn);
+    fwd_email_name = a()->names()->UserName(un, a()->current_net().sysnum);
+  }
+  if (!ok_to_mail(un, sn, false)) {
+    return false;
+  }
+  bout.print("|#5Forward to {}? ", fwd_email_name);
+  if (!bin.yesno()) {
+    return false;
+  }
+  if (!mail.read(curmail, m)) {
+    bout.outstr("\r\nMail got deleted.\r\n\n");
+    return false;
+  }
+  bout.outstr("|#5Delete this message? ");
+  const auto delete_original = bin.yesno();
+  const auto fwd_user_name =
+      a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
+  // The forwarded mail always gets its own copy of the text. The original isn't changed, and is
+  // deleted only once the forward has been sent.
+  auto copy = m.msg;
+  auto o = readfile(&m.msg, "email");
+  if (o) {
+    auto& text = o.value();
+    while (!text.empty() && text.back() == wwiv::local::io::CZ) {
+      text.pop_back();
+    }
+    text += fmt::format("\r\nForwarded to {} from {}.\r\n", fwd_email_name, fwd_user_name);
+    text.push_back(wwiv::local::io::CZ);
+  }
+  if (!o || !savefile(o.value(), &copy, "email")) {
+    bout.outstr("|#6Unable to copy the message, so it was not forwarded.\r\n");
+    return false;
+  }
+
+  const auto net_num = a()->net_num();
+  bout.outstr("Forwarding: ");
+  ::EmailData email;
+  email.title = m.title;
+  email.msg = &copy;
+  email.anony = m.anony;
+  email.user_number = un;
+  email.system_number = sn;
+  email.an = true;
+  email.forwarded_code = delete_original ? 1 : 0; // this looks totally wrong to me...
+  email.silent_mode = false;
+  email.from_network_number = net_num;
+  if (nn == net_num) {
+    email.from_user = m.fromuser;
+    email.from_system = m.fromsys ? m.fromsys : a()->current_net().sysnum;
+  } else {
+    email.set_from_user(a()->sess().user_num());
+    email.from_system = a()->current_net().sysnum;
+  }
+  const auto sent = sendout_email(email);
+  if (!sent || sn != 0) {
+    // Only a local mail keeps using the copy. A network mail has its text in the packet.
+    remove_link(&copy, "email");
+  }
+  if (!sent) {
+    bout.outstr("|#6The mail was not forwarded.\r\n");
+    return false;
+  }
+  if (delete_original) {
+    delete_mail(mail, curmail, m, true);
+  }
+  if (!(m.status & status_source_verified) && nn != 255) {
+    set_net_num(nn);
+    const auto net = a()->current_net();
+    ssm(m.fromuser, m.fromsys, &net)
+        << StrCat(fwd_user_name, " forwarded your mail to ", fwd_email_name);
+    set_net_num(net_num);
+  }
+  return true;
+}
+
 void readmail(bool newmail_only) {
   int i1, curmail = 0;
   bool done;
@@ -365,54 +438,34 @@ void readmail(bool newmail_only) {
   char ch;
   filestatusrec fsr{};
 
-  a()->emchg_ = false;
-
   bool next = false, abort = false;
-  std::vector<tmpmailrec> mloc;
   write_inst(INST_LOC_RMAIL, 0, INST_FLAGS_NONE);
   auto sl = a()->config()->sl(a()->sess().effective_sl());
-  auto mw = 0;
-  {
-    auto file(OpenEmailFile(false));
-    if (!file->IsOpen()) {
-      bout.outstr("\r\n\nNo mail file exists!\r\n\n");
-      return;
-    }
-    auto mfl = static_cast<File::size_type>(file->length() / sizeof(mailrec));
-    for (int i = 0; i < mfl && mw < MAXMAIL; i++) {
-      file->Seek(i * sizeof(mailrec), File::Whence::begin);
-      file->Read(&m, sizeof(mailrec));
-      if (m.tosys == 0 && m.touser == a()->sess().user_num()) {
-        tmpmailrec r = {};
-        r.index = static_cast<int16_t>(i);
-        r.fromsys = m.fromsys;
-        r.fromuser = m.fromuser;
-        r.daten = m.daten;
-        r.msg = m.msg;
-        mloc.emplace_back(r);
-        mw++;
-      }
-    }
-    file->Close();
+  MailList mail;
+  if (!mail.Load(a()->sess().user_num())) {
+    bout.outstr("\r\n\nNo mail file exists!\r\n\n");
+    return;
   }
+  const auto mw = mail.size();
   a()->user()->email_waiting(mw);
-  if (mloc.empty()) {
+  if (mail.empty()) {
     bout.outstr("\r\n\n|#3You have no mail.\r\n\n");
     return;
   }
-  if (mloc.size() == 1) {
-    curmail = 0;
-  } else {
+  if (mw > 1) {
+    auto first_new = -1;
     bout.outstr("\r\n\n|#2You have mail from:\r\n");
     std::string box = okansi() ? "\xDA\xC0\xBF\xD9\xC4\xB3" : "++++-|";
 //   0  upperleft 1 lowerleft 2 upperright 3 lowerright 4 = - 5 = |"
     bout.print("|#7\xDA{}\xBF\r\n", std::string(a()->user()->screen_width() - 3, box[4]));
     for (auto i = 0; i < mw && !abort; i++) {
-      if (!read_same_email(mloc, mw, i, m, false, 0)) {
+      if (!mail.read(i, m)) {
         continue;
       }
+      if (!(m.status & status_seen) && first_new < 0) {
+        first_new = i;
+      }
       if (newmail_only && (m.status & status_seen)) {
-        ++curmail;
         continue;
       }
 
@@ -427,19 +480,18 @@ void readmail(bool newmail_only) {
 //    bout.print("|#9{}\r\n", std::string(a()->user()->screen_width() - 1, '-'));
     bout.outstr("|#9(|#2Q|#9=|#2Quit|#9, |#2Enter|#9=|#2First Message|#9) \r\n");
     bout.outstr("|#9Enter message number: ");
-    const auto res = bin.input_number_hotkey(curmail + 1, {'Q'}, curmail + 1, mw, true);
+    if (newmail_only && first_new >= 0) {
+      curmail = first_new;
+    }
+    const auto res = bin.input_number_hotkey(curmail + 1, {'Q'}, 1, mw, true);
     if (res.key == 'Q') {
       // input_number_hotkey() does not echo the hotkey or move to a new line,
       // so end the prompt line before returning to the menu.
       bout.nl();
       return;
     }
-    if (res.num > 0 && !newmail_only) {
-      if (res.num <= mw) {
-        curmail = res.num - 1;
-      } else {
-        curmail = 0;
-      }
+    if (res.num > 0 && res.num <= mw) {
+      curmail = static_cast<int>(res.num) - 1;
     }
   }
   done = false;
@@ -447,13 +499,12 @@ void readmail(bool newmail_only) {
   do {
     bool okmail;
     auto attach_exists = false;
-    auto found = false;
     abort = false;
     bout.nl(2);
     next = false;
 
-    if (std::string title = m.title; !read_same_email(mloc, mw, curmail, m, false, 0)) {
-      title += ">>> MAIL DELETED <<<";
+    if (std::string title = m.title; !mail.read(curmail, m)) {
+      bout.outstr(">>> MAIL DELETED <<<");
       okmail = false;
       bout.nl(3);
     } else {
@@ -516,39 +567,25 @@ void readmail(bool newmail_only) {
           int fake_msgno = -1;
           display_type2_message(fake_msgno, msg, &next);
           if (!(m.status & status_seen)) {
-            read_same_email(mloc, mw, curmail, m, false, status_seen);
+            mail.add_status(curmail, status_seen);
           }
         }
       }
-      found = false;
       attach_exists = false;
       if (m.status & status_file) {
-        File fileAttach(FilePath(a()->config()->datadir(), ATTACH_DAT));
-        if (fileAttach.Open(File::modeBinary | File::modeReadOnly)) {
-          auto l1 = fileAttach.Read(&fsr, sizeof(fsr));
-          while (l1 > 0 && !found) {
-            if (m.daten == static_cast<uint32_t>(fsr.id)) {
-              found = true;
-              if (File::Exists(FilePath(a()->GetAttachmentDirectory(), fsr.filename))) {
-                bout.print("'T' to download attached file \"{}\" ({} bytes).\r\n", fsr.filename,
-                           fsr.numbytes);
-                attach_exists = true;
-              } else {
-                bout.print("Attached file \"{} ({} bytes) is missing!\r\n", fsr.filename,
-                           fsr.numbytes);
-              }
-            }
-            if (!found) {
-              l1 = fileAttach.Read(&fsr, sizeof(fsr));
-            }
-          }
-          if (!found) {
-            bout.outstr("File attached but attachment data missing.  Alert sysop!\r\n");
+        if (const auto o = EmailAttachments(a()->config()->datadir()).find(m.daten)) {
+          fsr = *o;
+          if (File::Exists(FilePath(a()->GetAttachmentDirectory(), fsr.filename))) {
+            bout.print("'T' to download attached file \"{}\" ({} bytes).\r\n", fsr.filename,
+                       fsr.numbytes);
+            attach_exists = true;
+          } else {
+            bout.print("Attached file \"{}\" ({} bytes) is missing!\r\n", fsr.filename,
+                       fsr.numbytes);
           }
         } else {
           bout.outstr("File attached but attachment data missing.  Alert sysop!\r\n");
         }
-        fileAttach.Close();
       }
     }
 
@@ -592,14 +629,14 @@ void readmail(bool newmail_only) {
           }
         }
       }
-      if ((m.status & status_file) && found && attach_exists) {
+      if ((m.status & status_file) && attach_exists) {
         if (a()->HasConfigFlag(OP_FLAGS_MAIL_PROMPT)) {
           bout.outstr("\b\b|#7{|#1T|#7} |#2: |#0");
         }
         allowable += "T";
       }
       ch = onek(allowable);
-      if (okmail && !read_same_email(mloc, mw, curmail, m, false, 0)) {
+      if (okmail && !mail.read(curmail, m)) {
         bout.outstr("\r\nMail got deleted.\r\n\n");
         ch = 'R';
       }
@@ -646,7 +683,7 @@ void readmail(bool newmail_only) {
           const auto gfilesdir = a()->config()->gfilesdir().string();
           show_files("*.frm", gfilesdir.c_str());
           bout.outstr("|#2Which form letter: ");
-          auto user_input = bin.input(8, true);
+          const auto user_input = bin.input_filename("", 8);
           if (user_input.empty()) {
             break;
           }
@@ -666,23 +703,10 @@ void readmail(bool newmail_only) {
                         static_cast<long>(a()->user()->email_sent()) +
                         static_cast<long>(a()->user()->email_net());
             if (num_mail != num_mail1) {
-              const auto userandnet =
-                  a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
-              std::string msg;
-              if (m.fromsys != 0) {
-                msg = StrCat(a()->network_name(), ": ", userandnet);
-              } else {
-                msg = userandnet;
-              }
-              if (m.anony & anony_receiver) {
-                msg += ">UNKNOWN<";
-              }
-              msg += " read your mail on ";
-              msg += fulldate();
               if (!(m.status & status_source_verified)) {
-                ssm(m.fromuser, m.fromsys, &net) << msg;
+                ssm(m.fromuser, m.fromsys, &net) << read_your_mail_message(m);
               }
-              read_same_email(mloc, mw, curmail, m, true, 0);
+              delete_mail(mail, curmail, m, false);
               ++curmail;
               if (curmail >= mw) {
                 done = true;
@@ -768,6 +792,7 @@ void readmail(bool newmail_only) {
           if (i != -1) {
             auto o = readfile(&(m.msg), "email");
             if (!o) {
+              tmp_disable_conf(false);
               break;
             }
             const auto& b = o.value();
@@ -829,8 +854,7 @@ void readmail(bool newmail_only) {
             tmp_disable_conf(false);
           }
         } break;
-      case 'D': {
-        std::string message;
+      case 'D':
         if (!okmail) {
           break;
         }
@@ -838,43 +862,25 @@ void readmail(bool newmail_only) {
         if (!bin.noyes()) {
           break;
         }
-        if (m.fromsys != 0) {
-          message = StrCat(a()->network_name(), ": ",
-                           a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum));
-        } else {
-          message = a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
-        }
-
-        if (m.anony & anony_receiver) {
-          message = ">UNKNOWN<";
-        }
-
-        message += " read your mail on ";
-        message += fulldate();
         if (!(m.status & status_source_verified) && nn != 255) {
-          ssm(m.fromuser, m.fromsys, &net) << message;
+          ssm(m.fromuser, m.fromsys, &net) << read_your_mail_message(m);
         }
-      } 
-      [[fallthrough]];
+        [[fallthrough]];
       case 'Z':
         if (!okmail) {
           break;
         }
-        read_same_email(mloc, mw, curmail, m, true, 0);
+        delete_mail(mail, curmail, m, false);
         ++curmail;
         if (curmail >= mw) {
           done = true;
-        }
-        found = false;
-        if (m.status & status_file) {
-          delete_attachment(m.daten, 1);
         }
         break;
       case 'P':
         if (!okmail) {
           break;
         }
-        purgemail(mloc, mw, &curmail, &m, &sl);
+        purgemail(mail, curmail, m, sl);
         if (curmail >= mw) {
           done = true;
         }
@@ -899,135 +905,10 @@ void readmail(bool newmail_only) {
           break;
         }
 
-        bout.outstr("|#2Forward to: ");
-        auto user_input = fixup_user_entered_email(bin.input(75));
-        auto [un, sn] = parse_email_info(user_input);
-        if (un || sn) {
-          if (ForwardMessage(&un, &sn)) {
-            bout.outstr("Mail forwarded.\r\n");
-          }
-          if (un == a()->sess().user_num() && sn == 0 && !cs()) {
-            bout.outstr("Can't forward to yourself.\r\n");
-            un = 0;
-          }
-          if (un || sn) {
-            std::string fwd_email_name;
-            if (sn) {
-              if (sn == 1 && un == 0 &&
-                  a()->current_net().type == network_type_t::internet) {
-                fwd_email_name = a()->net_email_name;
-              } else {
-                auto netname = size_int(a()->nets()) > 1 ? a()->network_name() : "";
-                fwd_email_name = username_system_net_as_string(un, a()->net_email_name,
-                                                                sn, netname);
-              }
-            } else {
-              set_net_num(nn);
-              fwd_email_name = a()->names()->UserName(un, a()->current_net().sysnum);
-            }
-            if (ok_to_mail(un, sn, false)) {
-              bout.print("|#5Forward to {}? ", fwd_email_name);
-              if (bin.yesno()) {
-                {
-                  auto file = OpenEmailFile(false);
-                  if (!file->IsOpen()) {
-                    break;
-                  }
-                  file->Seek(mloc[curmail].index * sizeof(mailrec), File::Whence::begin);
-                  file->Read(&m, sizeof(mailrec));
-                }
-                if (!same_email(mloc[curmail], m)) {
-                  bout.outstr("Error, mail moved.\r\n");
-                  break;
-                }
-                bout.outstr("|#5Delete this message? ");
-                const auto delete_original = bin.yesno();
-                const auto fwd_user_name =
-                    a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
-                // The forwarded mail always gets its own copy of the text. The original
-                // isn't changed, and is deleted only once the forward has been sent.
-                auto o = readfile(&(m.msg), "email");
-                if (o) {
-                  auto& text = o.value();
-                  while (!text.empty() && text.back() == wwiv::local::io::CZ) {
-                    text.pop_back();
-                  }
-                  text += fmt::format("\r\nForwarded to {} from {}.\r\n", fwd_email_name,
-                                      fwd_user_name);
-                  text.push_back(wwiv::local::io::CZ);
-                }
-                if (!o || !savefile(o.value(), &(m.msg), "email")) {
-                  bout.outstr("|#6Unable to copy the message, so it was not forwarded.\r\n");
-                  break;
-                }
-                const auto original_daten = m.daten;
-                const auto had_attachment = (m.status & status_file) != 0;
-                m.status |= status_forwarded;
-                m.status |= status_seen;
-
-                auto net_num = a()->net_num();
-                bout.outstr("Forwarding: ");
-                ::EmailData email;
-                email.title = m.title;
-                email.msg = &m.msg;
-                email.anony = m.anony;
-                email.user_number = un;
-                email.system_number = sn;
-                email.an = true;
-                email.forwarded_code = delete_original ? 1 : 0; // this looks totally wrong to me...
-                email.silent_mode = false;
-
-                bool sent;
-                if (nn != 255 && nn == a()->net_num()) {
-                  email.from_user = m.fromuser;
-                  email.from_system = m.fromsys ? m.fromsys : a()->nets()[nn].sysnum;
-                  email.from_network_number = nn;
-                  sent = sendout_email(email);
-                } else {
-                  email.set_from_user(a()->sess().user_num());
-                  email.from_system = a()->current_net().sysnum;
-                  email.from_network_number = a()->net_num();
-                  sent = sendout_email(email);
-                }
-                if (!sent || sn != 0) {
-                  // Only a local mail keeps using the copy. A network mail has its
-                  // text in the packet.
-                  remove_link(&m.msg, "email");
-                }
-                if (!sent) {
-                  bout.outstr("|#6The mail was not forwarded.\r\n");
-                  break;
-                }
-                if (delete_original) {
-                  auto file = OpenEmailFile(true);
-                  if (file->IsOpen()) {
-                    mailrec original{};
-                    file->Seek(mloc[curmail].index * sizeof(mailrec), File::Whence::begin);
-                    file->Read(&original, sizeof(mailrec));
-                    if (same_email(mloc[curmail], original)) {
-                      if (had_attachment) {
-                        delete_attachment(original_daten, 0);
-                      }
-                      delmail(*file, mloc[curmail].index);
-                      a()->user()->email_waiting(a()->user()->email_waiting() - 1);
-                    } else {
-                      LOG(ERROR) << "Forwarded mail moved before the original could be deleted.";
-                    }
-                  }
-                }
-                if (!(m.status & status_source_verified)) {
-                  set_net_num(nn);
-                  net = a()->nets()[nn];
-                  ssm(m.fromuser, m.fromsys, &net)
-                      << StrCat(fwd_user_name, " forwarded your mail to ", fwd_email_name);
-                  set_net_num(net_num);
-                }
-                ++curmail;
-                if (curmail >= mw) {
-                  done = true;
-                }
-              }
-            }
+        if (forward_mail(mail, curmail, m, nn)) {
+          ++curmail;
+          if (curmail >= mw) {
+            done = true;
           }
         }
       } break;
@@ -1076,31 +957,13 @@ void readmail(bool newmail_only) {
                     static_cast<long>(a()->user()->email_net());
         if (ch == 'A' || ch == '@') {
           if (num_mail != num_mail1) {
-            std::string message;
-            const auto name = a()->names()->UserName(a()->sess().user_num(), a()->current_net().sysnum);
-            if (m.fromsys != 0) {
-              message = a()->network_name();
-              message += ": ";
-              message += name;
-            } else {
-              message = name;
-            }
-            if (m.anony & anony_receiver) {
-              message = ">UNKNOWN<";
-            }
-            message += " read your mail on ";
-            message += fulldate();
             if (!(m.status & status_source_verified)) {
-              ssm(m.fromuser, m.fromsys, &net) << message;
+              ssm(m.fromuser, m.fromsys, &net) << read_your_mail_message(m);
             }
-            read_same_email(mloc, mw, curmail, m, true, 0);
+            delete_mail(mail, curmail, m, true);
             ++curmail;
             if (curmail >= mw) {
               done = true;
-            }
-            found = false;
-            if (m.status & status_file) {
-              delete_attachment(m.daten, 0);
             }
           } else {
             bout.outstr("\r\nNo mail sent.\r\n\n");
@@ -1109,7 +972,7 @@ void readmail(bool newmail_only) {
         } else {
           if (num_mail != num_mail1) {
             if (!(m.status & status_replied)) {
-              read_same_email(mloc, mw, curmail, m, false, status_replied);
+              mail.add_status(curmail, status_replied);
             }
             ++curmail;
             if (curmail >= mw) {
@@ -1152,7 +1015,7 @@ void readmail(bool newmail_only) {
         }
       } break;
       case 'Y': // Add from here
-        if (curmail >= 0) {
+        if (okmail) {
           auto o = readfile(&(m.msg), "email");
           if (!o) {
             break;
@@ -1185,21 +1048,18 @@ void readmail(bool newmail_only) {
 }
 
 int check_new_mail(int user_number) {
-  auto new_messages = 0; // number of new mail
-
-  if (auto file(OpenEmailFile(false)); file->Exists() && file->IsOpen()) {
-    const auto mfLength = static_cast<int>(file->length() / sizeof(mailrec));
-    for (auto i = 0; i < mfLength; i++) {
-      mailrec m{};
-      file->Seek(i * sizeof(mailrec), File::Whence::begin);
-      file->Read(&m, sizeof(mailrec));
-      if (m.tosys == 0 && m.touser == user_number) {
-        if (!(m.status & status_seen)) {
-          ++new_messages;
-        }
-      }
+  const auto email = OpenEmailApi();
+  if (!email) {
+    return 0;
+  }
+  auto new_messages = 0;
+  const auto num_records = email->number_of_email_records();
+  for (auto i = 0; i < num_records; i++) {
+    mailrec m{};
+    if (email->read_email_header(i, m) && m.tosys == 0 && m.touser == user_number &&
+        !(m.status & status_seen)) {
+      ++new_messages;
     }
-    file->Close();
   }
   return new_messages;
 }

@@ -189,6 +189,20 @@ TEST_F(EmailTest, SetHasAttachment) {
   EXPECT_EQ(0, saved.status);
 }
 
+TEST_F(EmailTest, AddStatus) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  ASSERT_TRUE(email->add_status(0, m, status_seen));
+  ASSERT_TRUE(email->add_status(0, m, status_replied));
+  EXPECT_EQ(status_seen | status_replied, m.status);
+  mailrec saved{};
+  ASSERT_TRUE(email->read_email_header(0, saved));
+  EXPECT_EQ(m.status, saved.status);
+  ASSERT_TRUE(email->DeleteMessage(0));
+  EXPECT_FALSE(email->add_status(0, m, status_seen));
+}
+
 // New mail uses the record of mail that was deleted.
 TEST_F(EmailTest, SetHasAttachment_OtherMailNow) {
   ASSERT_TRUE(Add(1, 2, "Title", "Text"));

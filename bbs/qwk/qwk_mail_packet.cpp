@@ -179,8 +179,9 @@ void build_qwk_packet() {
 
   qwk_info.abort = false;
 
+  MailList mail;
   if (!a()->user()->data.qwk_dont_scan_mail && !qwk_info.abort) {
-    qwk_gather_email(&qwk_info);
+    mail = qwk_gather_email(&qwk_info);
   }
 
   bin.checka(&qwk_info.abort);
@@ -245,7 +246,8 @@ void build_qwk_packet() {
     }
   }
   if (a()->user()->data.qwk_delete_mail && !qwk_info.abort) {
-    qwk_remove_email();  // Delete email
+    // Only what is in the packet. Other mail may have come in since.
+    qwk_remove_email(mail);
   }
 
   if (save_conf) {
