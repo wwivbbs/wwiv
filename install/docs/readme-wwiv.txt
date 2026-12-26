@@ -353,10 +353,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 * libssh 0.12.2 https://www.libssh.org/ (LGPL 2.1)
 
 Only in builds that use libssh for SSH (WWIV_SSH=libssh). Its source is at
-https://www.libssh.org/files/ and WWIV's is at https://github.com/wwivbbs/wwiv.
+https://www.libssh.org/files/ and the patches that vcpkg applies are at
+https://github.com/microsoft/vcpkg/tree/93ad765c7b66ab9ce97469ec23a90b15c3a14ee5/ports/libssh
+WWIV's source is at https://github.com/wwivbbs/wwiv.
 
-Copyright (c) 2003-2013 Aris Adamantiadis, and the other authors listed
-at https://gitlab.com/libssh/libssh-mirror/-/blob/master/AUTHORS
+Copyright (c) 2003-2026 by Aris Adamantiadis and the libssh team
 
                   GNU LESSER GENERAL PUBLIC LICENSE
                        Version 2.1, February 1999
