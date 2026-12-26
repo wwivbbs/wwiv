@@ -22,6 +22,8 @@
 #include "bbs/application.h"
 #include "bbs/bbs.h"
 #include "bbs/bbsutl.h"
+#include "bbs/chat_config.h"
+#include "bbs/chat_users.h"
 #include "bbs/chat_view.h"
 #include "bbs/instmsg.h"
 #include "bbs/multinst.h"
@@ -43,10 +45,8 @@
 #include "sdk/irc_bridge.h"
 #include "sdk/names.h"
 #include "sdk/user.h"
-#include "sdk/usermanager.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -65,102 +65,6 @@ using namespace wwiv::strings;
 
 namespace {
 
-constexpr int NUM_CHANNELS = 10;
-
-// A channel, and what a user needs to enter it.
-struct ChatChannel {
-  std::string name;
-  int sl{0};
-  // AR letter, or 0 for none.
-  char ar{0};
-  // M, F or A(ll)
-  char sex{0};
-  int min_age{0};
-  int max_age{0};
-  // How much of what's said there to keep.
-  int history_lines{0};
-};
-
-// A command that sends text to the channel, like /wave. Each %s in the text is
-// replaced by the name of the user, then of the recipient.
-struct ChatAction {
-  bool needs_recipient{false};
-  std::string word;
-  // Only the user sees this.
-  std::string to_user;
-  std::string to_others;
-  std::string singular;
-};
-
-struct ChatConfig {
-  explicit ChatConfig(const IniFile& ini);
-
-  // SL needed to enter secured channels and to skip the sex and age checks.
-  int chatop_sl;
-  bool prompt_for_channel;
-  std::array<ChatChannel, NUM_CHANNELS> channels;
-  std::vector<ChatAction> actions;
-};
-
-char first_char(const std::string& s) { return s.empty() ? '\0' : s.front(); }
-
-ChatConfig::ChatConfig(const IniFile& ini)
-    // No user has an SL of 256.
-    : chatop_sl(ini.value<int>("CHATOP_SL", 256)),
-      prompt_for_channel(ini.value<bool>("CH_PROMPT")) {
-  auto num = 0;
-  for (auto& c : channels) {
-    const auto key = StrCat("CH", ++num);
-    c.name = StringTrim(ini.value<std::string>(StrCat(key, "A")));
-    c.sl = ini.value<int>(StrCat(key, "B"));
-    c.ar = first_char(ini.value<std::string>(StrCat(key, "C")));
-    if (c.ar == '0') {
-      c.ar = 0;
-    }
-    c.sex = first_char(ini.value<std::string>(StrCat(key, "D")));
-    c.min_age = ini.value<int>(StrCat(key, "E"));
-    c.max_age = ini.value<int>(StrCat(key, "F"));
-    c.history_lines = chat_history_lines(ini, num);
-  }
-
-  const auto num_actions = ini.value<int>("NUM_ACTIONS");
-  for (auto i = 1; i <= num_actions; i++) {
-    ChatAction action;
-    action.needs_recipient = ini.value<int>(StrCat(i, "A")) != 0;
-    action.word = ini.value<std::string>(StrCat(i, "B"));
-    action.to_user = ini.value<std::string>(StrCat(i, "C"));
-    action.to_others = ini.value<std::string>(StrCat(i, "E"));
-    action.singular = ini.value<std::string>(StrCat(i, "F"));
-    if (!action.word.empty()) {
-      actions.push_back(std::move(action));
-    }
-  }
-}
-
-// Replaces each %s in text with the next one of names. The text comes from
-// chat.ini, so it isn't used as a format string.
-std::string expand_action(std::string_view text, const std::vector<std::string>& names) {
-  std::string out;
-  auto name = names.begin();
-  for (;;) {
-    const auto pos = text.find("%s");
-    out += text.substr(0, pos);
-    if (pos == std::string_view::npos) {
-      return out;
-    }
-    if (name != names.end()) {
-      out += *name++;
-    }
-    text.remove_prefix(pos + 2);
-  }
-}
-
-// Splits off the first word, returning it and what follows it.
-std::pair<std::string, std::string> split_word(const std::string& s) {
-  auto [word, rest] = SplitOnce(StringTrim(s), " ");
-  return {word, StringTrim(rest)};
-}
-
 // How many of the people on IRC to list.
 constexpr size_t MAX_IRC_NICKS_SHOWN = 20;
 
@@ -169,30 +73,11 @@ constexpr size_t MAX_IRC_NICKS_SHOWN = 20;
 constexpr int HISTORY_ON_JOINING = 10;
 constexpr int HISTORY_LINES_SHOWN = 50;
 
-// The longest name that fits in userrec.
-constexpr size_t MAX_NAME_LEN = 30;
-
-constexpr int channel_loc(int channel) { return channel + INST_LOC_CH1 - 1; }
-
-struct OnlineUser {
-  int node;
-  int user_number;
-  std::string name;
-
-  bool SameAs(const OnlineUser& o) const { return node == o.node && user_number == o.user_number; }
-};
-
-// Who a command is for, and the text after the name.
-struct Recipient {
-  OnlineUser user;
-  std::string text;
-};
-
 class ChatRoom {
 public:
   ChatRoom(Application& app, Output& out, Input& in, ChatConfig config, irc_bridge_config_t irc)
       : app_(app), out_(out), in_(in), config_(std::move(config)), irc_(std::move(irc)),
-        view_(std::make_unique<LineChatView>(out, in, app.context().u())) {}
+        users_(app), view_(std::make_unique<LineChatView>(out, in, app.context().u())) {}
 
   void Run();
 
@@ -227,7 +112,6 @@ private:
   bool EnterFirstChannel();
   // Lists the channels and asks for one. Returns 0 if the user doesn't pick one.
   int AskForChannel();
-  std::optional<int> FindChannel(const std::string& text) const;
   bool ChangeChannel(int channel);
   void EnterChannel(int channel);
   bool CanEnter(const ChatChannel& channel) const;
@@ -239,7 +123,7 @@ private:
   void RemoveUnusedLocks() const;
   std::filesystem::path LockFile(int channel) const;
 
-  void Whisper(const OnlineUser& to, const std::string& text);
+  void Whisper(const ChatUser& to, const std::string& text);
   bool HandleAction(const std::string& word, const std::string& args);
   bool RefuseWhilePrivate() const;
   void ShowActionHelp(const ChatAction& action) const;
@@ -260,11 +144,8 @@ private:
   // The user's name, as others see it.
   std::string Name() const { return properize(user().name()); }
 
-  bool Visible(const Instance& ir) const;
-  bool Occupied(int channel) const;
-  std::vector<std::string> NamesIn(int channel) const;
-  std::optional<Recipient> FindRecipient(const std::string& text, bool this_channel) const;
-  std::optional<Recipient> FindNode(int node, bool this_channel) const;
+  // Finds who a command is for. Tells the user if there's no such person.
+  std::optional<ChatRecipient> FindRecipient(const std::string& text, int channel) const;
 
   Context& context() const { return app_.context(); }
   User& user() const { return context().u(); }
@@ -276,13 +157,14 @@ private:
   Input& in_;
   const ChatConfig config_;
   const irc_bridge_config_t irc_;
+  const ChatUsers users_;
   const std::unique_ptr<ChatView> view_;
   // The channel the user is in, from 1 to NUM_CHANNELS, or 0 for none.
   int channel_{0};
   // While set, what the user types goes only to them.
-  std::optional<OnlineUser> private_to_;
+  std::optional<ChatUser> private_to_;
   // Who sent the last private message, for /reply.
-  std::optional<OnlineUser> last_whisper_;
+  std::optional<ChatUser> last_whisper_;
   // Did last_whisper_ change to someone else while the user was typing? They
   // may be answering the one before.
   bool reply_changed_{false};
@@ -299,18 +181,6 @@ const std::vector<ChatRoom::Command> ChatRoom::commands_{
     {"unlock", &ChatRoom::Unlock},   {"u", &ChatRoom::Unlock},  {"actions", &ChatRoom::ListActions},
     {"history", &ChatRoom::History},
 };
-
-// Displays names like "A, B and C".
-std::string format_names(const std::vector<std::string>& names) {
-  std::string out;
-  for (size_t i = 0; i < names.size(); i++) {
-    if (i > 0) {
-      out += i + 1 == names.size() ? " |#7and " : "|#7, ";
-    }
-    out += StrCat("|#1", names[i]);
-  }
-  return out;
-}
 
 void ChatRoom::Run() {
   RemoveUnusedLocks();
@@ -398,7 +268,7 @@ void ChatRoom::HandleMessage(const instance_message_t& m) {
     return;
   }
   if (line->type == chat_line_type_t::whisper) {
-    const OnlineUser from{m.from_instance, m.from_user, line->from};
+    const ChatUser from{m.from_instance, m.from_user, line->from};
     if (last_whisper_ && !last_whisper_->SameAs(from) && view_->IsTyping()) {
       reply_changed_ = true;
     }
@@ -461,7 +331,7 @@ void ChatRoom::Msg(const std::string& args) {
     }
     return;
   }
-  const auto to = FindRecipient(args, false);
+  const auto to = FindRecipient(args, 0);
   if (!to) {
     return;
   }
@@ -520,34 +390,12 @@ int ChatRoom::AskForChannel() {
     }
     out_.print("|#1Enter a channel number, 1 to {}, Q to quit: ", NUM_CHANNELS);
     const auto s = in_.input(2);
-    if (first_char(s) == 'Q') {
+    if (s.starts_with('Q')) {
       return 0;
     }
     channel = to_number<int>(s);
   }
   return channel;
-}
-
-// Finds a channel by its number, its name, or the start of its name if no other
-// one starts with that.
-std::optional<int> ChatRoom::FindChannel(const std::string& text) const {
-  if (const auto n = parse_number<int>(text)) {
-    return *n >= 1 && *n <= NUM_CHANNELS ? n : std::nullopt;
-  }
-  const auto prefix = ToStringUpperCase(text);
-  std::optional<int> found;
-  auto matches = 0;
-  for (auto channel = 1; channel <= NUM_CHANNELS; channel++) {
-    const auto name = ToStringUpperCase(config_.channels[channel - 1].name);
-    if (name == prefix) {
-      return channel;
-    }
-    if (name.starts_with(prefix)) {
-      found = channel;
-      matches++;
-    }
-  }
-  return matches == 1 ? found : std::nullopt;
 }
 
 void ChatRoom::Join(const std::string& args) {
@@ -559,7 +407,7 @@ void ChatRoom::Join(const std::string& args) {
     });
     return;
   }
-  const auto channel = FindChannel(args);
+  const auto channel = config_.FindChannel(args);
   if (!channel) {
     view_->Notice(fmt::format("|#6There is no channel {}.  Type /list to see them.", args));
     return;
@@ -680,7 +528,7 @@ bool ChatRoom::CanEnter(const ChatChannel& channel) const {
 void ChatRoom::ListChannels() const {
   for (auto channel = 1; channel <= NUM_CHANNELS; channel++) {
     out_.print("|#1{} |#7-|#9 {}\r\n", channel, config_.channels[channel - 1].name);
-    const auto names = NamesIn(channel);
+    const auto names = users_.NamesIn(channel);
     if (names.empty()) {
       continue;
     }
@@ -710,7 +558,7 @@ void ChatRoom::ListActions(const std::string&) {
 // whether or not the channel is secured, and tells the user how to obtain help.
 void ChatRoom::ShowIntro() const {
   out_.print("|#7You are in {} with: \r\n", config_.channels[channel_ - 1].name);
-  if (const auto names = NamesIn(channel_); names.empty()) {
+  if (const auto names = users_.NamesIn(channel_); names.empty()) {
     out_.outstr("|#7You are the only one here.\r\n");
   } else {
     out_.pl(format_names(names));
@@ -793,7 +641,8 @@ void ChatRoom::Unlock(const std::string&) {
 // Unsecures the channels that everyone has left.
 void ChatRoom::RemoveUnusedLocks() const {
   for (auto channel = 2; channel <= NUM_CHANNELS; channel++) {
-    if (const auto fn = LockFile(channel); File::Exists(fn) && !Occupied(channel)) {
+    if (const auto fn = LockFile(channel); File::Exists(fn) && channel != channel_ &&
+        !users_.Occupied(channel)) {
       File::Remove(fn);
     }
   }
@@ -803,7 +652,7 @@ void ChatRoom::RemoveUnusedLocks() const {
 void ChatRoom::Page(const std::string& args) {
   auto n = 0;
   if (!args.empty()) {
-    const auto to = FindRecipient(args, false);
+    const auto to = FindRecipient(args, 0);
     if (!to) {
       return;
     }
@@ -820,7 +669,7 @@ void ChatRoom::Page(const std::string& args) {
         }
         out_.print("|#2Which instance would you like to page? (1-{}, Q): ", num_instances());
         const auto s = in_.input(3);
-        if (first_char(s) == 'Q') {
+        if (s.starts_with('Q')) {
           n = 0;
           return;
         }
@@ -836,7 +685,7 @@ void ChatRoom::Page(const std::string& args) {
     return;
   }
   const auto ir = app_.instances().at(n);
-  if (!Visible(ir)) {
+  if (!users_.Visible(ir)) {
     view_->Notice(fmt::format("|#6There is no user on instance {}.", n));
     return;
   }
@@ -851,7 +700,7 @@ void ChatRoom::Page(const std::string& args) {
 }
 
 // Sends text to one person, who may be anywhere on the BBS.
-void ChatRoom::Whisper(const OnlineUser& to, const std::string& text) {
+void ChatRoom::Whisper(const ChatUser& to, const std::string& text) {
   const auto ir = app_.instances().at(to.node);
   // Someone else may be on that node by now, and mustn't get it.
   if (!ir.online() || ir.user_number() != to.user_number) {
@@ -888,7 +737,7 @@ bool ChatRoom::HandleAction(const std::string& word, const std::string& args) {
   }
   std::string text;
   if (!args.empty()) {
-    const auto to = FindRecipient(args, true);
+    const auto to = FindRecipient(args, channel_);
     if (!to) {
       return true;
     }
@@ -958,140 +807,13 @@ void ChatRoom::SendToIrc(const chat_line_t& line) const {
   send_to_irc_bridge(*app_.config(), context().session_context().user_num(), node(), line);
 }
 
-// Is someone online on this node, as far as the user may know?
-bool ChatRoom::Visible(const Instance& ir) const {
-  return ir.online() && (!ir.invisible() || so());
-}
-
-// Is anyone in channel? Unlike NamesIn, this counts this user, and invisible
-// users even if this user may not know about them.
-bool ChatRoom::Occupied(int channel) const {
-  if (channel == channel_) {
-    return true;
-  }
-  for (auto i = 1; i <= num_instances(); i++) {
-    if (i != node() && app_.instances().at(i).loc_code() == channel_loc(channel)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// The names of the other users in channel that this user may know about.
-std::vector<std::string> ChatRoom::NamesIn(int channel) const {
-  std::vector<std::string> names;
-  for (auto i = 1; i <= num_instances(); i++) {
-    const auto ir = app_.instances().at(i);
-    if (i == node() || ir.loc_code() != channel_loc(channel) || (ir.invisible() && !so())) {
-      continue;
-    }
-    if (const auto u = app_.users()->readuser(ir.user_number())) {
-      names.push_back(properize(u->name()));
-    }
-  }
-  return names;
-}
-
-std::optional<Recipient> ChatRoom::FindNode(int n, bool this_channel) const {
-  if (n >= 1 && n <= num_instances()) {
-    if (const auto ir = app_.instances().at(n); Visible(ir)) {
-      if (this_channel && ir.loc_code() != channel_loc(channel_)) {
-        view_->Notice("|#6That user is not in this chat channel.");
-        return std::nullopt;
-      }
-      if (const auto u = app_.users()->readuser(ir.user_number())) {
-        return Recipient{{n, ir.user_number(), properize(u->name())}, {}};
-      }
-    }
-  }
-  view_->Notice(fmt::format("|#6There is no user on instance {}.", n));
-  return std::nullopt;
-}
-
-// Finds the user that text starts with, which is a node number, a name, or
-// enough of the start of a name to tell it from the others. Says so if there's
-// none.
-//
-// Names can have spaces, so more than one run of words may match. A full name
-// is used before the start of one, and a longer match before a shorter one. If
-// it's the full name of someone who isn't here, a shorter match is somebody
-// else, who mustn't get the message.
-std::optional<Recipient> ChatRoom::FindRecipient(const std::string& text, bool this_channel) const {
-  if (text.empty() || text.front() == ' ') {
+std::optional<ChatRecipient> ChatRoom::FindRecipient(const std::string& text, int channel) const {
+  auto to = users_.FindRecipient(text, channel);
+  if (!to) {
+    view_->Notice(to.error());
     return std::nullopt;
   }
-  const auto [first, rest] = split_word(text);
-  if (const auto n = parse_number<int>(first)) {
-    auto to = FindNode(*n, this_channel);
-    if (to) {
-      to->text = rest;
-    }
-    return to;
-  }
-
-  std::vector<OnlineUser> online;
-  for (auto i = 1; i <= num_instances(); i++) {
-    const auto ir = app_.instances().at(i);
-    if (!Visible(ir) || (this_channel && ir.loc_code() != channel_loc(channel_))) {
-      continue;
-    }
-    if (const auto u = app_.users()->readuser(ir.user_number())) {
-      online.push_back({i, ir.user_number(), properize(u->name())});
-    }
-  }
-
-  // The runs of words that text starts with, and what follows each.
-  std::vector<std::pair<std::string, std::string>> runs;
-  for (auto [name, after] = split_word(text); name.size() <= MAX_NAME_LEN;) {
-    runs.emplace_back(name, after);
-    if (after.empty()) {
-      break;
-    }
-    const auto [word, rest_of_line] = split_word(after);
-    name = StrCat(name, " ", word);
-    after = rest_of_line;
-  }
-  // Longest first.
-  std::reverse(runs.begin(), runs.end());
-
-  auto partial_end = runs.end();
-  for (auto it = runs.begin(); it != runs.end(); ++it) {
-    for (const auto& u : online) {
-      if (iequals(u.name, it->first)) {
-        return Recipient{u, it->second};
-      }
-    }
-    if (app_.names()->FindUser(it->first) != 0) {
-      partial_end = it;
-      break;
-    }
-  }
-
-  std::vector<std::string> ambiguous;
-  for (auto it = runs.begin(); it != partial_end && ambiguous.empty(); ++it) {
-    const auto prefix = ToStringUpperCase(it->first);
-    std::vector<OnlineUser> matches;
-    for (const auto& u : online) {
-      if (ToStringUpperCase(u.name).starts_with(prefix)) {
-        matches.push_back(u);
-      }
-    }
-    if (matches.size() == 1) {
-      return Recipient{matches.front(), it->second};
-    }
-    for (const auto& u : matches) {
-      ambiguous.push_back(u.name);
-    }
-  }
-
-  if (!ambiguous.empty()) {
-    view_->Notice(StrCat("|#6More than one user matches that name: ", format_names(ambiguous)));
-  } else if (this_channel) {
-    view_->Notice("|#6That user is not in this chat channel.");
-  } else {
-    view_->Notice("|#6That user is not online.");
-  }
-  return std::nullopt;
+  return *std::move(to);
 }
 
 } // namespace
