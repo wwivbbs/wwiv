@@ -6,17 +6,9 @@ Items marked *(likely)* were found by reading the code and still need a repro.
 
 ## Open
 
-### Phase 1: socket ownership and hung sessions (#1564)
-
-- [ ] **Test the Windows parts on a real Windows BBS** (`wwivd_win.cpp`, `core/pipe_win32.cpp`, pipe mode). CI compiles them, but they haven't been run.
-
 ### Phase 2: thread lifetime and shutdown
 
 - [ ] **Windows, socket mode shutdown:** there's no signal to ask the BBS to hang up, so the node is ended with `TerminateProcess` after the grace period, without a clean logoff. Pipe mode is clean, since wwivd owns the socket there.
-
-### Phase 4: correctness bugs
-
-- [ ] `use_dns_rbl` / `dns_rbl_server` default to on but are never checked. Implement the check or remove the setting.
 
 ### Phase 5: issues and features
 
@@ -24,59 +16,23 @@ Items marked *(likely)* were found by reading the code and still need a repro.
   - Remove the hard-coded nerd.dk hack.
   - Add a `CountryLookup` interface with DNS and CSV implementations (ip2location, ipapi.is, MaxMind lite).
   - The CSV version uses a sorted range vector with `std::ranges::upper_bound` and is reloaded on HUP.
-- [ ] **#1594 / #1421: proxy targets.**
-  - Generalise `@telnet:` and `telnet_to` into proxy targets (`@telnet:`, `@rlogin:`).
-  - Use `poll()` instead of `select()`, since fds ≥ `FD_SETSIZE` are undefined behaviour with `select()`.
-- [ ] **IPv6:** the listener and `GetRemotePeerAddress` use `sockaddr_in` only.
-- [ ] **#1790:** warn online callers before shutdown hangs them up.
+- [ ] A planned shutdown with a longer warning than a normal stop, such as `wwivd --shutdown=5m`. systemd wouldn't wait for it, as it does for a stop. (From #1790.)
 
 ### Phase 6: modern C++ cleanups
 
-- [ ] `std::optional<int> AcquireNode(peer)` instead of an `int&` out-parameter. Add `[[nodiscard]]` and fix the `aquire` spelling.
 - [ ] Use `std::expected` (C++23) for the block-check and launch results.
-- [ ] Move `ExecCommandAndWait`, `signal_handler`, `BeforeStartServer`, and `SwitchToNonRootUser` into `wwiv::wwivd`.
-- [ ] Initialise `NodeStatus::pid` and `connection_time`, and `status_line_t`'s fields.
-- [ ] Use `system_clock::time_point` instead of `time_t` in `NodeStatus` and `auto_blocked_entry_t`.
+- [ ] Use `system_clock::time_point` instead of `time_t` in `auto_blocked_entry_t` (saved as a number in `wwivd.autoblock.json`).
 - [ ] Wrap `std::map<const std::string, std::shared_ptr<NodeManager>>*` in a `NodeManagers` class.
-- [ ] `std::erase_if` in the AutoBlocker cleanup loops, `std::ranges::count_if` in `nodes_used`, lambdas instead of `std::bind`, and `fmt::format` instead of `ostringstream`.
-- [ ] `char cmdstr[4000]` plus `to_char_array` silently truncates. Use `std::string::data()`.
-- [ ] `ParseIpFile`:
-  - It builds a `std::regex` for every line.
-  - `sscanf` and `mktime` sit inside a `catch (...)` that can never fire.
-  - It duplicates `LoadLinesIntoSet`, which doesn't handle `#` comments or `1.2.3.4#note`.
 - [ ] Move the `WWIV_USE_PIPES` and `_WIN32` blocks in `launch_node` behind a per-platform session bridge.
 
 ### Phase 7: tests and the HTTP endpoints
 
-- [ ] Rename `wwivd_non_http_test.cpp` to `ips_test.cpp`. Add tests for `NodeManager`, `ConcurrentConnections`, `CreateCommandLine`, `ParseIpFile`, `ParseLastOnFile`, and the JSON handlers.
 - [ ] Pull the block-check policy into a pure function, and drive `DoMatrixLogon` and `DoMailerMode` through the `Connection` interface plus a `Clock` so tests can fake both.
-- [ ] HTTP endpoints:
-  - They have no authentication and return caller IPs, blocklists, and handles.
-  - Default `http_address` to `127.0.0.1`.
-  - Log when `listen()` fails.
-  - Stop logging every response body at VLOG(1).
+- [ ] The HTTP endpoints have no authentication and return caller IPs, blocklists, and handles. They're only on 127.0.0.1 unless the sysop sets another address.
 
 ## Done
 
-Finished phases (3) are in `docs/done/todo-wwivd.md`.
-
-### Phase 1: socket ownership and hung sessions (#1564)
-
-Done and tested on Linux. Testing on Windows is still open.
-
-- [x] **Single owner for each client socket.** The socket for a telnet session was closed in `ExecCommandAndWait`, in `launch_node`'s `finally`, and again by `SocketConnection conn(sock)` in `HandleConnection`. BinkP and the DENY paths closed twice. Between closes, another thread's `accept()` can reuse the number, and the next close hangs up a different caller. Added a move-only `SocketHandle` in `core/net.h` and pass ownership explicitly.
-- [x] **Children inherit every socket** *(likely root cause of #1564)*. Windows `CreateProcess(..., bInheritHandles=TRUE, ...)` passed every other caller's socket and the listening sockets to each child. On Unix, `accept()` doesn't set close-on-exec. Fixes:
-  - Windows: `STARTUPINFOEX` + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` with only the caller's socket.
-  - Unix: `accept4(SOCK_CLOEXEC)`, close-on-exec on listening sockets, and `posix_spawn_file_actions_adddup2(sock, sock)` to pass the one socket.
-- [x] **Pipe mode never tells the BBS the caller hung up** *(likely)*.
-  - When the caller hangs up, `socket_pipe_loop_one` returned without closing the data pipe.
-  - The outer loop then called `Create()` again and leaked the old handle.
-  - `Pipe::peek` couldn't tell "no data" from "broken pipe", so neither side ever saw the other go away.
-  - `tv_usec = 100; // 100ms` is 100 µs, so output to the caller went through a 200 ms sleep path.
-- [x] `DoMatrixLogon` called `conn.close()` on Quit or timeout, then `HandleConnection` wrote to the closed socket and closed it again.
-- [x] `telnet_to` called `in.close()`, which closes the socket, and then the caller closed it again.
-- [x] BinkP: when `AcquireNode` failed, the socket was leaked and no `BUSY` was sent.
-- [x] `SocketSet::RunOnce` passed `INVALID_SOCKET` to the handler when `accept()` failed (EMFILE under a flood).
+Finished phases (1 and 3) are in `docs/done/todo-wwivd.md`.
 
 ### Phase 2: thread lifetime and shutdown
 
@@ -92,6 +48,7 @@ Done and tested on Linux. Testing on Windows is still open.
 - [x] `DoMatrixLogon` hid BBSes that need ANSI from non-ANSI callers but still accepted their key. (`MatrixEntryForKey`.)
 - [x] `SysopHandler`'s "last user" was really the highest user number among instances. (Now the last line of `laston.txt`.)
 - [x] `consoleHandlerNames[dwCtrlType]` read out of bounds for unexpected values (Windows).
+- [x] `use_dns_rbl` / `dns_rbl_server` defaulted to on but were never checked. Removed, with `on_dns_dbl`: every `wwivd.json` says `true`, so adding the check would have started refusing callers on BBSes whose sysop never asked for it. A new version should use a new setting that's off by default, and only count answers in 127.0.0.0/24 as listed: Spamhaus answers 127.255.255.x to queries through public resolvers. (#1915)
 
 ### Phase 5: issues and features
 
@@ -101,3 +58,22 @@ Done and tested on Linux. Testing on Windows is still open.
   - [x] Keep the Windows process handle rather than the pid. (`Sessions` has kept it since #1791; the watchdog gets it too.)
   - [x] `/instances` (`update_nodes`) overwrote the flag `AcquireNode` used, so polling it could free a node in use. `NodeStatus::acquired` is separate now.
 - [x] **#1656: ANSI before the mailer prompt.** Run `check_ansi()` once before `DoMailerMode`. Show `gfiles/wwivd_mailer.{ans,msg}` if present, with an optional countdown at a sysop-chosen X/Y. (Also per-second frames, an expired screen, and the time to wait, all set in wwivconfig's "Fake Mailer Settings".)
+- [x] `@telnet:` and `SocketSet` use `poll()` except on Windows and OS/2, since fds ≥ `FD_SETSIZE` are undefined behaviour with `select()`. (`WaitForInput` in `core/net`; an `fd_set` on Windows is a list of sockets, so it doesn't have that limit.) (#1915)
+- [x] **#1594 / #1421: proxy targets.** `@telnet:` and `@rlogin:` (`wwivd/proxy.h`). For rlogin, wwivd answers the caller's telnet commands itself, since rlogin is plain 8 bit data. A Unix `rlogind` only takes calls from ports below 1024, which wwivd doesn't use; BBSes don't check. (#1920)
+- [x] **IPv6.** Each port gets a second, IPv6-only listening socket, so IPv4 callers still have plain IPv4 sockets, which doors may expect. An address counts as its /64 for auto-blocking and limits (`IpBlockKey`), except that private addresses count one by one for the connection limit, since a LAN shares a /64. Country blocking skips IPv6 callers. (#1920)
+- [x] **#1790: warn online callers before shutdown hangs them up.** wwivd sends each node a system instance message and waits for the callers to finish (`wwivd/shutdown.h`), 30 seconds unless changed. The BBS holds instance messages back in the message editor and at `More?` prompts. (#1922)
+
+### Phase 6: modern C++ cleanups
+
+- [x] `AcquireNode` returns `std::optional<int>`, and `aquire` is `acquire`. (#1915)
+- [x] `ExecCommandAndWait`, `signal_handler`, `BeforeStartServer`, and `SwitchToNonRootUser` are in `wwiv::wwivd`. (#1915)
+- [x] `status_line_t`'s fields are initialised (`NodeStatus`'s already were). (#1915)
+- [x] `std::erase_if` in the AutoBlocker cleanup, and lambdas instead of `std::bind`. (`nodes_used` already used `count_if`, and `char cmdstr[4000]` was already gone.) (#1915)
+- [x] `ParseIpFile` and the good/bad IP lists share `ParseIpLine`, which handles `#` comments and `1.2.3.4#note`. (#1915)
+- [x] `fmt::format` instead of `ostringstream` in `wwivd_non_http.cpp` and `wwivd_unix.cpp`, and `time_point` in `NodeStatus`. (#1920)
+
+### Phase 7: tests and the HTTP endpoints
+
+- [x] `ips_test.cpp` split out of `wwivd_non_http_test.cpp`. Tests for `NodeManager`, `ConcurrentConnections`, `CreateCommandLine`, `ParseIpLine`, `ParseLastOnFile`, and the JSON handlers. The handler tests found that a CP437 name made `/laston` fail, since JSON must be UTF-8 (`JsonText`). (#1915)
+- [x] `http_address` defaults to `127.0.0.1`, also when it's empty. A failed listen is logged, and response bodies aren't. (#1915)
+- [x] A test for the `/sysop` handler. (#1920)

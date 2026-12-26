@@ -32,10 +32,6 @@
 #include "core/log.h"
 #include "core/strings.h"
 
-static WFindFileTypeMask s_typemask;
-static const char* filespec_ptr;
-static std::string s_path;
-
 using namespace wwiv::core;
 using namespace wwiv::strings;
 
@@ -44,40 +40,39 @@ using namespace wwiv::strings;
 // Local functions
 //
 
-static int fname_ok(const struct dirent* ent) {
+// The entry's file type bits, in st_mode form, or 0 if unknown.
+static mode_t entry_type([[maybe_unused]] const std::string& dir, const struct dirent* ent) {
+#ifdef _DIRENT_HAVE_D_TYPE
+  return DTTOIF(ent->d_type);
+#else
+  struct stat s{};
+  const auto fullpath = FilePath(dir, ent->d_name).string();
+  return stat(fullpath.c_str(), &s) == 0 ? s.st_mode : 0;
+#endif // _DIRENT_HAVE_D_TYPE
+}
+
+static bool fname_ok(const std::string& dir, const std::string& filespec, WFindFileTypeMask mask,
+                     const struct dirent* ent) {
   if (IsEquals(ent->d_name, ".") || IsEquals(ent->d_name, "..")) {
-    return 0;
+    return false;
   }
 
-  if (s_typemask != WFindFileTypeMask::WFINDFILE_ANY) {
-    mode_t mode = 0;
-#ifdef _DIRENT_HAVE_D_TYPE
-    mode = DTTOIF(ent->d_type);
-#else
-    struct stat s;
-    auto fullpath = FilePath(s_path, ent->d_name).string();
-    stat(fullpath.c_str(), &s);
-    mode = s.st_mode;
-#endif  // _DIRENT_HAVE_D_TYPE
-    if ((S_ISDIR(mode)) && !(s_typemask == WFindFileTypeMask::WFINDFILE_DIRS)) {
-      return 0;
+  if (mask != WFindFileTypeMask::WFINDFILE_ANY) {
+    const auto mode = entry_type(dir, ent);
+    if (S_ISDIR(mode) && mask != WFindFileTypeMask::WFINDFILE_DIRS) {
+      return false;
     }
-    if ((S_ISREG(mode)) && !(s_typemask == WFindFileTypeMask::WFINDFILE_FILES)) {
-      return 0;
+    if (S_ISREG(mode) && mask != WFindFileTypeMask::WFINDFILE_FILES) {
+      return false;
     }
   }
 #if defined(__sun)
-  int result = fnmatch(filespec_ptr, ent->d_name, FNM_PATHNAME | FNM_IGNORECASE);
+  const auto result = fnmatch(filespec.c_str(), ent->d_name, FNM_PATHNAME | FNM_IGNORECASE);
 #else
-  int result = fnmatch(filespec_ptr, ent->d_name, FNM_PATHNAME | FNM_CASEFOLD);
+  const auto result = fnmatch(filespec.c_str(), ent->d_name, FNM_PATHNAME | FNM_CASEFOLD);
 #endif
-  VLOG(3) << "fnmatch: " << filespec_ptr << ";" << ent->d_name << "; " << result << "\r\n";
-
-  if (result == 0) {
-    // fnmatch returns 0 on match. We return nonzero.
-    return 1;
-  }
-  return 0;
+  VLOG(3) << "fnmatch: " << filespec << ";" << ent->d_name << "; " << result << "\r\n";
+  return result == 0;
 }
 
 bool WFindFile::open(const std::filesystem::path& filespec, WFindFileTypeMask nTypeMask) {
@@ -95,18 +90,28 @@ bool WFindFile::open(const std::filesystem::path& filespec, WFindFileTypeMask nT
     char path[FILENAME_MAX];
     to_char_array(path, filespec.string());
     filespec_ = basename(path);
-    filespec_ptr = filespec_.c_str();
   }
 
-  s_typemask = type_mask_;
-  s_path = dir_.string();
-  nMatches = scandir(s_path.c_str(), &entries, fname_ok, alphasort);
+  // scandir's filter can't be told what to look for except through a global,
+  // which other threads could change. Read every entry and filter them here.
+  const auto dir = dir_.string();
+  nMatches = scandir(dir.c_str(), &entries, nullptr, alphasort);
   if (nMatches < 0) {
     perror("scandir");
     entries = nullptr;
     nMatches = 0;
     return false;
   }
+  const auto spec = filespec_.string();
+  auto kept = 0;
+  for (auto i = 0; i < nMatches; i++) {
+    if (fname_ok(dir, spec, type_mask_, entries[i])) {
+      entries[kept++] = entries[i];
+    } else {
+      free(entries[i]);
+    }
+  }
+  nMatches = kept;
   nCurrentEntry = 0;
 
   next();
@@ -120,20 +125,10 @@ bool WFindFile::next() {
   struct dirent* entry = entries[nCurrentEntry++];
 
   filename_ = entry->d_name;
-  file_size_ = entry->d_reclen;
-
-#ifdef _DIRENT_HAVE_D_TYPE
-  file_type_ = DTTOIF(entry->d_type);
-
-#else
+  file_type_ = entry_type(dir_.string(), entry);
+  // d_reclen is the size of the directory entry, not of the file.
   struct stat s{};
-  auto fullpath = FilePath(dir_, entry->d_name).string();
-  if (stat(fullpath.c_str(), &s) == 0) {
-    file_type_ = s.st_mode;
-  } else {
-    file_type_ = 0;
-  }
-#endif  // _DIRENT_HAVE_D_TYPE
+  file_size_ = stat(FilePath(dir_, entry->d_name).c_str(), &s) == 0 ? static_cast<long>(s.st_size) : 0;
 
   return true;
 }

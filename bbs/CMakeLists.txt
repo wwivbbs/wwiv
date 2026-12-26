@@ -226,40 +226,51 @@ if (WWIV_BUILD_TESTS)
       bbs_test_main.cpp
       bbs_helper.cpp
       bbs_macro_context_test.cpp
+      attach_test.cpp
       batch_test.cpp
+      chat_test.cpp
       bbslist_test.cpp
       bputs_test.cpp
       bputch_test.cpp
       datetime_test.cpp
       dropfile_test.cpp
       dsz_test.cpp
+      email_fixture.cpp
       email_test.cpp
       lilo_test.cpp
       hangup_signal_test.cpp
       input_test.cpp
+      instmsg_test.cpp
       make_abs_test.cpp
       message_file_test.cpp
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
       msgscan_test.cpp
+      multmail_test.cpp
       net_log_recent_test.cpp
       netsup_test.cpp
       subedit_test.cpp
+      newuser_test.cpp
+      nscan_daten_test.cpp
       pause_test.cpp
       personal_info_test.cpp
       printfile_test.cpp
       quote_test.cpp
       qwk_test.cpp
+      readmail_test.cpp
       received_files_test.cpp
       reload_subs_test.cpp
       sr_test.cpp
+      subreq_test.cpp
       stuffin_test.cpp
       trashcan_test.cpp
       utility_test.cpp
+      vote_test.cpp
       wutil_test.cpp
       wwivfoss_inband_test.cpp
       xfer_test.cpp
       xferovl_test.cpp
+      zmodem_receive_test.cpp
     )
     if (WWIV_WWIVBASIC)
       list(APPEND test_sources

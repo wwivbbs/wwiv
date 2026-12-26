@@ -21,11 +21,16 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [ ] Redo `readmail(...)`. It's a friggin mess. (See `todo-claude.md` #1, email.)
 - [ ] Make a nightly event, or fix the check for mail forwarded to a deleted user, and then fix that.
 
+### Email bugs
+
+- [ ] Deleting mail in the sysop's mail reader never ends if the mail's attached file isn't in `attach.dat`, because the loop doesn't look at what it read. (`mailr` in `sysopf.cpp`, which has no tests yet)
+
 ### `wwivutil fix` checks to add
 
 - [ ] Check for no conferences.
 - [ ] Check for subs not part of any conference (dirs done in `wwivutil fix`).
 - [ ] Sub storage type != 2.
+- [ ] Free text in `msgs/email.dat` that no mail uses. Until #1908 was fixed, every mail sent to a network left its text there.
 
 ### config.json
 
@@ -103,6 +108,13 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#1925)
+- [x] A file that a caller uploaded was never attached to mail. (#1925)
+- [x] An upload with the built-in Zmodem was lost if the caller's name for the file wasn't the one typed at the BBS. The sender could also save it outside the temp directory, by putting a path in the name. (#1925)
+- [x] The list of mail to attach a file to swapped the user and system numbers of network mail. (#1925)
+- [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
+- [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
+- [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).
 

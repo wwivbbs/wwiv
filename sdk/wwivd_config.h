@@ -60,10 +60,6 @@ struct wwivd_blocking_t {
   int auto_bl_sessions = 3;
   int auto_bl_seconds = 30;
 
-  bool use_dns_rbl = true;
-  // xbl.spamhaus.org
-  std::string dns_rbl_server{"xbl.spamhaus.org"};
-
   bool use_dns_cc = false;
   // zz.countries.nerd.dk
   std::string dns_cc_server{"zz.countries.nerd.dk"};
@@ -115,7 +111,11 @@ public:
   std::string beginday_cmd;
 
   int http_port{-1};
-  std::string http_address;
+  /**
+   * Address the HTTP status server listens on. It has no login, and shows
+   * callers' addresses and handles, so it's this computer only by default.
+   */
+  std::string http_address{"127.0.0.1"};
 
   /** Blocking configuration */
   wwivd_blocking_t blocking;
@@ -131,6 +131,13 @@ public:
     2323;
 #endif
   int ssh_port{-1};
+  /** Take calls (telnet, SSH and BinkP) over IPv6 too, if this computer has it. */
+  bool ipv6{true};
+  /**
+   * How long callers get to finish when wwivd is stopped, after a warning. 0
+   * hangs them up at once.
+   */
+  int shutdown_grace_seconds{30};
   /** Filename (under WWIV/GFILES) to display before showing the shuttle logon menu */
   std::string matrix_filename;
   /** Vector of BBS'es to display in the matrix logon. */

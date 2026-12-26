@@ -20,6 +20,7 @@
 
 #include "core/strings.h"
 #include "core/stl.h"
+#include <algorithm>
 #include <array>
 #include <iomanip>
 #include <ios>
@@ -96,6 +97,20 @@ bool ip_address::empty() const {
     }
   }
   return true;
+}
+
+bool ip_address::is_ipv4() const {
+  static constexpr uint8_t kV4MappedPrefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+  return memcmp(data_, kV4MappedPrefix, sizeof(kV4MappedPrefix)) == 0;
+}
+
+ip_address ip_address::network(int bits) const {
+  auto out = *this;
+  for (auto i = 0; i < static_cast<int>(sizeof(data_)); i++) {
+    const auto keep = std::clamp(bits - i * 8, 0, 8);
+    out.data_[i] = static_cast<char>(static_cast<uint8_t>(data_[i]) & (0xff00 >> keep));
+  }
+  return out;
 }
 
 std::optional<ip_address> ip_address::from_string(const std::string& s) { 

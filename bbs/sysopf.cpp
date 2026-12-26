@@ -47,7 +47,6 @@
 #include "core/scope_exit.h"
 #include "core/stl.h"
 #include "core/strings.h"
-#include "core/textfile.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
 #include "local_io/wconstants.h"
@@ -113,6 +112,11 @@ void prstatus() {
 // returns true if user deleted.
 static bool valuser_delete(int user_number) {
   bout.nl();
+  if (is_user_online(*a()->config(), user_number)) {
+    bout.outstr("|#6Can not delete a user who is online.\r\n");
+    bout.pausescr();
+    return false;
+  }
   bout.outstr("|#5Delete? ");
   if (bin.yesno()) {
     a()->users()->delete_user(user_number);
@@ -208,32 +212,6 @@ static void valuser_auto(User& user) {
   auto_val(num, &user);
 }
 
-// TODO(rushfan): This is copied from wwivconfig, hard to share there but
-// If we need this somewhere else, should move to SDK class.
-static void write_semaphore_if_user_online(const Config& config, int current_usernum) {
-  Instances instances(config);
-  if (!instances) {
-    std::cout << "Unable to read Instance information.";
-    return;
-  }
-
-  for (const auto& inst : instances) {
-    if (!inst.online()) {
-      continue;
-    }
-    if (inst.user_number() != current_usernum) {
-      continue;
-    }
-    // we have user.
-    const auto path = config.scratch_dir(inst.node_number());
-    const auto fn = FilePath(path, "readuser.wwiv");
-    if (TextFile tf(fn, "wt"); tf) {
-      tf.Write("User edited in wwivconfig usereditor");
-    }
-    return;
-  }
-}
-
 void valuser(int user_number) {
 
   bout.nl();
@@ -243,7 +221,6 @@ void valuser(int user_number) {
     return;
   }
   auto user = o.value();
-  auto user_changed = false;
   while (!a()->sess().hangup()) {
     bout.cls();
     bout.litebar("WWIV Quick User Validation");
@@ -269,10 +246,10 @@ void valuser(int user_number) {
     bout.print("|#9DSL : |#2{}\r\n", user.dsl());
     bout.nl(2);
     bout.outstr("|#9(|#2Q|#9=|#1Quit|#9) (|#2D|#9)elete, (|#2M|#9)anual, (|#2A|#9)utoval : ");
+    const auto before = user;
     switch (onek("ADMQ", true)) { 
     case 'A':
       valuser_auto(user);
-      user_changed = true;
       break;
     case 'D':
       if (valuser_delete(user_number)) {
@@ -281,20 +258,14 @@ void valuser(int user_number) {
       break;
     case 'M':
       valuser_manual(user);
-      user_changed = true;
       break;
     case 'Q':
       bout.nl(2);
       return;
     }
-    if (!a()->users()->writeuser(&user, user_number)) {
+    if (!a()->users()->save_sysop_edits(user_number, before, user)) {
       bout.print("|#6Error writing user #{}\r\n", user_number);
       bout.pausescr();
-    } else if (user_changed) {
-      // Signal only after the record is on disk, so the node that is online
-      // with this user cannot reload the old record.
-      write_semaphore_if_user_online(*a()->config(), user.usernum());
-      user_changed = false;
     }
   }
 }

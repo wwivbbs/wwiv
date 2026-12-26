@@ -63,7 +63,7 @@ using namespace wwiv::os;
 
 extern char **environ;
 
-using namespace wwiv::wwivd;
+namespace wwiv::wwivd {
 
 void signal_handler(int mysignal) {
   // Only async-signal-safe calls in here: the main loop logs the request.
@@ -73,8 +73,9 @@ void signal_handler(int mysignal) {
     break;
   case SIGINT:
   case SIGTERM:
-    if (request_exit()) {
-      // Asked twice: stop waiting for the callers to be hung up.
+    // The second time, wwivd stops waiting for the callers to finish.
+    if (request_exit() >= 2) {
+      // Asked again: stop waiting for them to be hung up too.
       signal(mysignal, SIG_DFL);
       raise(mysignal);
     }
@@ -101,7 +102,7 @@ void BeforeStartServer() {
   signal(SIGPIPE, SIG_IGN);
 }
 
-void wwiv::wwivd::HangupChild(child_process_t child) {
+void HangupChild(child_process_t child) {
   // ESRCH means the whole group is gone; don't fall back to the pid, which
   // could be reused by then.
   if (kill(-child, SIGHUP) == -1 && errno != ESRCH) {
@@ -109,7 +110,7 @@ void wwiv::wwivd::HangupChild(child_process_t child) {
   }
 }
 
-void wwiv::wwivd::KillChild(child_process_t child) {
+void KillChild(child_process_t child) {
   if (kill(-child, SIGKILL) == -1 && errno != ESRCH) {
     kill(child, SIGKILL);
   }
@@ -127,7 +128,7 @@ static std::string boot_id() {
 #endif
 }
 
-std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int pid) {
+std::optional<node_process_t> IdentifyProcess(int pid) {
   if (pid <= 0 || (kill(pid, 0) == -1 && errno != EPERM)) {
     return std::nullopt;
   }
@@ -152,7 +153,7 @@ std::optional<wwiv::wwivd::node_process_t> wwiv::wwivd::IdentifyProcess(int pid)
   return node_process_t{pid, 0, boot_id()};
 }
 
-bool wwiv::wwivd::NodeProcessRunning(const node_process_t& process) {
+bool NodeProcessRunning(const node_process_t& process) {
   // Without a start time, or from an earlier boot (pids start over), the pid
   // could be anyone's.
   if (process.pid <= 0 || process.start_time == 0 || process.boot_id != boot_id()) {
@@ -234,7 +235,7 @@ static std::string shell_quote(const std::string& s) {
 }
 #endif
 
-bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& node_manager,
+bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, NodeManager& node_manager,
                         const std::string& cmd, const std::string& pid, int node_number,
                         SocketHandle sock, const std::filesystem::path& working_dir,
                         Sessions* sessions, const std::function<void(int, child_id_t)>& started) {
@@ -342,24 +343,18 @@ bool ExecCommandAndWait(const wwivd_config_t& /*wc*/, wwiv::wwivd::NodeManager& 
   }
   VLOG(2) << pid << "after waitpid";
 
-  std::ostringstream errs;
-  errs << pid;
-  if (node_number > 0) {
-    errs << "Node #" << node_number << " (pid " << child_pid << ")";
-  } else {
-    errs << "cmd: " << cmd << " (pid " << child_pid << ")";
-  }
-  const auto err = errs.str();
   if (WIFEXITED(status)) {
     // Process exited.
-    LOG(INFO) << err << " exited with error code: " << WEXITSTATUS(status);
+    LOG(INFO) << pid << what << " exited with error code: " << WEXITSTATUS(status);
   }
   else if (WIFSIGNALED(status)) {
-    LOG(INFO) << err << " killed by signal: " << WTERMSIG(status);
+    LOG(INFO) << pid << what << " killed by signal: " << WTERMSIG(status);
   }
   else if (WIFSTOPPED(status)) {
-    LOG(INFO) << err << " stopped by signal: " << WSTOPSIG(status);
+    LOG(INFO) << pid << what << " stopped by signal: " << WSTOPSIG(status);
   }
 
   return true;
 }
+
+} // namespace wwiv::wwivd

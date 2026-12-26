@@ -478,7 +478,7 @@ std::tuple<wfc_events_t, int> WFC::doWFCEvents() {
       // InitVotes
       Clear();
       write_inst(INST_LOC_VOTEEDIT, 0, INST_FLAGS_NONE);
-      ivotes();
+      ivotes(a()->context());
     } break;
     // Edit Gfile
     case 'W': {
