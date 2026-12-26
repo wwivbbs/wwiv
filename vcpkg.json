@@ -6,6 +6,7 @@
     "cereal",
     "fmt",
     "cpp-httplib",
+    "mbedtls",
     "nlohmann-json",
     "gtest"
   ],

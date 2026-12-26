@@ -25,7 +25,7 @@ WWIV pulls its third-party code in two ways:
 * **Git submodules** (`vcpkg`, `deps/pdcurses`). You must clone
   with `--recurse-submodules`, or run `git submodule update --init --recursive`
   afterwards. CMake stops with a clear error if they are missing.
-* **vcpkg** (fmt, cereal, cpp-httplib, nlohmann-json, gtest; see `vcpkg.json`).
+* **vcpkg** (fmt, cereal, cpp-httplib, mbedtls, nlohmann-json, gtest; see `vcpkg.json`).
   The vcpkg submodule is used automatically. **The first configure downloads and
   builds all of these, which can take several minutes.** That's normal, it hasn't
   hung, and later configures reuse the results.
