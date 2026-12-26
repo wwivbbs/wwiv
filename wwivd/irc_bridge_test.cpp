@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 
 #include "core/file.h"
+#include "core/strings.h"
 #include "core/textfile.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
@@ -32,6 +33,7 @@
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
+using namespace wwiv::strings;
 using namespace wwiv::wwivd;
 
 typedef std::vector<std::string> Lines;
@@ -86,7 +88,9 @@ protected:
   Lines Received(int node) {
     Lines out;
     for (const auto& m : read_all_instance_messages(helper.config(), node)) {
-      out.push_back(m.message);
+      EXPECT_EQ(instance_message_type_t::chat, m.message_type);
+      const auto line = chat_line_from_json(m.message).value();
+      out.push_back(StrCat(line.from, ": ", line.text));
     }
     return out;
   }
@@ -97,18 +101,23 @@ protected:
   std::stop_source stop;
 };
 
-TEST_F(IrcBridgeLoopTest, Format) {
-  EXPECT_EQ("|#9From rob|#6 [IRC]|#1: hi", format_irc_line({"rob", "hi", false}));
-  EXPECT_EQ("|#9* rob waves|#6 [IRC]", format_irc_line({"rob", "waves", true}));
-  EXPECT_EQ("|#9From a\xB3@N|#6 [IRC]|#1: \xB3{x}", format_irc_line({"a|@N", "|{x}", false}));
+TEST_F(IrcBridgeLoopTest, ToChatLine) {
+  auto line = to_chat_line({"rob", "hi", false});
+  EXPECT_NE(0u, line.when);
+  line.when = 0;
+  EXPECT_EQ((chat_line_t{chat_line_type_t::message, 0, "rob", chat_source_t::irc, "hi"}), line);
+  line = to_chat_line({"rob", "waves", true});
+  line.when = 0;
+  EXPECT_EQ((chat_line_t{chat_line_type_t::action, 0, "rob", chat_source_t::irc, "rob waves"}),
+            line);
+  line = to_chat_line({"a|@N", "|{x}", false});
+  EXPECT_EQ("a\xB3@N", line.from);
+  EXPECT_EQ("\xB3{x}", line.text);
 }
 
 TEST_F(IrcBridgeLoopTest, SendToChatChannel) {
-  send_to_chat_channel(helper.config(), 2, "hi");
-  const auto m = read_all_instance_messages(helper.config(), 1);
-  ASSERT_EQ(1u, m.size());
-  EXPECT_EQ("hi", m.front().message);
-  EXPECT_EQ(instance_message_type_t::irc, m.front().message_type);
+  send_to_chat_channel(helper.config(), 2, to_chat_line({"rob", "hi", false}));
+  EXPECT_EQ(Lines{"rob: hi"}, Received(1));
   EXPECT_TRUE(Received(2).empty());
   EXPECT_TRUE(Received(3).empty());
 }
@@ -118,7 +127,7 @@ TEST_F(IrcBridgeLoopTest, SendToChatChannel_Secured) {
     TextFile f(chat_channel_lock_file(helper.config().root_directory(), 2), "wt");
     f.Write("x");
   }
-  send_to_chat_channel(helper.config(), 2, "hi");
+  send_to_chat_channel(helper.config(), 2, to_chat_line({"rob", "hi", false}));
   EXPECT_TRUE(Received(1).empty());
 }
 
@@ -138,7 +147,7 @@ TEST_F(IrcBridgeLoopTest, PassesLinesBothWays) {
   };
   EXPECT_EQ("done", run_irc_connection(stop.get_token(), helper.config(), irc, connection));
   EXPECT_TRUE(status.connected);
-  EXPECT_EQ(Lines{"|#9From rob|#6 [IRC]|#1: hi"}, Received(1));
+  EXPECT_EQ(Lines{"rob: hi"}, Received(1));
   EXPECT_NE(std::string::npos, connection.sent.find("JOIN #wwiv\r\n")) << connection.sent;
   EXPECT_NE(std::string::npos, connection.sent.find("PRIVMSG #wwiv :<Rob> new\r\n"))
       << connection.sent;
@@ -163,7 +172,7 @@ TEST_F(IrcBridgeLoopTest, ALongLineIsCutShort) {
   const auto lines = Received(1);
   ASSERT_EQ(2u, lines.size());
   EXPECT_LT(lines[0].size(), 1100u);
-  EXPECT_EQ("|#9From rob|#6 [IRC]|#1: hi", lines[1]);
+  EXPECT_EQ("rob: hi", lines[1]);
 }
 
 TEST_F(IrcBridgeLoopTest, NameOfTheBbsIsUtf8) {
