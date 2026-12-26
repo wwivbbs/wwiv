@@ -22,22 +22,44 @@
 
 #include <vector>
 
-// USED IN READMAIL TO STORE EMAIL INFO
-struct tmpmailrec {
-  int16_t index; // index into email.dat
+namespace wwiv::sdk::msgapi {
+class WWIVEmail;
+}
 
-  uint16_t fromsys, // originating system
-      fromuser;     // originating user
+/**
+ * The mail to a user, as it was when it was listed. The mail file is only open during a call, so
+ * other nodes may delete or move mail in between. Each call finds the mail again if it moved.
+ */
+class MailList {
+public:
+  MailList() = default;
 
-  daten_t daten; // date it was sent
+  // Lists the mail to this user. Returns false if the mail can't be opened.
+  [[nodiscard]] bool Load(int user_number);
 
-  messagerec msg; // where to find it
+  [[nodiscard]] int size() const noexcept { return static_cast<int>(mail_.size()); }
+  [[nodiscard]] bool empty() const noexcept { return mail_.empty(); }
+
+  // Reads the mail at index num. Returns false, and leaves m alone, if it isn't there any more or
+  // can't be opened. The other calls then leave it alone too.
+  [[nodiscard]] bool read(int num, mailrec& m);
+  // Adds these bits, such as status_seen, to the status of the mail.
+  bool add_status(int num, uint8_t status);
+  // Deletes the mail, but not its attached file.
+  bool Delete(int num);
+
+private:
+  struct entry_t {
+    // The record in email.dat, or -1 once the mail is gone or couldn't be opened.
+    int recno;
+    mailrec m;
+  };
+  // Updates the entry from the file. Returns false if the mail is gone.
+  static bool find(wwiv::sdk::msgapi::WWIVEmail& email, entry_t& e);
+  std::vector<entry_t> mail_;
 };
 
 void readmail(bool newmail_only);
 int check_new_mail(int user_number);
-// Also used in QWK code.
-bool read_same_email(std::vector<tmpmailrec>& mloc, int mw, int rec, mailrec& m, bool del,
-                     uint16_t stat);
 
 #endif

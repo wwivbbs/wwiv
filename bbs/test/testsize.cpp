@@ -73,7 +73,6 @@ int main(int argc, char * argv[])
         WRITE_SIZE(messagerec);
         WRITE_SIZE(postrec);
         WRITE_SIZE(mailrec);
-        WRITE_SIZE(tmpmailrec);
         WRITE_SIZE(shortmsgrec);
         WRITE_SIZE(voting_response);
         WRITE_SIZE(uploadsrec);

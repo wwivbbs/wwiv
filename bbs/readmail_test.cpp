@@ -21,17 +21,24 @@
 #include "bbs/bbs.h"
 #include "bbs/email_fixture.h"
 #include "bbs/message_file.h"
+#include "bbs/qwk/qwk_email.h"
+#include "bbs/qwk/qwk_struct.h"
 #include "bbs/subacc.h"
+#include "core/datafile.h"
 #include "core/file.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/names.h"
+#include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 
+#include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -326,6 +333,81 @@ TEST_F(ReadMailTest, Reply_NotSent_KeepsMail) {
   EXPECT_TRUE(short_messages(2).empty());
 }
 
+TEST_F(ReadMailTest, Purge_RemovesAttachment) {
+  MakeSysop();
+  AddMail("one", 2);
+  auto m = NewMail("two", 1, 2, 0);
+  m.status |= status_file;
+  m.daten += 10;
+  AddRecord(m);
+  AddAttachment(m, "file.txt");
+  Read("1\rPY");
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "file.txt")));
+  EXPECT_EQ(0, attachments().at(0).id);
+}
+
+// It starts at the first new mail, even if that comes before mail that was read.
+TEST_F(ReadMailTest, NewMailOnly_BeforeOld) {
+  AddMail("new", 3);
+  auto old = NewMail("old", 1, 2, 0);
+  old.status |= status_seen;
+  AddRecord(old);
+  const auto out = Read("\rQ", true);
+  EXPECT_TRUE(out.contains("Text of new")) << out;
+  EXPECT_FALSE(out.contains("Text of old"));
+}
+
+TEST_F(ReadMailTest, NewMailOnly_PickOne) {
+  AddMail("first", 2);
+  AddMail("second", 3);
+  const auto out = Read("2\rQ", true);
+  EXPECT_FALSE(out.contains("Text of first"));
+  EXPECT_TRUE(out.contains("Text of second"));
+}
+
+// The sender may not know who the anonymous receiver is.
+TEST_F(ReadMailTest, FormLetter_AnonymousReceiver) {
+  MakeSysop();
+  std::filesystem::create_directories(a()->config()->gfilesdir());
+  TextFile(FilePath(a()->config()->gfilesdir(), "hi.frm"), "w").Write("A form letter\r\n");
+  auto m = NewMail("hello", 1, 2, 0);
+  m.anony = anony_receiver;
+  AddRecord(m);
+  Read("Ohi\rNN");
+  EXPECT_TRUE(titles(1).empty());
+  const auto messages = short_messages(2);
+  ASSERT_EQ(1u, messages.size());
+  EXPECT_TRUE(messages[0].starts_with(">UNKNOWN< read your mail on ")) << messages[0];
+}
+
+// A BBS without networks has local mail too.
+TEST_F(ReadMailTest, Reply_NoNetworks) {
+  ASSERT_TRUE(a()->nets().erase(0));
+  AddMail("hello", 2);
+  SetEditorText("My answer");
+  const auto out = Read("A\r");
+  EXPECT_FALSE(out.contains("Deleted network")) << out;
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_EQ((Strings{"Re: hello"}), titles(2));
+  EXPECT_EQ(1u, short_messages(2).size());
+}
+
+TEST_F(ReadMailTest, Forward_NoNetworks) {
+  ASSERT_TRUE(a()->nets().erase(0));
+  AddMail("hello", 2);
+  Read("F3\rYY");
+  EXPECT_TRUE(titles(1).empty());
+  ASSERT_EQ((Strings{"hello"}), titles(3));
+  for (const auto& m : mail()) {
+    if (m.touser == 3) {
+      EXPECT_EQ(2, m.fromuser);
+      EXPECT_EQ(0, m.fromsys);
+    }
+  }
+  EXPECT_EQ(1u, short_messages(2).size());
+}
+
 TEST_F(ReadMailTest, MoveToSub) {
   MakeSysop();
   a()->init_file_areas_for_test();
@@ -371,19 +453,9 @@ TEST_F(ReadMailTest, CheckNewMail) {
   EXPECT_EQ(1, check_new_mail(2));
 }
 
-class ReadSameEmailTest : public ReadMailTest {
+// Another node may have changed the file since the mail was listed.
+class MailListTest : public ReadMailTest {
 protected:
-  static tmpmailrec Location(int index) {
-    const auto m = mail()[index];
-    tmpmailrec r{};
-    r.index = static_cast<int16_t>(index);
-    r.fromsys = m.fromsys;
-    r.fromuser = m.fromuser;
-    r.daten = m.daten;
-    r.msg = m.msg;
-    return r;
-  }
-
   static void WriteMail(const std::vector<mailrec>& records) {
     File::Remove(FilePath(a()->config()->datadir(), EMAIL_DAT));
     for (const auto& m : records) {
@@ -392,38 +464,100 @@ protected:
   }
 };
 
-// Another node may have changed the file since the mail was listed.
-TEST_F(ReadSameEmailTest, Moved) {
+TEST_F(MailListTest, Moved) {
   AddMail("one", 2);
   AddMail("two", 3);
-  std::vector<tmpmailrec> mloc{Location(0), Location(1)};
-  const auto before = mail();
-  WriteMail({before[1]});
+  MailList list;
+  ASSERT_TRUE(list.Load(1));
+  ASSERT_EQ(2, list.size());
+  WriteMail({mail()[1]});
 
-  // It's only looked for elsewhere if the BBS knows that mail changed.
-  auto copy = mloc;
   mailrec m{};
-  a()->emchg_ = false;
-  EXPECT_FALSE(read_same_email(copy, 2, 0, m, false, 0));
-  EXPECT_EQ(-1, copy[0].index);
-
-  a()->emchg_ = true;
-  EXPECT_FALSE(read_same_email(mloc, 2, 0, m, false, 0));
-  EXPECT_EQ(-1, mloc[0].index);
-  EXPECT_EQ(0, mloc[1].index);
-  EXPECT_TRUE(read_same_email(mloc, 2, 1, m, false, status_seen));
+  EXPECT_FALSE(list.read(0, m));
+  EXPECT_STREQ("", m.title);
+  EXPECT_TRUE(list.read(1, m));
   EXPECT_STREQ("two", m.title);
+  EXPECT_TRUE(list.add_status(1, status_seen));
   EXPECT_TRUE(seen(mail()[0]));
+  EXPECT_FALSE(list.Delete(0));
+  EXPECT_EQ((Strings{"two"}), titles(1));
+  EXPECT_TRUE(list.Delete(1));
+  EXPECT_TRUE(titles(1).empty());
 }
 
-TEST_F(ReadSameEmailTest, Delete) {
+TEST_F(MailListTest, Delete) {
   AddMail("one", 2);
   AddMail("two", 3);
-  std::vector<tmpmailrec> mloc{Location(0), Location(1)};
-  mailrec m{};
-  // False, since there's no mail there any more.
-  EXPECT_FALSE(read_same_email(mloc, 2, 0, m, true, 0));
-  EXPECT_STREQ("one", m.title);
+  a()->user()->email_waiting(2);
+  MailList list;
+  ASSERT_TRUE(list.Load(1));
+  EXPECT_TRUE(list.Delete(0));
   EXPECT_EQ((Strings{"two"}), titles(1));
-  EXPECT_FALSE(read_same_email(mloc, 2, 0, m, false, 0));
+  // Both the user who is online and the one on disk.
+  EXPECT_EQ(1, a()->user()->email_waiting());
+  EXPECT_EQ(1, ReadUser(1).email_waiting());
+  mailrec m{};
+  EXPECT_FALSE(list.read(0, m));
+  EXPECT_FALSE(list.Delete(0));
+}
+
+// Logging off on another node moves the mail to the front of the file.
+TEST_F(MailListTest, Moved_WhileReading) {
+  AddRecord(NewMail("to user 2", 2, 3, 0));
+  AddMail("mine", 2);
+  AddRecord(NewMail("to user 3", 3, 2, 0));
+  BeforeKey('D', [] {
+    const auto m = mail();
+    WriteMail({m[1], m[2]});
+  });
+  const auto out = Read("DY");
+  EXPECT_FALSE(out.contains("Mail got deleted")) << out;
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_EQ((Strings{"to user 3"}), titles(3));
+}
+
+TEST_F(MailListTest, Deleted_WhileReading) {
+  AddMail("mine", 2);
+  auto other = NewMail("private", 2, 3, 0);
+  BeforeKey('D', [&] { WriteMail({other}); });
+  const auto out = Read("DQ");
+  EXPECT_TRUE(out.contains("Mail got deleted")) << out;
+  EXPECT_TRUE(out.contains("MAIL DELETED")) << out;
+  EXPECT_FALSE(out.contains("Text of private")) << out;
+  EXPECT_EQ((Strings{"private"}), titles(2));
+}
+
+class QwkEmailTest : public MailListTest {
+protected:
+  void SetUp() override {
+    MailListTest::SetUp();
+    ASSERT_TRUE(helper.files().Mkdir("qwk"));
+    helper.sess().dirs().qwk_directory(helper.files().DirName("qwk"));
+    state.file = std::make_unique<DataFile<wwiv::bbs::qwk::qwk_record>>(
+        FilePath(helper.sess().dirs().qwk_directory(), "MESSAGES.DAT"),
+        File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+  }
+  wwiv::bbs::qwk::qwk_state state{};
+};
+
+// Mail that comes in while the user downloads the packet isn't in it.
+TEST_F(QwkEmailTest, Remove_KeepsNewMail) {
+  AddMail("one", 2);
+  AddMail("two", 3);
+  AddRecord(NewMail("to user 2", 2, 3, 0));
+  MailList list;
+  Run("", [&] { list = wwiv::bbs::qwk::qwk_gather_email(&state); });
+  EXPECT_EQ(2, list.size());
+  AddMail("new", 2);
+  wwiv::bbs::qwk::qwk_remove_email(list);
+  EXPECT_EQ((Strings{"new"}), titles(1));
+  EXPECT_EQ((Strings{"to user 2"}), titles(2));
+}
+
+TEST_F(QwkEmailTest, NoMail) {
+  MailList list;
+  EXPECT_TRUE(Run("", [&] {
+                list = wwiv::bbs::qwk::qwk_gather_email(&state);
+              }).contains("You have no mail"));
+  EXPECT_TRUE(list.empty());
 }

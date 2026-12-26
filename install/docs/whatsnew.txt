@@ -268,6 +268,17 @@ What's New in WWIV 5.10.0 (2026)
   too.
 * Fixed a hang when sending mail to more people than fit on one "Carbon
   Copy:" line, with the recipients shown in the message.
+* Fixed QWK downloads with the option to delete mail: mail that came in
+  during the download was deleted too, and so was all mail if the packet
+  was set to leave mail out.
+* Replying to mail works on a BBS without networks. It said "Deleted
+  network."
+* Reading new mail at logon starts at the message picked from the list. The
+  number was ignored.
+* Purging mail in the mail reader deletes the attached files too.
+* Answering mail with a form letter no longer tells the sender who read
+  mail that was sent to an anonymous user. It also finds form letters on
+  Linux, and a long gfiles path no longer crashes it.
 * Multi-mail can load mailing lists (*.mml in the data directory) again. It
   looked for the file without the .mml, so it never found one.
 * Multi-mail with "Show all recipients" lists all of them again. It showed
