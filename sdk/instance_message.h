@@ -30,8 +30,8 @@ namespace wwiv::sdk {
 enum class instance_message_type_t {
   user,
   system,
-  // Said on IRC, by anyone at all. Only shown in the chatroom.
-  irc
+  // The message is a chat_line_t as JSON, for the chatroom. See sdk/chat_line.h.
+  chat
 };
 
 /*

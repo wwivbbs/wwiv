@@ -93,9 +93,17 @@ TEST_F(IrcBridgeTest, Status_TooOld) {
 
 TEST_F(IrcBridgeTest, LinesForIrc) {
   EXPECT_TRUE(read_lines_for_irc(helper.config()).empty());
-  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"<|#1Rob> ", "|#9caf\x82"}));
-  ASSERT_TRUE(send_to_irc_bridge(helper.config(), 1, 1, {"* Rob\r\n ", "t\nwo"}));
-  EXPECT_EQ((std::vector<irc_line_t>{{"<Rob> ", "caf\xc3\xa9"}, {"* Rob ", "two"}}),
+  const auto send = [&](chat_line_type_t type, const std::string& from, const std::string& text) {
+    return send_to_irc_bridge(helper.config(), 1, 1, {type, 1, from, chat_source_t::local, text});
+  };
+  ASSERT_TRUE(send(chat_line_type_t::message, "|#1Rob", "|#9caf\x82"));
+  ASSERT_TRUE(send(chat_line_type_t::message, "Rob\r\n", "t\nwo"));
+  ASSERT_TRUE(send(chat_line_type_t::action, "Rob", "Rob waves"));
+  ASSERT_TRUE(send(chat_line_type_t::action, "Rob", "There goes Rob"));
+  EXPECT_EQ((std::vector<irc_line_t>{{"<Rob> ", "caf\xc3\xa9"},
+                                     {"<Rob> ", "two"},
+                                     {"* Rob ", "waves"},
+                                     {"* ", "There goes Rob"}}),
             read_lines_for_irc(helper.config()));
   EXPECT_TRUE(read_lines_for_irc(helper.config()).empty());
 }

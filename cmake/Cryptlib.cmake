@@ -10,7 +10,7 @@
 #            in its source directory, so the submodule is marked
 #            "ignore = dirty" in .gitmodules.
 #
-# Configure with -DWWIV_SSH_CRYPTLIB=OFF to build without cryptlib (no SSH).
+# Only used when WWIV_SSH is cryptlib, see CMakeLists.txt.
 
 set(WWIV_CRYPTLIB_DIR "${PROJECT_SOURCE_DIR}/deps/cryptlib")
 

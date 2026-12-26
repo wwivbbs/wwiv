@@ -28,6 +28,7 @@
 #include "core/os.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
+#include "sdk/chat_line.h"
 #include "sdk/config.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
@@ -35,7 +36,9 @@
 #include "sdk/usermanager.h"
 
 #include <chrono>
+#include <functional>
 #include <string>
+#include <utility>
 
 using std::chrono::seconds;
 using std::chrono::steady_clock;
@@ -50,6 +53,12 @@ static bool chat_invis;
 
 static steady_clock::time_point last_iia;
 static std::chrono::milliseconds iia;
+
+static std::function<void(const instance_message_t&)> inst_msg_handler;
+
+void set_inst_msg_handler(std::function<void(const instance_message_t&)> fn) {
+  inst_msg_handler = std::move(fn);
+}
 
 bool is_chat_invis() { 
   return chat_invis; 
@@ -84,25 +93,29 @@ static void handle_inst_msg(const instance_message_t& ih) {
   if (a()->sess().hangup() || !a()->sess().IsUserOnline()) {
     return;
   }
-  if (ih.message_type == instance_message_type_t::irc && !a()->sess().in_chatroom()) {
-    // It arrived as the user left. Anywhere else it could pass for something
-    // that the BBS says.
+  if (inst_msg_handler) {
+    inst_msg_handler(ih);
     return;
+  }
+  auto message = ih.message;
+  if (ih.message_type == instance_message_type_t::chat) {
+    // It arrived as the user left the chatroom, so only show it if it's for
+    // them alone.
+    const auto line = chat_line_from_json(ih.message);
+    if (!line || line->type != chat_line_type_t::whisper) {
+      return;
+    }
+    message = line->text;
   }
   const auto line = bout.SaveCurrentLine();
   bout.nl(2);
-  if (a()->sess().in_chatroom()) {
-    bout.pl(ih.message);
-    bout.RestoreCurrentLine(line);
-    return;
-  }
-  if (ih.message_type == instance_message_type_t::user) {
+  if (ih.message_type != instance_message_type_t::system) {
     const auto from_user_name = a()->names()->UserName(ih.from_user);
     bout.printf("|#1%.12s (%d)|#0> |#2", from_user_name, ih.from_instance);
   } else {
     bout.outstr("|#6[SYSTEM ANNOUNCEMENT] |#7> |#2");
   }
-  bout.pl(ih.message);
+  bout.pl(message);
   bout.nl();
   bout.RestoreCurrentLine(line);
 }

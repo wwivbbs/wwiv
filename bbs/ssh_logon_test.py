@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end SSH test: a real OpenSSH client logs on to WWIV's cryptlib SSH server.
+"""End-to-end SSH test: a real OpenSSH client logs on to WWIV's SSH server.
 
     ssh_logon_test.py --bbs PATH --wwivconfig PATH --source DIR [options]
 

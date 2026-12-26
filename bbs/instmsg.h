@@ -19,10 +19,12 @@
 #ifndef INCLUDED_INSTMSG_H
 #define INCLUDED_INSTMSG_H
 
+#include "sdk/instance.h"
+#include "sdk/instance_message.h"
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
-#include "sdk/instance.h"
 
 constexpr int INST_MSG_STRING = 1;  // A string to print out to the user
 constexpr int UNUSED_INST_MSG_SHUTDOWN = 2;  // Hangs up, ends BBS execution
@@ -42,6 +44,11 @@ int  num_instances();
 std::optional<int> user_online(int user_number);
 void write_inst(int loc, int subloc = 0, int flags = wwiv::sdk::INST_FLAGS_NONE);
 bool inst_msg_waiting();
+/**
+ * While set, messages for this node go to fn instead of being printed. An empty
+ * function clears it.
+ */
+void set_inst_msg_handler(std::function<void(const wwiv::sdk::instance_message_t&)> fn);
 std::chrono::milliseconds setiia(std::chrono::milliseconds poll_time);
 void toggle_invis();
 void toggle_avail();

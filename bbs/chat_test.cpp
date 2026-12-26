@@ -18,11 +18,19 @@
 /**************************************************************************/
 #include "bbs/bbs_helper.h"
 #include "bbs/chat.h"
+#include "bbs/chat_view.h"
+#include "bbs/instmsg.h"
+#include "common/common_events.h"
 #include "common/input.h"
 #include "common/output.h"
+#include "core/datetime.h"
+#include "core/eventbus.h"
 #include "core/file.h"
+#include "core/os.h"
 #include "core/strings.h"
 #include "core/textfile.h"
+#include "fmt/format.h"
+#include "sdk/chat_line.h"
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
@@ -32,10 +40,13 @@
 #include "sdk/usermanager.h"
 
 #include "gtest/gtest.h"
+#include <chrono>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
+using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::sdk;
 using namespace wwiv::strings;
@@ -85,8 +96,66 @@ protected:
     std::filesystem::create_directories(a()->config()->scratch_dir(node));
   }
 
+  // Lets this node get messages.
+  void Listen() {
+    const auto scratch = a()->config()->scratch_dir(42);
+    std::filesystem::create_directories(scratch);
+    helper.sess().dirs(Dirs(scratch, scratch, scratch, scratch, scratch));
+    helper.sess().SetUserOnline(true);
+    helper.sess().SetLogonTime();
+    helper.user()->add_extratime(std::chrono::hours(1));
+  }
+
+  // Runs steps in chat, one each time that it waits for a key. They can
+  // type more, or do what happens while the caller is typing.
+  std::string ChatWithSteps(std::vector<std::function<void()>> steps) {
+    // The bus can't remove a handler, so this one stays, but does nothing.
+    static std::function<void()> on_idle;
+    static const auto added = [] {
+      bus().add_handler<GiveupTimeslices>([] {
+        if (on_idle) {
+          on_idle();
+        }
+      });
+      return true;
+    }();
+    EXPECT_TRUE(added);
+    helper.user()->set_flag(User::flag_ansi);
+    Listen();
+    WriteIni();
+    size_t next = 0;
+    on_idle = [&] {
+      if (next < steps.size()) {
+        steps[next++]();
+      }
+    };
+    steps.push_back([this] { Type("x\r"); });
+    chat_room();
+    on_idle = {};
+    bout.flush();
+    return stripcolors(helper.io()->captured());
+  }
+
+  void Type(const std::string& keys) { helper.io()->push_local_keys(keys); }
+
+  static void GetWhisper(int from_node, int from_user, const std::string& from) {
+    ASSERT_TRUE(send_chat_line_to_node(
+        *a()->config(), 42,
+        {chat_line_type_t::whisper, daten_t_now(), from, chat_source_t::local, "psst"}, from_user,
+        from_node));
+    GetMessages();
+  }
+
+  static void GetMessages() {
+    const auto saved = setiia(std::chrono::milliseconds(1));
+    // It does nothing if it's less than that since the last time.
+    wwiv::os::sleep_for(std::chrono::milliseconds(5));
+    process_inst_msgs();
+    setiia(saved);
+  }
+
   void WriteIni() {
-    std::string ini = "[CHAT]\r\nCHATOP_SL = 255\r\nCH_PROMPT = 0\r\nC42 = !\r\n";
+    std::string ini = "[CHAT]\r\nCHATOP_SL = 255\r\nCH_PROMPT = 0\r\n";
     for (auto c = 1; c <= 10; c++) {
       ini += StrCat("CH", c, "A = Channel ", c, "\r\n");
       ini += StrCat("CH", c, "B = ", c == 9 ? 100 : 10, "\r\n");
@@ -115,16 +184,36 @@ protected:
     return stripcolors(helper.io()->captured());
   }
 
-  // The messages sent to node, without the ones for entering and leaving.
+  // The lines sent to node since the last call, without the ones for entering
+  // and leaving.
   std::vector<std::string> Sent(int node) {
     std::vector<std::string> r;
     for (const auto& m : read_all_instance_messages(*a()->config(), node)) {
-      if (m.message.find("is on the air") == std::string::npos &&
-          m.message.find("has signed off") == std::string::npos) {
+      if (m.message_type != instance_message_type_t::chat) {
         r.push_back(m.message);
+        continue;
+      }
+      const auto line = chat_line_from_json(m.message).value();
+      EXPECT_EQ("Alice", line.from);
+      EXPECT_EQ(42, m.from_instance);
+      switch (line.type) {
+      case chat_line_type_t::message:
+        r.push_back(StrCat("<", line.from, "> ", line.text));
+        break;
+      case chat_line_type_t::whisper:
+        r.push_back(StrCat("[", line.from, "] ", line.text));
+        break;
+      default:
+        if (line.text != "Alice joined" && line.text != "Alice left") {
+          r.push_back(StrCat("* ", line.text));
+        }
       }
     }
     return r;
+  }
+
+  static bool Has(const std::string& out, const std::string& text) {
+    return out.find(text) != std::string::npos;
   }
 
   // Links channel to IRC, with the bridge connected.
@@ -166,8 +255,6 @@ protected:
   BbsHelper helper;
 };
 
-// Existing behavior, which the rewrite of chat.cpp kept.
-
 TEST_F(ChatRoomTest, NoIniFile) {
   // For the pause.
   helper.io()->push_local_keys("\r");
@@ -177,243 +264,352 @@ TEST_F(ChatRoomTest, NoIniFile) {
 
 TEST_F(ChatRoomTest, Talk_GoesToTheChannel) {
   const auto out = Chat({"hello there"});
-  EXPECT_NE(std::string::npos, out.find("You are in Channel 1")) << out;
-  EXPECT_NE(std::string::npos, out.find("[Message Sent]")) << out;
-  EXPECT_NE(std::string::npos, out.find("Exiting Chatroom")) << out;
-  const Lines expected{"|#9From ALICE|#1: !hello there"};
+  EXPECT_TRUE(Has(out, "You are in Channel 1")) << out;
+  EXPECT_TRUE(Has(out, "Exiting Chatroom")) << out;
+  const Lines expected{"<Alice> hello there"};
   EXPECT_EQ(expected, Sent(1));
   EXPECT_EQ(expected, Sent(2));
   EXPECT_TRUE(Sent(3).empty());
   EXPECT_TRUE(Sent(4).empty());
 }
 
+TEST_F(ChatRoomTest, Talk_IsShownInTheConversation) {
+  helper.user()->set_flag(User::flag_ansi);
+  const auto out = Chat({"hello there"});
+  EXPECT_TRUE(Has(out, "<Alice> hello there")) << out;
+}
+
+// What they typed is still on the screen.
+TEST_F(ChatRoomTest, Talk_NoAnsi_IsNotShownTwice) {
+  helper.user()->clear_flag(User::flag_ansi);
+  const auto out = Chat({"hello there"});
+  EXPECT_TRUE(Has(out, "> hello there")) << out;
+  EXPECT_FALSE(Has(out, "<Alice> hello there")) << out;
+}
+
 TEST_F(ChatRoomTest, ArrivingAndLeaving_AreAnnounced) {
   Chat({});
   const auto m = read_all_instance_messages(*a()->config(), 1);
   ASSERT_EQ(2u, m.size());
+  EXPECT_EQ("Alice joined", chat_line_from_json(m[0].message)->text);
+  EXPECT_EQ("Alice left", chat_line_from_json(m[1].message)->text);
+}
+
+TEST_F(ChatRoomTest, UnknownCommand_SendsNothing) {
+  const auto out = Chat({"/jion 2", "/bob jones psst", "/"});
+  EXPECT_TRUE(Has(out, "There is no command /jion.")) << out;
+  EXPECT_TRUE(Has(out, "There is no command /bob.")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Quit) {
+  Chat({"/quit", "hello"});
+  EXPECT_TRUE(Sent(1).empty());
 }
 
 TEST_F(ChatRoomTest, Action_NoRecipient) {
-  const auto out = Chat({"smile"});
-  EXPECT_NE(std::string::npos, out.find("You smile.")) << out;
-  EXPECT_EQ(Lines{"!ALICE smiles."}, Sent(1));
-  EXPECT_EQ(Lines{"!ALICE smiles."}, Sent(2));
+  const auto out = Chat({"/smile"});
+  EXPECT_TRUE(Has(out, "* Alice smiles.")) << out;
+  EXPECT_TRUE(Has(out, "You smile.")) << out;
+  EXPECT_EQ(Lines{"* Alice smiles."}, Sent(1));
+  EXPECT_EQ(Lines{"* Alice smiles."}, Sent(2));
 }
 
+// Everyone sees the same line.
 TEST_F(ChatRoomTest, Action_WithRecipient) {
-  Chat({"HUG 1"});
-  EXPECT_EQ(Lines{"!ALICE hugs you."}, Sent(1));
-  EXPECT_EQ(Lines{"!ALICE hugs BOB JONES."}, Sent(2));
+  Chat({"/HUG 1"});
+  EXPECT_EQ(Lines{"* Alice hugs Bob Jones."}, Sent(1));
+  EXPECT_EQ(Lines{"* Alice hugs Bob Jones."}, Sent(2));
   EXPECT_TRUE(Sent(3).empty());
 }
 
 TEST_F(ChatRoomTest, Action_RecipientRequired) {
-  const auto out = Chat({"hug"});
-  EXPECT_NE(std::string::npos, out.find("This action requires a recipient.")) << out;
+  const auto out = Chat({"/hug"});
+  EXPECT_TRUE(Has(out, "Say who it's for, like: /hug Rob")) << out;
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Action_RecipientNotInThisChannel) {
+  const auto out = Chat({"/hug 3"});
+  EXPECT_TRUE(Has(out, "That user is not in this chat channel")) << out;
   EXPECT_TRUE(Sent(1).empty());
 }
 
 TEST_F(ChatRoomTest, Action_Help) {
-  const auto out = Chat({"wave ?"});
-  EXPECT_NE(std::string::npos, out.find("Word: WAVE")) << out;
-  EXPECT_NE(std::string::npos, out.find("[USER] waves at [RECIPIENT].")) << out;
-  EXPECT_NE(std::string::npos, out.find("does not require a recipient")) << out;
+  const auto out = Chat({"/wave ?"});
+  EXPECT_TRUE(Has(out, "Word: WAVE")) << out;
+  EXPECT_TRUE(Has(out, "[USER] waves at [RECIPIENT].")) << out;
+  EXPECT_TRUE(Has(out, "does not require a recipient")) << out;
   EXPECT_TRUE(Sent(1).empty());
 }
 
-TEST_F(ChatRoomTest, Action_TurnedOff_IsJustTalk) {
-  Chat({"/a", "smile"});
-  EXPECT_EQ(Lines{"|#9From ALICE|#1: !smile"}, Sent(1));
+// The first word of a line used to be enough.
+TEST_F(ChatRoomTest, Action_WithoutSlash_IsJustTalk) {
+  Chat({"smile", "wave to them"});
+  EXPECT_EQ((Lines{"<Alice> smile", "<Alice> wave to them"}), Sent(1));
 }
 
-TEST_F(ChatRoomTest, GenericAction) {
-  Chat({"GA does a dance"});
-  EXPECT_EQ(Lines{"!ALICE does a dance"}, Sent(1));
-  Chat({"GA's cat purrs"});
-  EXPECT_EQ(Lines{"!ALICE's cat purrs"}, Sent(1));
+TEST_F(ChatRoomTest, Me) {
+  Chat({"/me does a dance", "/me"});
+  EXPECT_EQ(Lines{"* Alice does a dance"}, Sent(1));
 }
 
-TEST_F(ChatRoomTest, List_ShowsActions) {
-  const auto out = Chat({"list"});
-  EXPECT_NE(std::string::npos, out.find("HUG             SMILE           WAVE")) << out;
+TEST_F(ChatRoomTest, ListActions) {
+  const auto out = Chat({"/actions"});
+  EXPECT_TRUE(Has(out, "/hug            /smile          /wave")) << out;
 }
 
-TEST_F(ChatRoomTest, Whisper_ByNodeNumber) {
-  const auto out = Chat({"/1 psst"});
-  EXPECT_NE(std::string::npos, out.find("Message sent only to BOB JONES")) << out;
-  const auto sent = Sent(1);
-  ASSERT_EQ(1u, sent.size());
-  EXPECT_NE(std::string::npos, sent.front().find("[WHISPERED]")) << sent.front();
-  EXPECT_NE(std::string::npos, sent.front().find("psst")) << sent.front();
+TEST_F(ChatRoomTest, Msg_ByNodeNumber) {
+  const auto out = Chat({"/msg 1 psst"});
+  EXPECT_TRUE(Has(out, "[to Bob Jones] psst")) << out;
+  EXPECT_EQ(Lines{"[Alice] psst"}, Sent(1));
   EXPECT_TRUE(Sent(2).empty());
 }
 
-TEST_F(ChatRoomTest, Direct_GoesToEveryoneInTheChannel) {
-  Chat({">1 hi"});
-  const auto sent = Sent(2);
-  ASSERT_EQ(1u, sent.size());
-  EXPECT_NE(std::string::npos, sent.front().find("[to BOB JONES]")) << sent.front();
-  EXPECT_EQ(sent, Sent(1));
+TEST_F(ChatRoomTest, Msg_PrivateUntilTurnedOff) {
+  const auto out = Chat({"/msg bob s", "one", "two", "/msg", "three"});
+  EXPECT_TRUE(Has(out, "Only Bob Smith sees what you type now.")) << out;
+  EXPECT_TRUE(Has(out, "[to Bob Smith] one")) << out;
+  EXPECT_EQ((Lines{"[Alice] one", "[Alice] two", "<Alice> three"}), Sent(2));
+  EXPECT_EQ(Lines{"<Alice> three"}, Sent(1));
 }
 
-TEST_F(ChatRoomTest, Direct_NotInThisChannel) {
-  const auto out = Chat({">3 hi"});
-  EXPECT_NE(std::string::npos, out.find("That user is not in this chat channel")) << out;
+// The next line may have been typed before they saw that Bob left.
+TEST_F(ChatRoomTest, Msg_PrivateStaysPrivateWhenTheyLeave) {
+  LinkToIrc(1);
+  const auto out =
+      ChatWithSteps({[&] { Type("/msg bob s\r"); }, [&] { AddNode(2, 0, INST_LOC_WFC, 0); },
+                     [&] { Type("secret one\rsecret two\r/msg\rhello\r"); }});
+  EXPECT_TRUE(Has(out, "Bob Smith is no longer online")) << out;
+  EXPECT_EQ(Lines{"<Alice> hello"}, Sent(1));
+  EXPECT_TRUE(Sent(2).empty());
+  EXPECT_EQ((Lines{"* Alice joined", "<Alice> hello", "* Alice left"}), SentToIrc());
+}
+
+// The whole channel sees these.
+TEST_F(ChatRoomTest, Msg_NoActionsWhilePrivate) {
+  LinkToIrc(1);
+  const auto out = Chat({"/msg bob s", "/me secret", "/hug 1", "/smile", "/msg", "/me waves"});
+  EXPECT_TRUE(Has(out, "The whole channel would see that")) << out;
+  EXPECT_EQ(Lines{"* Alice waves"}, Sent(1));
+  EXPECT_EQ((Lines{"* Alice joined", "* Alice waves", "* Alice left"}), SentToIrc());
+}
+
+TEST_F(ChatRoomTest, Msg_NoName) {
+  const auto out = Chat({"/msg"});
+  EXPECT_TRUE(Has(out, "Say who it's for")) << out;
+}
+
+TEST_F(ChatRoomTest, Reply) {
+  Listen();
+  ASSERT_TRUE(send_chat_line_to_node(
+      *a()->config(), 42,
+      {chat_line_type_t::whisper, daten_t_now(), "Carol", chat_source_t::local, "psst"}, 13, 3));
+  const auto out = Chat({"/reply what?"});
+  EXPECT_TRUE(Has(out, "[from Carol] psst")) << out;
+  EXPECT_TRUE(Has(out, "[to Carol] what?")) << out;
+  EXPECT_EQ(Lines{"[Alice] what?"}, Sent(3));
+}
+
+// Node 3 has another user than the one who sent it.
+TEST_F(ChatRoomTest, Reply_SomeoneElseIsOnThatNodeNow) {
+  Listen();
+  ASSERT_TRUE(send_chat_line_to_node(
+      *a()->config(), 42,
+      {chat_line_type_t::whisper, daten_t_now(), "Dave", chat_source_t::local, "psst"}, 14, 3));
+  const auto out = Chat({"/reply secret"});
+  EXPECT_TRUE(Has(out, "Dave is no longer online")) << out;
   EXPECT_TRUE(Sent(3).empty());
-}
-
-TEST_F(ChatRoomTest, ChangeChannel) {
-  const auto out = Chat({"/c", "2", "hi"});
-  EXPECT_NE(std::string::npos, out.find("You are in Channel 2")) << out;
-  EXPECT_EQ(Lines{"|#9From ALICE|#1: !hi"}, Sent(3));
   EXPECT_TRUE(Sent(1).empty());
 }
 
-TEST_F(ChatRoomTest, ChangeChannel_Requirements) {
-  EXPECT_NE(std::string::npos, Chat({"/c", "9"}).find("A security level of 100"));
-  EXPECT_NE(std::string::npos, Chat({"/c", "8"}).find("The \"B\" AR is required"));
-  EXPECT_NE(std::string::npos, Chat({"/c", "7"}).find("Only males are allowed"));
-  EXPECT_NE(std::string::npos, Chat({"/c", "6"}).find("You must be 100 or older"));
-  EXPECT_NE(std::string::npos, Chat({"/c", "5"}).find("You must be 20 or younger"));
+// They may be answering Carol.
+TEST_F(ChatRoomTest, Reply_SomeoneElseWroteWhileTyping) {
+  const auto out = ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); }, [&] { Type("/reply for "); },
+                                  [&] { GetWhisper(1, 11, "Bob Jones"); }, [&] { Type("carol\r"); },
+                                  [&] { Type("/reply hi bob\r"); }});
+  EXPECT_TRUE(Has(out, "Bob Jones sent you a private message while you were typing")) << out;
+  EXPECT_EQ(Lines{"[Alice] hi bob"}, Sent(1));
+  EXPECT_TRUE(Sent(3).empty());
+}
+
+TEST_F(ChatRoomTest, Reply_SomeoneElseWroteBeforeTyping) {
+  ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); }, [&] { GetWhisper(1, 11, "Bob Jones"); },
+                 [&] { Type("/reply hi bob\r"); }});
+  EXPECT_EQ(Lines{"[Alice] hi bob"}, Sent(1));
+}
+
+TEST_F(ChatRoomTest, Reply_SamePersonWroteWhileTyping) {
+  ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); }, [&] { Type("/reply for "); },
+                 [&] { GetWhisper(3, 13, "Carol"); }, [&] { Type("carol\r"); }});
+  EXPECT_EQ(Lines{"[Alice] for carol"}, Sent(3));
+}
+
+// Logging on sends the same kind of message.
+TEST_F(ChatRoomTest, Reply_IgnoresMessagesFromOutsideOfChat) {
+  const auto out =
+      ChatWithSteps({[&] { GetWhisper(3, 13, "Carol"); },
+                     [&] {
+                       send_instance_string(*a()->config(), instance_message_type_t::user, 42, 14,
+                                            4, "DAVE Just logged on!");
+                       GetMessages();
+                     },
+                     [&] { Type("/reply for carol\r"); }});
+  EXPECT_TRUE(Has(out, "Dave #14 (4)> DAVE Just logged on!")) << out;
+  EXPECT_FALSE(Has(out, "[from Dave]")) << out;
+  EXPECT_EQ(Lines{"[Alice] for carol"}, Sent(3));
+  EXPECT_TRUE(Sent(4).empty());
+}
+
+TEST_F(ChatRoomTest, Reply_NobodyWrote) {
+  const auto out = Chat({"/reply hi"});
+  EXPECT_TRUE(Has(out, "Nobody has sent you a private message.")) << out;
+}
+
+TEST_F(ChatRoomTest, Join) {
+  const auto out = Chat({"/join 2", "hi"});
+  EXPECT_TRUE(Has(out, "You are in Channel 2")) << out;
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
+  EXPECT_TRUE(Sent(1).empty());
+}
+
+TEST_F(ChatRoomTest, Join_ByName) {
+  const auto out = Chat({"/join channel 2", "hi"});
+  EXPECT_TRUE(Has(out, "You are in Channel 2")) << out;
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
+}
+
+TEST_F(ChatRoomTest, Join_NoSuchChannel) {
+  // More than one starts with "chan".
+  const auto out = Chat({"/join chan", "/join 11", "hi"});
+  EXPECT_TRUE(Has(out, "There is no channel chan.")) << out;
+  EXPECT_TRUE(Has(out, "There is no channel 11.")) << out;
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(1));
+}
+
+TEST_F(ChatRoomTest, Join_AsksForAChannel) {
+  Chat({"/join", "2", "hi"});
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
+}
+
+TEST_F(ChatRoomTest, Join_Requirements) {
+  EXPECT_TRUE(Has(Chat({"/join 9"}), "A security level of 100"));
+  EXPECT_TRUE(Has(Chat({"/join 8"}), "The \"B\" AR is required"));
+  EXPECT_TRUE(Has(Chat({"/join 7"}), "Only males are allowed"));
+  EXPECT_TRUE(Has(Chat({"/join 6"}), "You must be 100 or older"));
+  EXPECT_TRUE(Has(Chat({"/join 5"}), "You must be 20 or younger"));
 }
 
 TEST_F(ChatRoomTest, SecuredChannel_KeepsOthersOut) {
   Lock(2);
-  const auto out = Chat({"/c", "2"});
-  EXPECT_NE(std::string::npos, out.find("[SECURED]")) << out;
-  EXPECT_NE(std::string::npos, out.find("Channel is secured.  You cannot enter it.")) << out;
+  const auto out = Chat({"/list", "/join 2"});
+  EXPECT_TRUE(Has(out, "[SECURED]")) << out;
+  EXPECT_TRUE(Has(out, "Channel is secured.  You cannot enter it.")) << out;
   EXPECT_TRUE(File::Exists(LockFile(2)));
 }
 
-TEST_F(ChatRoomTest, SecureAndUnsecure) {
-  Chat({"/c", "2", "/s"});
+TEST_F(ChatRoomTest, LockAndUnlock) {
+  Chat({"/join 2", "/lock"});
   EXPECT_TRUE(File::Exists(LockFile(2)));
-  Sent(3);
-  Chat({"/s"});
+  EXPECT_EQ(Lines{"* Alice secured the channel"}, Sent(3));
+  Chat({"/lock"});
   EXPECT_FALSE(File::Exists(LockFile(1)));
   File::Remove(LockFile(2));
-  const auto out = Chat({"/c", "2", "/s", "/u"});
-  EXPECT_NE(std::string::npos, out.find("Channel Unsecured")) << out;
+  Chat({"/join 2", "/lock", "/unlock"});
   EXPECT_FALSE(File::Exists(LockFile(2)));
 }
 
 TEST_F(ChatRoomTest, Page) {
   AddNode(4, 14, INST_LOC_MAIN, INST_FLAGS_ONLINE | INST_FLAGS_MSG_AVAIL);
-  const auto out = Chat({"/p", "4"});
-  EXPECT_NE(std::string::npos, out.find("Page Sent")) << out;
+  const auto out = Chat({"/page dave", "/page", "4"});
+  EXPECT_TRUE(Has(out, "Page sent")) << out;
   const auto sent = Sent(4);
-  ASSERT_EQ(1u, sent.size());
-  EXPECT_NE(std::string::npos, sent.front().find("ALICE is paging you from Chatroom channel 1"));
+  ASSERT_EQ(2u, sent.size());
+  EXPECT_TRUE(Has(sent.front(), "ALICE is paging you from Chatroom channel 1"));
 }
-
-// Bugs the rewrite fixed.
 
 // The user on node N was shown as user #N.
 TEST_F(ChatRoomTest, Intro_ShowsWhoIsInTheChannel) {
   const auto out = Chat({});
-  EXPECT_NE(std::string::npos, out.find("BOB JONES and BOB SMITH")) << out;
+  EXPECT_TRUE(Has(out, "Bob Jones and Bob Smith")) << out;
 }
 
-TEST_F(ChatRoomTest, ListChannels_ShowsWhoIsInEach) {
-  const auto out = Chat({"/c", "Q"});
-  EXPECT_NE(std::string::npos, out.find("Users in channel: CAROL")) << out;
+TEST_F(ChatRoomTest, List_ShowsWhoIsInEach) {
+  const auto out = Chat({"/list"});
+  EXPECT_TRUE(Has(out, "Users in channel: Carol")) << out;
 }
 
-// Used to throw std::out_of_range.
-TEST_F(ChatRoomTest, WhisperAndDirect_NoMessage) {
-  auto out = Chat({"/1"});
-  EXPECT_NE(std::string::npos, out.find("Message required")) << out;
-  out = Chat({">1"});
-  EXPECT_NE(std::string::npos, out.find("Message required")) << out;
+TEST_F(ChatRoomTest, Msg_StartOfAName) {
+  Chat({"/msg bob smith one", "/msg bob s two", "/msg car hi there"});
   EXPECT_TRUE(Sent(1).empty());
+  EXPECT_EQ((Lines{"[Alice] one", "[Alice] two"}), Sent(2));
+  EXPECT_EQ(Lines{"[Alice] hi there"}, Sent(3));
 }
 
-// Only a name of one word could be used.
-TEST_F(ChatRoomTest, Whisper_NameWithSpaces) {
-  Chat({"/bob smith psst"});
-  EXPECT_TRUE(Sent(1).empty());
-  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !psst"}, Sent(2));
-}
-
-TEST_F(ChatRoomTest, Whisper_StartOfAName) {
-  Chat({"/bob s psst", "/car hi there"});
-  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !psst"}, Sent(2));
-  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi there"}, Sent(3));
-}
-
-TEST_F(ChatRoomTest, Whisper_AmbiguousName) {
-  const auto out = Chat({"/bob psst"});
-  EXPECT_NE(std::string::npos, out.find("More than one user")) << out;
+TEST_F(ChatRoomTest, Msg_AmbiguousName) {
+  const auto out = Chat({"/msg bob psst"});
+  EXPECT_TRUE(Has(out, "More than one user matches that name: Bob Jones and Bob Smith")) << out;
   EXPECT_TRUE(Sent(1).empty());
   EXPECT_TRUE(Sent(2).empty());
 }
 
 // Only one BOB is online in these, so BOB is enough to match.
-TEST_F(ChatRoomTest, Whisper_FullNameOfTheOnlyMatch) {
+TEST_F(ChatRoomTest, Msg_FullNameOfTheOnlyMatch) {
   AddNode(2, 0, INST_LOC_WFC, 0);
-  Chat({"/bob  jones hi", "/bob hi there"});
-  EXPECT_EQ((Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi",
-                   "|#9From ALICE|#6 [WHISPERED]|#2|#1: !hi there"}),
-            Sent(1));
+  Chat({"/msg bob  jones hi", "/msg bob hi there"});
+  EXPECT_EQ((Lines{"[Alice] hi", "[Alice] hi there"}), Sent(1));
 }
 
-TEST_F(ChatRoomTest, Whisper_SomeoneOffline_DoesNotGoToAnother) {
+TEST_F(ChatRoomTest, Msg_SomeoneOffline_DoesNotGoToAnother) {
   AddNode(2, 0, INST_LOC_WFC, 0);
-  const auto out = Chat({"/bob smith secret"});
-  EXPECT_NE(std::string::npos, out.find("Specified user is not online")) << out;
+  const auto out = Chat({"/msg bob smith secret"});
+  EXPECT_TRUE(Has(out, "That user is not online")) << out;
   EXPECT_TRUE(Sent(1).empty());
 }
 
-TEST_F(ChatRoomTest, Direct_SomeoneInAnotherChannel_DoesNotGoToAnother) {
-  AddNode(2, 12, INST_LOC_CH2);
-  const auto out = Chat({">bob smith secret"});
-  EXPECT_NE(std::string::npos, out.find("That user is not in this chat channel")) << out;
-  EXPECT_TRUE(Sent(1).empty());
-}
-
-TEST_F(ChatRoomTest, Whisper_NameThatStartsAnotherName) {
+TEST_F(ChatRoomTest, Msg_NameThatStartsAnotherName) {
   AddUser(15, "BOB");
   AddNode(4, 15, INST_LOC_CH1);
-  Chat({"/bob smith one", "/bob two"});
-  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !one"}, Sent(2));
-  EXPECT_EQ(Lines{"|#9From ALICE|#6 [WHISPERED]|#2|#1: !two"}, Sent(4));
+  Chat({"/msg bob smith one", "/msg bob two"});
+  EXPECT_EQ(Lines{"[Alice] one"}, Sent(2));
+  EXPECT_EQ(Lines{"[Alice] two"}, Sent(4));
   EXPECT_TRUE(Sent(1).empty());
 }
 
-TEST_F(ChatRoomTest, Whisper_OutsideOfChat_IsJustTheText) {
-  Chat({"/dave hi there"});
+TEST_F(ChatRoomTest, Msg_OutsideOfChat_IsJustTheText) {
+  Chat({"/msg dave hi there"});
   EXPECT_EQ(Lines{"hi there"}, Sent(4));
 }
 
-TEST_F(ChatRoomTest, Whisper_InvisibleUser_LooksOffline) {
+TEST_F(ChatRoomTest, Msg_InvisibleUser_LooksOffline) {
   AddNode(4, 14, INST_LOC_MAIN, INST_FLAGS_ONLINE | INST_FLAGS_INVIS);
-  const auto out = Chat({"/dave hi", "/4 hi"});
-  EXPECT_NE(std::string::npos, out.find("Specified user is not online")) << out;
-  EXPECT_NE(std::string::npos, out.find("There is no user on instance 4")) << out;
+  const auto out = Chat({"/msg dave hi", "/msg 4 hi"});
+  EXPECT_TRUE(Has(out, "That user is not online")) << out;
+  EXPECT_TRUE(Has(out, "There is no user on instance 4")) << out;
   EXPECT_TRUE(Sent(4).empty());
 }
 
 // The lock file was never removed, since the name to look for was wrong.
 TEST_F(ChatRoomTest, SecuredChannel_EmptyOne_IsUnsecured) {
   Lock(3);
-  const auto out = Chat({"/c", "3"});
-  EXPECT_NE(std::string::npos, out.find("You are in Channel 3")) << out;
+  const auto out = Chat({"/join 3"});
+  EXPECT_TRUE(Has(out, "You are in Channel 3")) << out;
   EXPECT_FALSE(File::Exists(LockFile(3)));
 }
 
 TEST_F(ChatRoomTest, SecuredChannel_WithInvisibleUser_StaysSecured) {
   Lock(2);
   AddNode(3, 13, INST_LOC_CH2, INST_FLAGS_ONLINE | INST_FLAGS_INVIS);
-  const auto out = Chat({"/c", "2"});
-  EXPECT_NE(std::string::npos, out.find("Channel is secured.  You cannot enter it.")) << out;
+  const auto out = Chat({"/join 2"});
+  EXPECT_TRUE(Has(out, "Channel is secured.  You cannot enter it.")) << out;
   EXPECT_TRUE(File::Exists(LockFile(2)));
 }
 
 // The search for an action read past the end of the list.
 TEST_F(ChatRoomTest, NoActions) {
   actions_ = "NUM_ACTIONS = 0\r\n";
-  Chat({"hello", "list"});
-  EXPECT_EQ(Lines{"|#9From ALICE|#1: !hello"}, Sent(1));
+  Chat({"hello", "/actions", "/wave"});
+  EXPECT_EQ(Lines{"<Alice> hello"}, Sent(1));
 }
 
 // These overflowed fixed buffers.
@@ -421,8 +617,8 @@ TEST_F(ChatRoomTest, LongText) {
   const std::string word(200, 'w');
   actions_ = StrCat("NUM_ACTIONS = 1\r\n1A = 0\r\n1B = SOMERSAULTING\r\n1C = ", word,
                     "\r\n1F = %s ", word, "\r\n");
-  Chat({word, "somersaulting"});
-  EXPECT_EQ((Lines{StrCat("|#9From ALICE|#1: !", word), StrCat("!ALICE ", word)}), Sent(1));
+  Chat({word, "/somersaulting"});
+  EXPECT_EQ((Lines{StrCat("<Alice> ", word), StrCat("* Alice ", word)}), Sent(1));
 }
 
 // Actions were found with a binary search, though nothing says chat.ini has to be sorted.
@@ -431,15 +627,127 @@ TEST_F(ChatRoomTest, Actions_NotSorted) {
              "1A = 0\r\n1B = WAVE\r\n1F = %s waves.\r\n"
              "2A = 0\r\n2B = HUG\r\n2F = %s hugs.\r\n"
              "3A = 0\r\n3B = SMILE\r\n3F = %s smiles.\r\n";
-  Chat({"wave", "hug", "smile"});
-  EXPECT_EQ((Lines{"!ALICE waves.", "!ALICE hugs.", "!ALICE smiles."}), Sent(1));
+  Chat({"/wave", "/hug", "/smile"});
+  EXPECT_EQ((Lines{"* Alice waves.", "* Alice hugs.", "* Alice smiles."}), Sent(1));
 }
 
 // The text of an action was used as a printf format.
 TEST_F(ChatRoomTest, Action_OtherPercentSigns) {
   actions_ = "NUM_ACTIONS = 1\r\n1A = 0\r\n1B = AGREE\r\n1F = %s agrees 100% %s%n\r\n";
-  Chat({"agree"});
-  EXPECT_EQ(Lines{"!ALICE agrees 100% %n"}, Sent(1));
+  Chat({"/agree"});
+  EXPECT_EQ(Lines{"* Alice agrees 100% %n"}, Sent(1));
+}
+
+TEST_F(ChatRoomTest, History_IsShownWhenEntering) {
+  helper.user()->set_flag(User::flag_ansi);
+  Chat({"one", "/me waves", "/msg 1 secret", "/join 2", "elsewhere"});
+  const auto out = Chat({});
+  EXPECT_TRUE(Has(out, "<Alice> one")) << out;
+  EXPECT_TRUE(Has(out, "* Alice waves")) << out;
+  EXPECT_FALSE(Has(out, "secret")) << out;
+  EXPECT_FALSE(Has(out, "elsewhere")) << out;
+  EXPECT_FALSE(Has(out, "joined")) << out;
+}
+
+TEST_F(ChatRoomTest, History_Command) {
+  for (auto i = 10; i < 40; i++) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, 1, "Rob", chat_source_t::local, StrCat("line", i)},
+                   200);
+  }
+  auto out = Chat({});
+  EXPECT_FALSE(Has(out, "line29")) << out;
+  EXPECT_TRUE(Has(out, "line30")) << out;
+  out = Chat({"/history 20"});
+  EXPECT_FALSE(Has(out, "line19")) << out;
+  EXPECT_TRUE(Has(out, "line20")) << out;
+  for (const auto* args : {"x", "0", "-1"}) {
+    EXPECT_TRUE(Has(Chat({StrCat("/history ", args)}), "Say how many lines")) << args;
+  }
+  EXPECT_TRUE(Has(Chat({"/join 2", "/history"}), "Nothing has been said here yet"));
+}
+
+TEST_F(ChatRoomTest, History_Off) {
+  // Still in the [CHAT] section.
+  actions_ += "HISTORY_LINES = 0\r\n";
+  const auto out = Chat({"hello", "/history"});
+  EXPECT_TRUE(Has(out, "This channel doesn't keep a history")) << out;
+  EXPECT_FALSE(Has(out, "Nothing has been said here yet")) << out;
+}
+
+TEST_F(ChatRoomTest, History_ShowsTheDate) {
+  const auto send = [](daten_t when, const std::string& text) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, when, "Rob", chat_source_t::local, text}, 200);
+  };
+  const auto old = date_to_daten("03/04/20");
+  send(old, "one");
+  send(old, "two");
+  send(daten_t_now(), "three");
+  const auto out = Chat({});
+  const auto date = out.find("03/04/2020");
+  ASSERT_NE(std::string::npos, date) << out;
+  EXPECT_LT(date, out.find("<Rob> one")) << out;
+  EXPECT_EQ(std::string::npos, out.find("03/04/2020", date + 1)) << out;
+  const auto today = out.find(DateTime::now().to_string("%m/%d/%Y"));
+  EXPECT_LT(out.find("<Rob> two"), today) << out;
+  EXPECT_LT(today, out.find("<Rob> three")) << out;
+}
+
+// It would take a key from what the caller types, and be drawn after each line.
+TEST_F(ChatRoomTest, History_DoesNotPause) {
+  helper.user()->set_flag(User::flag_ansi | User::pauseOnPage);
+  helper.sess().num_screen_lines(15);
+  for (auto day = 1; day <= 10; day++) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, date_to_daten(fmt::format("03/{:02}/20", day)),
+                    "Rob", chat_source_t::local, "hi"},
+                   200);
+  }
+  const auto out = Chat({"first words"});
+  EXPECT_FALSE(Has(out, "More?")) << out;
+  EXPECT_TRUE(Has(out, "<Alice> first words")) << out;
+}
+
+// It was sent after Alice entered, but before the history was read.
+TEST_F(ChatRoomTest, History_LineIsNotShownTwice) {
+  Listen();
+  const chat_line_t line{chat_line_type_t::message, daten_t_now(), "Carol", chat_source_t::local,
+                         "only once"};
+  ASSERT_TRUE(send_chat_line_to_node(*a()->config(), 42, line, 13, 3));
+  send_chat_line(*a()->config(), 1, line, 200);
+  const auto out = Chat({"hi"});
+  const auto first = out.find("only once");
+  ASSERT_NE(std::string::npos, first) << out;
+  EXPECT_EQ(std::string::npos, out.find("only once", first + 1)) << out;
+}
+
+TEST_F(ChatRoomTest, Messages_FromOutsideOfChat) {
+  Listen();
+  ASSERT_TRUE(send_instance_string(*a()->config(), instance_message_type_t::user, 42, 14, 4, "yo"));
+  ASSERT_TRUE(
+      send_instance_string(*a()->config(), instance_message_type_t::system, 42, 14, 4, "bye"));
+  const auto out = Chat({"hi"});
+  EXPECT_TRUE(Has(out, "Dave #14 (4)> yo")) << out;
+  EXPECT_TRUE(Has(out, "[SYSTEM ANNOUNCEMENT] bye")) << out;
+}
+
+TEST(ChatViewTest, Format) {
+  User u{};
+  u.set_flag(User::twentyFourHourClock);
+  chat_line_t line{chat_line_type_t::message, daten_t_now(), "Rob", chat_source_t::local, "hi"};
+  const auto show = [&] { return stripcolors(format_chat_line(line, u)).substr(6); };
+  EXPECT_EQ("<Rob> hi", show());
+  line.type = chat_line_type_t::whisper;
+  EXPECT_EQ("[from Rob] hi", show());
+  line.source = chat_source_t::irc;
+  line.type = chat_line_type_t::message;
+  EXPECT_EQ("<Rob@irc> hi", show());
+  line.type = chat_line_type_t::action;
+  line.text = "Rob waves";
+  EXPECT_EQ("* Rob@irc waves", show());
+  line.text = "There goes Rob";
+  EXPECT_EQ("* There goes Rob", show());
 }
 
 // Channels linked to IRC.
@@ -459,21 +767,17 @@ TEST_F(ChatRoomTest, Irc_NoticeAndNicks) {
 
 TEST_F(ChatRoomTest, Irc_WhatIsSent) {
   LinkToIrc(1);
-  Chat({"|#2hi", ">1 yo", "GA's cat purrs", "smile", "hug 1"});
-  const Lines expected{"* Alice is on the air.",       "<Alice> hi",
-                       "<Alice> Bob Jones: yo",        "* Alice's cat purrs",
-                       "* Alice smiles.",              "* Alice hugs Bob Jones.",
-                       "* Alice has signed off."};
+  Chat({"|#2hi", "/me purrs", "/smile", "/hug 1"});
+  const Lines expected{"* Alice joined",          "<Alice> hi",  "* Alice purrs", "* Alice smiles.",
+                       "* Alice hugs Bob Jones.", "* Alice left"};
   EXPECT_EQ(expected, SentToIrc());
-  // The BBS gets the same as ever.
-  EXPECT_EQ("|#9From ALICE|#1: !|#2hi", Sent(1).front());
+  EXPECT_EQ("<Alice> |#2hi", Sent(1).front());
 }
 
 TEST_F(ChatRoomTest, Irc_WhispersStayHere) {
   LinkToIrc(1);
-  Chat({"/1 psst"});
-  EXPECT_EQ((Lines{"* Alice is on the air.", "* Alice has signed off."}),
-            SentToIrc());
+  Chat({"/msg 1 psst"});
+  EXPECT_EQ((Lines{"* Alice joined", "* Alice left"}), SentToIrc());
 }
 
 TEST_F(ChatRoomTest, Irc_OtherChannelsStayHere) {
@@ -485,10 +789,8 @@ TEST_F(ChatRoomTest, Irc_OtherChannelsStayHere) {
 
 TEST_F(ChatRoomTest, Irc_SecuredChannelStaysHere) {
   LinkToIrc(2);
-  Chat({"/c", "2", "one", "/s", "two", "/u", "three"});
-  EXPECT_EQ((Lines{"* Alice is on the air.", "<Alice> one", "<Alice> three",
-                   "* Alice has signed off."}),
-            SentToIrc());
+  Chat({"/join 2", "one", "/lock", "two", "/unlock", "three"});
+  EXPECT_EQ((Lines{"* Alice joined", "<Alice> one", "<Alice> three", "* Alice left"}), SentToIrc());
 }
 
 TEST_F(ChatRoomTest, Irc_LinkIsDown) {
