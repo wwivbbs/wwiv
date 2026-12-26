@@ -269,6 +269,7 @@ if (WWIV_BUILD_TESTS)
       wwivfoss_inband_test.cpp
       xfer_test.cpp
       xferovl_test.cpp
+      zmodem_receive_test.cpp
     )
     if (WWIV_WWIVBASIC)
       list(APPEND test_sources

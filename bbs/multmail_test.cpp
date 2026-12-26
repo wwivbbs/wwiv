@@ -25,6 +25,7 @@
 #include "core/textfile.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/names.h"
 #include "sdk/status.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
@@ -35,7 +36,6 @@
 using namespace wwiv::core;
 using namespace wwiv::sdk;
 
-// These pin down what multi-mail does today, so it can move to sdk/msgapi without changing it.
 class MultiMailTest : public EmailFixture {
 protected:
   std::string MultiMail(const std::string& keys) {
@@ -71,9 +71,11 @@ TEST_F(MultiMailTest, Send) {
   EXPECT_EQ(m[0].daten, m[1].daten);
   const auto t = text(m[0]);
   EXPECT_TRUE(t.starts_with("User1 #1 @1\r\n")) << t;
-  EXPECT_TRUE(t.contains("Body"));
-  EXPECT_TRUE(t.contains("Mail Sent to 2 Addresses!"));
-  EXPECT_FALSE(t.contains("User2"));
+  EXPECT_TRUE(t.ends_with("Body\r\n\x03"
+                          "7----\r\n\x03"
+                          "7----\r\n\x03"
+                          "2Mail Sent to 2 Addresses!\r\n"))
+      << t;
 
   EXPECT_EQ(1, ReadUser(2).email_waiting());
   EXPECT_EQ(1, ReadUser(3).email_waiting());
@@ -82,16 +84,27 @@ TEST_F(MultiMailTest, Send) {
   EXPECT_EQ(2, a()->status_manager()->get_status()->email_today());
 }
 
-// Only the last recipient on each line is shown, and "CC:" isn't, because each one replaces the
-// line so far. WWIV 4.30 added them to it.
 TEST_F(MultiMailTest, ShowRecipients) {
-  MultiMail(std::string("A2\r3\r\r") + kSendShowAll);
+  User user;
+  user.set_name("USER4");
+  a()->users()->writeuser(&user, 4);
+  a()->names()->Add("USER4", 4);
+  MultiMail(std::string("A1\r2\r3\r4\r\r") + kSendShowAll);
   const auto m = mail();
-  ASSERT_EQ(2u, m.size());
+  ASSERT_EQ(4u, m.size());
   const auto t = text(m[0]);
-  EXPECT_FALSE(t.contains("CC: "));
-  EXPECT_FALSE(t.contains("User2 #2"));
-  EXPECT_TRUE(t.contains("User3 #3"));
+  EXPECT_TRUE(
+      t.ends_with("Body\r\n"
+                  "\x03"
+                  "7----\r\n"
+                  "\x03"
+                  "6CC: \x03"
+                  "1User1 #1                User2 #2                User3 #3                "
+                  "\r\n\x03"
+                  "1    User4 #4                \r\n\x03"
+                  "7----\r\n\x03"
+                  "2Mail Sent to 4 Addresses!\r\n"))
+      << t;
 }
 
 // Mail to user 1 counts as feedback.
@@ -122,6 +135,7 @@ TEST_F(MultiMailTest, ReusesDeletedRecordsAtEnd) {
   EXPECT_EQ(0, m[4].touser);
 }
 
+// Nobody is told that they have mail.
 TEST_F(MultiMailTest, TextFileCantBeSaved) {
   std::filesystem::create_directories(a()->config()->msgsdir() / "email.dat");
   const auto out = MultiMail(std::string("A2\r\r") + kSend);
@@ -168,24 +182,27 @@ TEST_F(MultiMailTest, List_FollowsForwarding) {
   EXPECT_EQ(3, m[0].touser);
 }
 
-// This looks for a file without the .mml extension, so it never finds the lists that it shows.
-// WWIV 4.30 added the extension.
-TEST_F(MultiMailTest, MailingList_NotFound) {
-  AddMailingList("STAFF.mml");
-  const auto out = MultiMail("MSTAFF\rQ");
-  EXPECT_TRUE(out.contains("Available mailing lists"));
-  EXPECT_TRUE(out.contains("STAFF\r\n")) << out;
-  EXPECT_TRUE(out.contains("Unknown mailing list"));
-}
-
 TEST_F(MultiMailTest, MailingList) {
-  AddMailingList("STAFF.mml");
-  AddMailingList("STAFF");
-  MultiMail(std::string("MSTAFF\r") + kSend);
+  AddMailingList("staff.mml");
+  AddMailingList("a_longer_name.mml");
+  const auto out = MultiMail(std::string("MSTAFF\r") + kSend);
+  EXPECT_TRUE(out.contains("a_longer_name\r\n")) << out;
+  EXPECT_FALSE(out.contains(".mml"));
   const auto m = mail();
   ASSERT_EQ(2u, m.size());
   EXPECT_EQ(2, m[0].touser);
   EXPECT_EQ(3, m[1].touser);
+}
+
+TEST_F(MultiMailTest, MailingList_LongName) {
+  AddMailingList("a_longer_name.mml");
+  EXPECT_TRUE(MultiMail("MA_LONGER_NAME\rQ").contains("List: 2"));
+}
+
+TEST_F(MultiMailTest, MailingList_NotFound) {
+  EXPECT_TRUE(MultiMail("MQ").contains("No mailing lists available"));
+  AddMailingList("staff.mml");
+  EXPECT_TRUE(MultiMail("MOTHER\rQ").contains("Unknown mailing list"));
 }
 
 TEST_F(MultiMailTest, NotAllowed) {

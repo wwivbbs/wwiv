@@ -37,6 +37,7 @@
 #include "sdk/usermanager.h"
 
 #include <filesystem>
+#include <utility>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -71,6 +72,8 @@ void EmailFixture::SetUp() {
   helper.config().raw_config().userreclen = sizeof(userrec);
   a()->init_status_and_instances_for_test();
   a()->init_users_for_test();
+  // This reads the networks too, so add ours after it.
+  a()->init_message_areas_for_test();
   a()->users()->set_user_writes_allowed(true);
   for (const auto user_number : {1, 2, 3}) {
     User user;
@@ -128,6 +131,9 @@ void EmailFixture::TypeNextKey() {
     helper.io()->push_local_keys("\r");
     return;
   }
+  if (before_key_fn_ && keys_.front() == before_key_) {
+    std::exchange(before_key_fn_, nullptr)();
+  }
   helper.io()->push_local_keys(keys_.substr(0, 1));
   keys_.erase(0, 1);
 }
@@ -138,6 +144,11 @@ std::string EmailFixture::Run(const std::string& keys, const std::function<void(
   fn();
   EXPECT_EQ("", keys_) << "Not all of the keys were used.";
   return helper.io()->captured();
+}
+
+void EmailFixture::BeforeKey(char key, std::function<void()> fn) {
+  before_key_ = key;
+  before_key_fn_ = std::move(fn);
 }
 
 void EmailFixture::MakeSysop() { a()->sess().effective_sl(255); }

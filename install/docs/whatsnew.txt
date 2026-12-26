@@ -266,6 +266,17 @@ What's New in WWIV 5.10.0 (2026)
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding
   too.
+* Multi-mail can load mailing lists (*.mml in the data directory) again. It
+  looked for the file without the .mml, so it never found one.
+* Multi-mail with "Show all recipients" lists all of them again. It showed
+  only the last name on each line.
+* Files can be attached to mail again, by upload or, for sysops, from a
+  file on the BBS's disk. Neither attached the file. Files with names too
+  long for attach.dat (more than 12 characters) are refused.
+* Choosing a file to attach with a wildcard no longer crashes the BBS or
+  picks another file, and paths keep their case, which matters on Linux.
+* The mail file is no longer kept open, which locked out other nodes, while
+  someone chooses a file to attach.
 * Editing a user in wwivconfig, with the ! validator or with wwivutil users
   asv changes only what the sysop changed. It used to write back the whole
   record as it was when it was opened, which could undo a password change
