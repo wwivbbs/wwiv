@@ -598,3 +598,38 @@ TEST_F(MsgApiNetTest, Ftn_FidoAddr) {
   ASSERT_TRUE(r2);
   EXPECT_EQ(std::string::npos, r2->text().string().find("FidoAddr"));
 }
+
+// Max Msgs 0 means no limit, not that every post is one too many.
+TEST_F(MsgApiTest, DeleteExcess_NoLimit) {
+  MessageApiOptions options;
+  options.overflow_strategy = OverflowStrategy::delete_all;
+  api = std::make_unique<WWIVMessageApi>(options, helper.config(), std::vector<net::Network>{},
+                                         new NullLastReadImpl());
+  subboard_t sub{};
+  sub.filename = "a1";
+  sub.storage_type = 2;
+  sub.maxmsgs = 0;
+  ASSERT_TRUE(api->Create(sub, -1));
+  auto area = api->Open(sub, -1);
+  for (const auto* title : {"One", "Two"}) {
+    auto m = CreateMessage(*area, 1, "From", title, "Text\r\n");
+    ASSERT_TRUE(area->AddMessage(m, {}));
+  }
+  EXPECT_EQ(2, area->number_of_messages());
+}
+
+// User 0 is everyone without a user number, so it can't identify a post.
+TEST_F(MsgApiTest, Exists_UserZero) {
+  subboard_t sub{};
+  sub.filename = "a1";
+  sub.storage_type = 2;
+  sub.maxmsgs = 50;
+  ASSERT_TRUE(api->Create(sub, -1));
+  auto area = api->Open(sub, -1);
+  for (const uint16_t user : {0, 1}) {
+    auto m = CreateMessage(*area, user, "From", "Title", "Text\r\n");
+    m.header().set_from_system(5);
+    ASSERT_TRUE(area->AddMessage(m, {}));
+    EXPECT_EQ(user != 0, area->Exists(m.header().daten(), "Title", 5, user));
+  }
+}
