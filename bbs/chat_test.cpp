@@ -26,6 +26,7 @@
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
+#include "sdk/irc_bridge.h"
 #include "sdk/names.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
@@ -95,6 +96,7 @@ protected:
       ini += StrCat("CH", c, "F = ", c == 5 ? 20 : 127, "\r\n");
     }
     ini += actions_;
+    ini += irc_;
     TextFile f(FilePath(a()->bbspath(), CHAT_INI), "wb");
     f.Write(ini);
   }
@@ -125,6 +127,22 @@ protected:
     return r;
   }
 
+  // Links channel to IRC, with the bridge connected.
+  void LinkToIrc(int channel) {
+    irc_ = StrCat("[IRC]\r\nENABLED = Y\r\nCHAT_CHANNEL = ", channel,
+                  "\r\nCHANNEL = #wwiv\r\n");
+    ASSERT_TRUE(save_irc_bridge_status(*a()->config(), {true, daten_t_now(), {"rob", "a|@N"}}));
+  }
+
+  // What was left for the bridge since the last call.
+  static std::vector<std::string> SentToIrc() {
+    std::vector<std::string> out;
+    for (const auto& line : read_lines_for_irc(*a()->config())) {
+      out.push_back(line.prefix + line.text);
+    }
+    return out;
+  }
+
   static std::filesystem::path LockFile(int channel) {
     return FilePath(a()->bbspath(), StrCat("CHANNEL.", channel));
   }
@@ -144,6 +162,7 @@ protected:
                        "2D = %s smiles at you.\r\n2E = %s smiles at %s.\r\n2F = %s smiles.\r\n"
                        "3A = 0\r\n3B = WAVE\r\n3C = You wave.\r\n"
                        "3D = %s waves at you.\r\n3E = %s waves at %s.\r\n3F = %s waves.\r\n"};
+  std::string irc_;
   BbsHelper helper;
 };
 
@@ -421,4 +440,61 @@ TEST_F(ChatRoomTest, Action_OtherPercentSigns) {
   actions_ = "NUM_ACTIONS = 1\r\n1A = 0\r\n1B = AGREE\r\n1F = %s agrees 100% %s%n\r\n";
   Chat({"agree"});
   EXPECT_EQ(Lines{"!ALICE agrees 100% %n"}, Sent(1));
+}
+
+// Channels linked to IRC.
+
+TEST_F(ChatRoomTest, Irc_NotLinked) {
+  const auto out = Chat({"hello"});
+  EXPECT_EQ(std::string::npos, out.find("IRC")) << out;
+  EXPECT_TRUE(SentToIrc().empty());
+}
+
+TEST_F(ChatRoomTest, Irc_NoticeAndNicks) {
+  LinkToIrc(1);
+  const auto out = Chat({});
+  EXPECT_NE(std::string::npos, out.find("This channel is linked to #wwiv on IRC.")) << out;
+  EXPECT_NE(std::string::npos, out.find("On IRC: rob and a\xB3@N")) << out;
+}
+
+TEST_F(ChatRoomTest, Irc_WhatIsSent) {
+  LinkToIrc(1);
+  Chat({"|#2hi", ">1 yo", "GA's cat purrs", "smile", "hug 1"});
+  const Lines expected{"* Alice is on the air.",       "<Alice> hi",
+                       "<Alice> Bob Jones: yo",        "* Alice's cat purrs",
+                       "* Alice smiles.",              "* Alice hugs Bob Jones.",
+                       "* Alice has signed off."};
+  EXPECT_EQ(expected, SentToIrc());
+  // The BBS gets the same as ever.
+  EXPECT_EQ("|#9From ALICE|#1: !|#2hi", Sent(1).front());
+}
+
+TEST_F(ChatRoomTest, Irc_WhispersStayHere) {
+  LinkToIrc(1);
+  Chat({"/1 psst"});
+  EXPECT_EQ((Lines{"* Alice is on the air.", "* Alice has signed off."}),
+            SentToIrc());
+}
+
+TEST_F(ChatRoomTest, Irc_OtherChannelsStayHere) {
+  LinkToIrc(2);
+  const auto out = Chat({"hi"});
+  EXPECT_EQ(std::string::npos, out.find("IRC")) << out;
+  EXPECT_TRUE(SentToIrc().empty());
+}
+
+TEST_F(ChatRoomTest, Irc_SecuredChannelStaysHere) {
+  LinkToIrc(2);
+  Chat({"/c", "2", "one", "/s", "two", "/u", "three"});
+  EXPECT_EQ((Lines{"* Alice is on the air.", "<Alice> one", "<Alice> three",
+                   "* Alice has signed off."}),
+            SentToIrc());
+}
+
+TEST_F(ChatRoomTest, Irc_LinkIsDown) {
+  LinkToIrc(1);
+  ASSERT_TRUE(save_irc_bridge_status(*a()->config(), {}));
+  const auto out = Chat({"hi"});
+  EXPECT_NE(std::string::npos, out.find("The link to IRC is down.")) << out;
+  EXPECT_TRUE(SentToIrc().empty());
 }

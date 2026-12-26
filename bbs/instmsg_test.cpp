@@ -61,7 +61,11 @@ protected:
     setiia(std::chrono::milliseconds(1));
     bout.flush();
     helper.io()->captured();
+    // It does nothing if it's less than that since the last time.
+    wwiv::os::sleep_for(std::chrono::milliseconds(5));
     process_inst_msgs();
+    EXPECT_TRUE(
+        read_all_instance_messages(*a()->config(), helper.sess().instance_number()).empty());
     bout.flush();
     setiia(std::chrono::milliseconds(0));
     return stripcolors(helper.io()->captured());
@@ -81,6 +85,15 @@ TEST_F(InstanceMessageTest, System_IsAnAnnouncement) {
   const auto out = Show(instance_message_type_t::system);
   EXPECT_NE(std::string::npos, out.find("[SYSTEM ANNOUNCEMENT] > hello")) << out;
   EXPECT_EQ(std::string::npos, out.find("Alice")) << out;
+}
+
+// Anyone may have written it, so it's never shown as if the BBS says it.
+TEST_F(InstanceMessageTest, Irc_OnlyInTheChatroom) {
+  EXPECT_EQ("", Show(instance_message_type_t::irc));
+  helper.sess().in_chatroom(true);
+  const auto out = Show(instance_message_type_t::irc);
+  EXPECT_NE(std::string::npos, out.find("hello")) << out;
+  EXPECT_EQ(std::string::npos, out.find("SYSTEM ANNOUNCEMENT")) << out;
 }
 
 class SysopEditTest : public InstanceMessageTest {

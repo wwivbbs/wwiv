@@ -29,6 +29,7 @@
 #include "core/version.h"
 #include "sdk/config.h"
 #include "wwivd/connection_data.h"
+#include "wwivd/irc_bridge.h"
 #include "wwivd/nets.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
@@ -163,6 +164,9 @@ int Main(CommandLine& cmdline) {
   // Do network callouts if enabled.
   auto& nodemgr = data.nodes->at("BINKP");
   do_wwivd_callouts(config, c, nodemgr, sessions);
+
+  // Link a chat channel to IRC if chat.ini says to.
+  start_irc_bridge(config, sessions);
 
   std::unique_ptr<httplib::Server> svr;
   std::thread srv_thread;
