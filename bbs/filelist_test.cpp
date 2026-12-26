@@ -62,8 +62,8 @@ protected:
     f.set_uploaded_by("RUSHFAN #1");
     f.set_numbytes(2048);
     f.set_ownerusr(1);
-    f.set_date(DateTime::from_time_t(1700049600));
-    f.set_actual_date(DateTime::from_time_t(1600000000));
+    f.set_date(DateTime::from_time_t(1700042400));
+    f.set_actual_date(DateTime::from_time_t(1599991200));
     f.set_downloads(7);
     dliscan1(0);
     ASSERT_TRUE(a()->current_file_area()->AddFile(f, "Line one\r\nLine two\r\n"));
@@ -152,9 +152,9 @@ TEST_F(FileListTest, CompareCriteria) {
   EXPECT_FALSE(compare_criteria(&sr, f));
 
   sr.filemask = "????????.ZIP";
-  sr.nscandate = 1700049600;
+  sr.nscandate = 1700042400;
   EXPECT_TRUE(compare_criteria(&sr, f));
-  sr.nscandate = 1700049601;
+  sr.nscandate = 1700042401;
   EXPECT_FALSE(compare_criteria(&sr, f));
 
   sr.nscandate = 0;
