@@ -18,24 +18,39 @@
 #include "bbs/chat_view.h"
 
 #include "common/input.h"
+#include "common/input_line_editor.h"
 #include "common/output.h"
 #include "core/datetime.h"
 #include "core/scope_exit.h"
+#include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/format.h"
+#include "local_io/keycodes.h"
 #include "sdk/user.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
+#include <functional>
 #include <string>
+#include <vector>
 
+using namespace wwiv::common;
 using namespace wwiv::core;
+using namespace wwiv::local::io;
 using namespace wwiv::sdk;
+using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 namespace {
 
 constexpr int MAX_LINE_LEN = 255;
+
+// The rows that FullChatView has for the channel's name, and for typing.
+constexpr int HEADER_ROWS = 1;
+constexpr int INPUT_ROWS = 2;
+// How far back FullChatView can go.
+constexpr int MAX_ROWS = 2000;
 
 // Always the same one for a name, so that each person is easy to follow.
 std::string name_color(const std::string& name) {
@@ -55,7 +70,72 @@ std::string format_time(daten_t when, bool twentyfour_clock) {
   return ToStringLowerCase(dt.to_string("%I:%M%p"));
 }
 
+// The length of the color code at pos: |#1, |15 or ^C1. 0 if there isn't one.
+std::string::size_type color_code_len(const std::string& s, std::string::size_type pos) {
+  const auto is_digit = [&](std::string::size_type i) {
+    return i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]));
+  };
+  if (s[pos] == '|' && is_digit(pos + 2) && (s[pos + 1] == '#' || is_digit(pos + 1))) {
+    return 3;
+  }
+  return s[pos] == '\x03' && is_digit(pos + 1) ? 2 : 0;
+}
+
+// Like fullscreen_length_for_user_lines in fsed: 25 lines has always meant 24,
+// since the local screen has a status line.
+int full_screen_length(const User& user) {
+  const auto lines = user.screen_lines();
+  return lines >= 25 ? lines - 1 : lines;
+}
+
 } // namespace
+
+std::vector<std::string> wrap_chat_line(const std::string& text, int width) {
+  std::vector<std::string> rows;
+  std::string row;
+  auto row_width = 0;
+  // The color codes so far that still matter, now and after the last space.
+  std::string color;
+  std::string color_at_space;
+  // Where the text after the last space in row starts.
+  std::string::size_type after_space = 0;
+
+  for (std::string::size_type i = 0; i < text.size();) {
+    if (const auto len = color_code_len(text, i)) {
+      const auto code = text.substr(i, len);
+      row += code;
+      // A |00 to |23 only sets the foreground or the background.
+      color = code[0] == '|' && code[1] != '#' ? StrCat(color, code) : code;
+      i += len;
+      continue;
+    }
+    const auto ch = text[i++];
+    if (row_width == width) {
+      std::string next;
+      if (ch != ' ' && after_space > 0) {
+        next = StrCat(color_at_space, row.substr(after_space));
+        row.resize(after_space - 1);
+      } else {
+        next = color;
+      }
+      rows.push_back(row);
+      row = next;
+      row_width = size_without_colors(row);
+      after_space = 0;
+      if (ch == ' ') {
+        continue;
+      }
+    }
+    row.push_back(ch);
+    ++row_width;
+    if (ch == ' ') {
+      after_space = row.size();
+      color_at_space = color;
+    }
+  }
+  rows.push_back(row);
+  return rows;
+}
 
 std::string format_chat_line(const chat_line_t& line, const User& user) {
   const auto time = StrCat("|#9", format_time(line.when, user.twentyfour_clock()), " ");
@@ -121,3 +201,250 @@ std::string LineChatView::ReadLine(const std::string& prompt) {
 }
 
 bool LineChatView::IsTyping() const { return in_.has_typed(); }
+
+bool FullChatView::Fits(const User& user) {
+  return user.screen_width() >= 40 && full_screen_length(user) >= 12;
+}
+
+FullChatView::FullChatView(Output& out, Input& in, const User& user)
+    : out_(out), in_(in), user_(user),
+      fs_(out, in, HEADER_ROWS, user.screen_width(), full_screen_length(user), INPUT_ROWS) {}
+
+FullChatView::~FullChatView() {
+  if (drawn_) {
+    out_.cls();
+  }
+}
+
+void FullChatView::Add(const chat_line_t& line) { Notice(format_chat_line(line, user_)); }
+
+void FullChatView::Notice(const std::string& text) {
+  const auto at_end = top_ == last_top();
+  const auto rows = wrap_chat_line(text, columns());
+  rows_.insert(rows_.end(), rows.begin(), rows.end());
+  if (const auto extra = size_int(rows_) - MAX_ROWS; extra > 0) {
+    rows_.erase(rows_.begin(), rows_.begin() + extra);
+    top_ = std::max(0, top_ - extra);
+  }
+  if (at_end) {
+    top_ = last_top();
+  } else {
+    unread_ += size_int(rows);
+  }
+  if (drawn_) {
+    Draw();
+  }
+}
+
+void FullChatView::SetTitle(const std::string& title) {
+  title_ = title;
+  if (drawn_) {
+    DrawHeader();
+  }
+}
+
+int FullChatView::last_top() const { return std::max(0, size_int(rows_) - fs_.message_height()); }
+
+void FullChatView::Scroll(int num_rows) {
+  top_ = std::clamp(top_ + num_rows, 0, last_top());
+  unread_ = std::min(unread_, last_top() - top_);
+}
+
+void FullChatView::Redraw() {
+  drawn_ = false;
+  Draw();
+}
+
+void FullChatView::Draw() {
+  if (!drawn_) {
+    out_.cls();
+    fs_.DrawTopBar();
+    DrawHeader();
+    drawn_rows_.assign(fs_.message_height(), "");
+    drawn_status_.clear();
+    fs_.DrawBottomBar("");
+    drawn_input_.assign(columns() * INPUT_ROWS, {' ', 0});
+    drawn_ = true;
+  }
+  DrawBody();
+  DrawStatus();
+  DrawInput();
+}
+
+void FullChatView::DrawHeader() {
+  static const std::string help{"/help for help"};
+  out_.goxy(1, 1);
+  out_.ansic(0);
+  out_.outstr(StrCat("|#1", trim_to_size_ignore_colors(title_, columns() - ssize(help) - 2)));
+  out_.clreol();
+  out_.goxy(columns() - ssize(help) + 1, 1);
+  out_.outstr(StrCat("|#9", help));
+}
+
+void FullChatView::DrawBody() {
+  // Others wrote this, so it may only have colors in it.
+  const auto saved_mci = out_.mci_enabled();
+  out_.disable_mci();
+  ScopeExit at_exit([&] { out_.set_mci_enabled(saved_mci); });
+  for (auto i = 0; i < size_int(drawn_rows_); i++) {
+    const auto row = top_ + i < size_int(rows_) ? rows_[top_ + i] : "";
+    if (row == drawn_rows_[i]) {
+      continue;
+    }
+    out_.goxy(1, fs_.lines_start() + i);
+    out_.ansic(0);
+    out_.outstr(row);
+    out_.ansic(0);
+    out_.clreol();
+    drawn_rows_[i] = row;
+  }
+}
+
+void FullChatView::DrawStatus() {
+  std::string status;
+  if (unread_ > 0) {
+    status = fmt::format("{} new, PgDn to see", unread_);
+  } else if (top_ < last_top()) {
+    status = "PgDn for newer";
+  } else if (top_ > 0) {
+    status = "PgUp for older";
+  }
+  if (status != drawn_status_) {
+    fs_.DrawBottomBar(status);
+    drawn_status_ = status;
+  }
+}
+
+void FullChatView::DrawInput() {
+  const auto text_color = user_.color(1);
+  std::vector<InputCell> cells(drawn_input_.size(), {' ', text_color});
+  auto cursor = 0;
+  if (editor_) {
+    const auto start = ssize(prompt_);
+    for (auto i = 0; i < start; i++) {
+      cells[i] = {prompt_[i], user_.color(9)};
+    }
+    for (auto i = 0; i < editor_->width(); i++) {
+      if (const auto c = editor_->cell(i); c.kind == InputLineEditor::CellKind::text) {
+        cells[start + i].first = c.ch;
+      } else if (c.kind != InputLineEditor::CellKind::empty) {
+        cells[start + i] = {c.ch, user_.color(5)};
+      }
+    }
+    cursor = std::min(start + editor_->cursor_cell(), size_int(cells) - 1);
+  }
+
+  const auto go = [this](int i) {
+    out_.goxy(i % columns() + 1, fs_.command_line() + i / columns());
+  };
+  // Where the last character left the cursor.
+  auto next = -1;
+  for (auto i = 0; i < size_int(cells); i++) {
+    // The color of a space doesn't show.
+    if (cells[i] == drawn_input_[i] || (cells[i].first == ' ' && drawn_input_[i].first == ' ')) {
+      continue;
+    }
+    if (i != next || i % columns() == 0) {
+      go(i);
+    }
+    out_.setc(cells[i].second);
+    out_.outchr(cells[i].first);
+    next = i + 1;
+  }
+  drawn_input_ = cells;
+  go(cursor);
+}
+
+std::string FullChatView::ReadLine(const std::string& prompt) {
+  prompt_ = trim_to_size(prompt, columns());
+  const auto width = std::min(MAX_LINE_LEN, columns() * INPUT_ROWS - ssize(prompt_));
+  InputLineEditor ed("", MAX_LINE_LEN, width, InputMode::MIXED, true);
+  editor_ = &ed;
+  // For CTRL-R, and anything else that writes over the screen.
+  out_.set_line_redrawer([this] { Redraw(); });
+  ScopeExit at_exit([this] {
+    out_.set_line_redrawer({});
+    editor_ = nullptr;
+  });
+
+  const auto on_timeout = [this](Input::bgetch_timeout_status_t status, int seconds) {
+    if (status == Input::bgetch_timeout_status_t::WARNING) {
+      fs_.PrintTimeoutWarning(seconds);
+    } else if (status == Input::bgetch_timeout_status_t::CLEAR) {
+      Redraw();
+    }
+  };
+
+  while (!out_.sess().hangup()) {
+    Draw();
+    switch (const auto key = in_.bgetch_event(Input::numlock_status_t::NUMBERS, on_timeout); key) {
+    case COMMAND_PAGEUP:
+      Scroll(-fs_.message_height());
+      break;
+    case COMMAND_PAGEDN:
+      Scroll(fs_.message_height());
+      break;
+    case COMMAND_UP:
+      Scroll(-1);
+      break;
+    case COMMAND_DOWN:
+      Scroll(1);
+      break;
+    // The rest are the keys that Input::Input1 has.
+    case CX:
+    case ESC:
+      ed.clear();
+      break;
+    case COMMAND_LEFT:
+    case CS:
+      ed.left();
+      break;
+    case COMMAND_RIGHT:
+    case CD:
+      ed.right();
+      break;
+    case COMMAND_HOME:
+    case CA:
+    case CW:
+      ed.home();
+      break;
+    case COMMAND_END:
+    case CE:
+    case CP:
+      ed.end();
+      break;
+    case COMMAND_INSERT:
+      ed.toggle_insert();
+      break;
+    case COMMAND_DELETE:
+    case CG:
+      ed.del();
+      break;
+    case BACKSPACE:
+      ed.backspace();
+      break;
+    case RETURN:
+      // Then what they said, or the answer to a command, is on the screen.
+      Scroll(size_int(rows_));
+      return ed.text();
+    default:
+      if (key > 31 && key < 255) {
+        ed.type(static_cast<unsigned char>(key));
+      }
+      break;
+    }
+  }
+  return {};
+}
+
+bool FullChatView::IsTyping() const { return editor_ && !editor_->text().empty(); }
+
+void FullChatView::Run(const std::function<void()>& fn, bool pause) {
+  out_.cls();
+  drawn_ = false;
+  fn();
+  if (pause && !out_.sess().hangup()) {
+    out_.nl();
+    out_.pausescr();
+  }
+}

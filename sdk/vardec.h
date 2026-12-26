@@ -797,6 +797,7 @@ struct usersubrec {
 #define sysstatus_auto_quote 0x00020000
 #define sysstatus_24hr_clock 0x00040000
 #define sysstatus_msg_priority 0x00080000
+#define sysstatus_chat_line_mode 0x00100000
 
 // slrec.ability
 #define ability_post_anony 0x0001

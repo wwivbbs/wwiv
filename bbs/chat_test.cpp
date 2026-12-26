@@ -30,6 +30,8 @@
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/format.h"
+#include "sdk/ansi/ansi.h"
+#include "sdk/ansi/framebuffer.h"
 #include "sdk/chat_line.h"
 #include "sdk/filenames.h"
 #include "sdk/instance.h"
@@ -40,6 +42,7 @@
 #include "sdk/usermanager.h"
 
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -49,6 +52,7 @@
 using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::sdk;
+using namespace wwiv::sdk::ansi;
 using namespace wwiv::strings;
 
 // Drives chat_room() with typed lines, and checks what the caller sees and
@@ -65,6 +69,7 @@ protected:
     helper.user()->set_name("ALICE");
     helper.user()->sl(50);
     helper.user()->gender('F');
+    helper.user()->set_flag(User::chatLineMode);
     helper.user()->birthday_mdy(1, 2, 1980);
     helper.sess().effective_sl(50);
 
@@ -799,4 +804,201 @@ TEST_F(ChatRoomTest, Irc_LinkIsDown) {
   const auto out = Chat({"hi"});
   EXPECT_NE(std::string::npos, out.find("The link to IRC is down.")) << out;
   EXPECT_TRUE(SentToIrc().empty());
+}
+
+TEST(WrapChatLineTest, Wraps) {
+  typedef std::vector<std::string> Rows;
+  EXPECT_EQ(Rows{""}, wrap_chat_line("", 10));
+  EXPECT_EQ(Rows{"0123456789"}, wrap_chat_line("0123456789", 10));
+  EXPECT_EQ((Rows{"one two", "three"}), wrap_chat_line("one two three", 10));
+  EXPECT_EQ((Rows{"one two", "three"}), wrap_chat_line("one two three", 7));
+  EXPECT_EQ((Rows{"0123456789", "ab"}), wrap_chat_line("0123456789ab", 10));
+  EXPECT_EQ((Rows{"a", "0123456789", "b"}), wrap_chat_line("a 0123456789b", 10));
+}
+
+TEST(WrapChatLineTest, Colors) {
+  typedef std::vector<std::string> Rows;
+  EXPECT_EQ(Rows{"|#1one|17|15 two"}, wrap_chat_line("|#1one|17|15 two", 7));
+  EXPECT_EQ((Rows{"|#1one|12", "|#1|12two"}), wrap_chat_line("|#1one|12 two", 5));
+  EXPECT_EQ((Rows{"|12one", "|12t|#2wo", "|#2three"}), wrap_chat_line("|12one t|#2wo three", 5));
+  EXPECT_EQ((Rows{"\x03"
+                  "1on",
+                  "\x03"
+                  "1e"}),
+            wrap_chat_line("\x03"
+                           "1one",
+                           2));
+  // These aren't colors.
+  EXPECT_EQ((Rows{"|x", "||"}), wrap_chat_line("|x||", 2));
+}
+
+// The full-screen view, on an 80x24 screen: row 1 is the header, 3 to 21 the
+// conversation, 22 the bar with the status, and 23 and 24 are for typing.
+class FullScreenChatTest : public ChatRoomTest {
+protected:
+  void SetUp() override {
+    ChatRoomTest::SetUp();
+    helper.user()->clear_flag(User::chatLineMode);
+    helper.user()->screen_width(80);
+    helper.user()->screen_lines(25);
+    helper.sess().num_screen_lines(25);
+  }
+
+  // What's on the caller's screen now.
+  std::vector<std::string> Screen() {
+    bout.flush();
+    raw_ += helper.io()->rcaptured();
+    FrameBuffer fb(80);
+    Ansi ansi(&fb, {}, 0x07);
+    ansi.write(raw_);
+    ansi.close();
+    std::vector<std::string> rows;
+    for (auto i = 0; i < 24; i++) {
+      auto text = i < fb.rows() ? fb.row_as_text(i) : "";
+      std::replace(text.begin(), text.end(), '\0', ' ');
+      rows.push_back(StringTrimEnd(text));
+    }
+    return rows;
+  }
+
+  // Types keys, and saves the screen afterwards.
+  void Step(const std::string& keys) {
+    steps_.push_back([this, keys] { Type(keys); });
+    Snapshot();
+  }
+  // The same for keys like the arrows, which only a remote caller can type here.
+  void RemoteStep(const std::string& keys) {
+    steps_.push_back([this, keys] {
+      a()->sess().incom(true);
+      a()->sess().ok_modem_stuff(true);
+      helper.io()->push_remote_keys(keys);
+    });
+    Snapshot();
+  }
+  void Snapshot() {
+    steps_.push_back([this] { screens_.push_back(Screen()); });
+  }
+
+  static void Receive(const std::string& text) {
+    send_chat_line_to_node(
+        *a()->config(), 42,
+        {chat_line_type_t::message, daten_t_now(), "Carol", chat_source_t::local, text}, 13, 3);
+    GetMessages();
+  }
+
+  // The rows of the screen as one string.
+  static std::string All(const std::vector<std::string>& rows) {
+    std::string s;
+    for (const auto& row : rows) {
+      s += StrCat(row, "\n");
+    }
+    return s;
+  }
+
+  std::vector<std::function<void()>> steps_;
+  std::vector<std::vector<std::string>> screens_;
+  std::string raw_;
+};
+
+TEST_F(FullScreenChatTest, Layout) {
+  Step("");
+  Step("hello there\r");
+  ChatWithSteps(steps_);
+  ASSERT_EQ(2u, screens_.size());
+  const auto& s = screens_[0];
+  EXPECT_TRUE(s[0].starts_with("Channel 1")) << All(s);
+  EXPECT_TRUE(s[0].ends_with("/help for help")) << All(s);
+  EXPECT_TRUE(Has(s[3], "You are in Channel 1")) << All(s);
+  EXPECT_EQ(">", s[22]) << All(s);
+  EXPECT_TRUE(Has(screens_[1][6], "<Alice> hello there")) << All(screens_[1]);
+  EXPECT_EQ(">", screens_[1][22]) << All(screens_[1]);
+  // It's gone once they leave.
+  EXPECT_FALSE(Has(All(Screen()), "hello there")) << All(Screen());
+  EXPECT_TRUE(Has(All(Screen()), "Exiting Chatroom")) << All(Screen());
+}
+
+TEST_F(FullScreenChatTest, MessageWhileTyping) {
+  Step("half");
+  steps_.push_back([] { Receive("hi all"); });
+  Step(" done");
+  Step("\r");
+  ChatWithSteps(steps_);
+  ASSERT_EQ(3u, screens_.size());
+  EXPECT_EQ("> half", screens_[0][22]) << All(screens_[0]);
+  EXPECT_TRUE(Has(All(screens_[1]), "<Carol> hi all")) << All(screens_[1]);
+  EXPECT_EQ("> half done", screens_[1][22]) << All(screens_[1]);
+  EXPECT_TRUE(Has(All(screens_[2]), "<Alice> half done")) << All(screens_[2]);
+}
+
+TEST_F(FullScreenChatTest, TypesOnTwoRows) {
+  // The first row has room for 77 after the prompt.
+  const auto text = StrCat(std::string(77, 'a'), "bcd");
+  Step(text);
+  Step("\b\b\b\be");
+  Step("\x18"); // CTRL-X
+  ChatWithSteps(steps_);
+  ASSERT_EQ(3u, screens_.size());
+  EXPECT_EQ(StrCat("> ", std::string(77, 'a')), screens_[0][22]) << All(screens_[0]);
+  EXPECT_EQ("bcd", screens_[0][23]) << All(screens_[0]);
+  EXPECT_EQ(StrCat("> ", std::string(76, 'a'), "e"), screens_[1][22]) << All(screens_[1]);
+  EXPECT_EQ("", screens_[1][23]) << All(screens_[1]);
+  EXPECT_EQ(">", screens_[2][22]) << All(screens_[2]);
+}
+
+TEST_F(FullScreenChatTest, ScrollsBack) {
+  for (auto i = 100; i < 150; i++) {
+    send_chat_line(*a()->config(), 1,
+                   {chat_line_type_t::message, daten_t_now(), "Carol", chat_source_t::local,
+                    StrCat("line", i)},
+                   200);
+  }
+  Step("");
+  RemoteStep("\x1b[A");
+  steps_.push_back([] { Receive("new one"); });
+  Snapshot();
+  RemoteStep("\x1b[B\x1b[B\x1b[B");
+  steps_.push_back([] { Receive("newer"); });
+  Snapshot();
+  ChatWithSteps(steps_);
+  ASSERT_EQ(5u, screens_.size());
+  EXPECT_TRUE(Has(screens_[0][2], "line131")) << All(screens_[0]);
+  EXPECT_TRUE(Has(screens_[0][20], "line149")) << All(screens_[0]);
+  EXPECT_TRUE(Has(screens_[0][21], "PgUp for older")) << All(screens_[0]);
+  EXPECT_TRUE(Has(screens_[1][2], "line130")) << All(screens_[1]);
+  EXPECT_TRUE(Has(screens_[1][21], "PgDn for newer")) << All(screens_[1]);
+  EXPECT_TRUE(Has(screens_[2][2], "line130")) << All(screens_[2]);
+  EXPECT_TRUE(Has(screens_[2][21], "1 new, PgDn to see")) << All(screens_[2]);
+  EXPECT_TRUE(Has(screens_[3][20], "new one")) << All(screens_[3]);
+  EXPECT_TRUE(Has(screens_[3][21], "PgUp for older")) << All(screens_[3]);
+  EXPECT_TRUE(Has(screens_[4][20], "newer")) << All(screens_[4]);
+}
+
+// Commands that show a lot use the screen, then chat comes back.
+TEST_F(FullScreenChatTest, Command) {
+  Step("one\r");
+  // The space is for the pause after the list.
+  Step("/list\r ");
+  ChatWithSteps(steps_);
+  ASSERT_EQ(2u, screens_.size());
+  EXPECT_TRUE(Has(raw_, "Users in channel")) << raw_;
+  EXPECT_FALSE(Has(All(screens_[1]), "Users in channel")) << All(screens_[1]);
+  EXPECT_TRUE(Has(All(screens_[1]), "<Alice> one")) << All(screens_[1]);
+}
+
+TEST_F(FullScreenChatTest, Join) {
+  Step("/join 2\r");
+  Step("/join 9\r");
+  ChatWithSteps(steps_);
+  ASSERT_EQ(2u, screens_.size());
+  EXPECT_TRUE(screens_[0][0].starts_with("Channel 2")) << All(screens_[0]);
+  EXPECT_TRUE(Has(All(screens_[0]), "You are in Channel 2")) << All(screens_[0]);
+  EXPECT_TRUE(screens_[1][0].starts_with("Channel 2")) << All(screens_[1]);
+  EXPECT_TRUE(Has(All(screens_[1]), "A security level of 100 is required")) << All(screens_[1]);
+}
+
+TEST_F(FullScreenChatTest, SmallScreenUsesLineMode) {
+  helper.user()->screen_lines(10);
+  Step("");
+  ChatWithSteps(steps_);
+  EXPECT_FALSE(Has(All(screens_[0]), "/help for help\n")) << All(screens_[0]);
 }
