@@ -233,6 +233,24 @@ TEST_F(EmailTest, WaitingCount_WithoutStatusFile) {
   EXPECT_EQ(2, um.readuser(2).value().email_waiting());
 }
 
+// Mail whose text is saved already, like a carbon copy.
+TEST_F(EmailTest, AddRecord) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  ASSERT_TRUE(Add(1, 2, "Deleted", "Deleted"));
+  ASSERT_TRUE(email->DeleteMessage(1));
+  mailrec copy{};
+  ASSERT_TRUE(email->read_email_header(0, copy));
+  copy.touser = 3;
+  ASSERT_TRUE(email->AddRecord(copy));
+  // It uses the record of the deleted mail.
+  EXPECT_EQ(2, email->number_of_email_records());
+  mailrec m{};
+  std::string text;
+  ASSERT_TRUE(email->read_email_header_and_text(1, m, text));
+  EXPECT_EQ(3, m.touser);
+  EXPECT_EQ("Text", text);
+}
+
 TEST_F(EmailTest, AddMultiMail_NoUsers) {
   EXPECT_TRUE(email->AddMultiMail(EmailData{}, {}).empty());
   EXPECT_EQ(0, email->number_of_email_records());

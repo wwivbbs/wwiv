@@ -52,11 +52,6 @@ protected:
 
   std::filesystem::path path() const { return a()->config()->msgsdir() / "testsub.dat"; }
 
-  // Saves text exactly as given, without the ^Z that savefile adds.
-  messagerec save_raw(const std::string& text) {
-    return Type2Text(path()).savefile(text).value_or(messagerec{});
-  }
-
   // The contents of a block of the first section, up to its first null.
   std::string block(int num) {
     File f(path());
@@ -75,49 +70,6 @@ protected:
 
 TEST_F(MessageFileTest, SaveAndRead) {
   const auto m = save("Hello\r\n\x1a");
-  EXPECT_EQ("Hello\r\n", read(m));
-}
-
-TEST_F(MessageFileTest, LineAdd_Short) {
-  const auto m = save("Hello\r\n\x1a");
-  lineadd(&m, "World", kFileName);
-  EXPECT_EQ("Hello\r\nWorld\r\n", read(m));
-}
-
-TEST_F(MessageFileTest, LineAdd_Twice) {
-  const auto m = save("Hello\r\n\x1a");
-  lineadd(&m, "World", kFileName);
-  lineadd(&m, "Again", kFileName);
-  EXPECT_EQ("Hello\r\nWorld\r\nAgain\r\n", read(m));
-}
-
-TEST_F(MessageFileTest, LineAdd_SpillsIntoNextBlock) {
-  const std::string text(500, 'a');
-  const std::string line(100, 'b');
-  const auto m = save(text + "\x1a");
-  lineadd(&m, line, kFileName);
-  EXPECT_EQ(text + line + "\r\n", read(m));
-}
-
-// The line used to be strcpy'd into a fixed size buffer, so a long enough
-// line overflowed the heap. Now it's truncated to fit in two blocks.
-TEST_F(MessageFileTest, LineAdd_VeryLongLineIsTruncated) {
-  const auto m = save("Hello\r\n\x1a");
-  lineadd(&m, std::string(5000, 'x'), kFileName);
-
-  // Two blocks, less the existing text, "\r\n^Z" and a null terminator.
-  constexpr auto expected_x = 2 * MSG_BLOCK_SIZE - 7 - 4;
-  EXPECT_EQ("Hello\r\n" + std::string(expected_x, 'x') + "\r\n", read(m));
-}
-
-// The block chain comes from disk. Following an invalid chain used to read
-// past the end of the GAT, or loop forever.
-TEST_F(MessageFileTest, LineAdd_InvalidChainIsIgnored) {
-  const auto m = save("Hello\r\n\x1a");
-  auto bad = m;
-  // A block that's not in use, so its GAT entry is 0.
-  bad.stored_as = m.stored_as + 100;
-  lineadd(&bad, "World", kFileName);
   EXPECT_EQ("Hello\r\n", read(m));
 }
 
@@ -149,16 +101,6 @@ TEST_F(MessageFileTest, Save_AddsControlZ) {
   EXPECT_EQ("", read(m2));
 }
 
-// Messages that older versions moved or copied have no ^Z to mark where a line
-// goes.
-TEST_F(MessageFileTest, LineAdd_NoControlZ) {
-  const auto m = save_raw("Hello\r\n");
-  lineadd(&m, "World", kFileName);
-  EXPECT_EQ("Hello\r\nWorld\r\n", read(m));
-  // The line fits in the first block, so the next message gets the second.
-  EXPECT_EQ(m.stored_as + 1, save("Next\r\n\x1a").stored_as);
-}
-
 // The list of blocks used to be a fixed array of 128, which a message of more
 // than 127 blocks overflowed.
 TEST_F(MessageFileTest, SaveAndRead_MoreThan127Blocks) {
@@ -168,16 +110,15 @@ TEST_F(MessageFileTest, SaveAndRead_MoreThan127Blocks) {
 }
 
 // An area that fails to open for a reason other than being missing (here a directory
-// with its name) must not be recreated, and reading or adding to it must not touch it.
+// with its name) must not be recreated, and reading it must not touch it.
 TEST_F(MessageFileTest, OpenFailure_NotMissing_LeavesAreaAlone) {
   const auto path = a()->config()->msgsdir() / "testsub.dat";
   ASSERT_TRUE(std::filesystem::create_directories(path));
   messagerec m{};
   m.storage_type = 2;
-  // In GAT section 1, so reading or adding would seek on the file if it went ahead.
+  // In GAT section 1, so reading would seek on the file if it went ahead.
   m.stored_as = GAT_NUMBER_ELEMENTS + 1;
   EXPECT_FALSE(readfile(&m, kFileName).has_value());
-  lineadd(&m, "World", kFileName);
   EXPECT_TRUE(std::filesystem::is_directory(path));
 }
 

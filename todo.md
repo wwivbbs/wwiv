@@ -108,6 +108,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] Mail with too many carbon copies for one line hung the node if the recipients were shown in it. (#1928)
 - [x] A sysop couldn't attach a file from disk to mail, because the result of the copy was checked the wrong way around. (#1925)
 - [x] A file that a caller uploaded was never attached to mail. (#1925)
 - [x] An upload with the built-in Zmodem was lost if the caller's name for the file wasn't the one typed at the BBS. The sender could also save it outside the temp directory, by putting a path in the name. (#1925)

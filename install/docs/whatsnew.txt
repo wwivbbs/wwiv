@@ -266,6 +266,8 @@ What's New in WWIV 5.10.0 (2026)
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding
   too.
+* Fixed a hang when sending mail to more people than fit on one "Carbon
+  Copy:" line, with the recipients shown in the message.
 * Multi-mail can load mailing lists (*.mml in the data directory) again. It
   looked for the file without the .mml, so it never found one.
 * Multi-mail with "Show all recipients" lists all of them again. It showed
