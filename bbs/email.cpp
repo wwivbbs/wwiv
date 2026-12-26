@@ -276,9 +276,10 @@ bool sendout_email(EmailData& data) {
     i += ssize(m.title) + 1;
     memmove(&b1[i], b.c_str(), b.length());
     nh.length = wwiv::stl::size_int(b) + i;
-    if (nh.length > 32760) {
-      bout.printf("Message truncated by %lu bytes for the network.", nh.length - 32760L);
-      nh.length = 32760;
+    if (nh.length > kMaxNetworkPostLength) {
+      bout.print("Message truncated by {} bytes for the network.",
+                 nh.length - kMaxNetworkPostLength);
+      nh.length = kMaxNetworkPostLength;
     }
     if (data.from_network_number != a()->net_num()) {
       gate_msg(&nh, b1.get(), 
