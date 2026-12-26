@@ -54,9 +54,9 @@ if (NOT OS2)
   target_link_libraries(wwivd_lib maxminddb::maxminddb)
   target_compile_definitions(wwivd_lib PRIVATE WWIVD_HAS_MAXMINDDB)
   if (WIN32 AND WWIV_INSTALL)
-    # vcpkg copies it next to the programs in the build directory, but the
-    # release zip needs it too.
-    install(FILES "$<TARGET_FILE:maxminddb::maxminddb>" DESTINATION .)
+    # mbedTLS uses it for its locks. vcpkg copies it next to the programs in the
+    # build directory, but the release zip needs it too.
+    install(FILES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/pthreadVC3.dll" DESTINATION .)
   endif()
 endif()
 add_executable(wwivd ${WWIVD_MAIN})

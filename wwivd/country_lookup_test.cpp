@@ -217,6 +217,12 @@ TEST_F(CountryWebTest, NoCountry) {
   // That was an answer, so it can still ask about others.
   body_ = R"({"location": {"country": "DE"}})";
   EXPECT_EQ(276, lookup->country("1.2.3.5"));
+
+  // country.is does this.
+  status_ = 404;
+  EXPECT_EQ(0, lookup->country("1.2.3.6"));
+  status_ = 200;
+  EXPECT_EQ(276, lookup->country("1.2.3.7"));
 }
 
 // Callers don't each wait for a service that's down.

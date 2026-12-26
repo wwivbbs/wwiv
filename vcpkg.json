@@ -7,7 +7,12 @@
     "fmt",
     "cpp-httplib",
     "libmaxminddb",
-    "mbedtls",
+    {
+      "name": "mbedtls",
+      "features": [
+        "pthreads"
+      ]
+    },
     "nlohmann-json",
     "gtest"
   ],

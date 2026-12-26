@@ -26,6 +26,11 @@
 
 #ifdef WWIVD_HAS_TLS
 #include "httplib.h"
+// Callers' threads and the IRC link use TLS at the same time, and mbedTLS shares
+// some state between connections.
+#ifndef MBEDTLS_THREADING_C
+#error "mbedTLS needs its locks (the pthreads feature in vcpkg)."
+#endif
 #endif
 #ifdef WWIVD_HAS_MAXMINDDB
 #include "core/scope_exit.h"
@@ -165,6 +170,10 @@ private:
         LOG(WARNING) << "Unable to look up a country with " << service_.name << ": "
                      << httplib::to_string(res.error());
         return std::nullopt;
+      }
+      if (res->status == 404) {
+        // It doesn't know this address.
+        return 0;
       }
       if (res->status != 200) {
         LOG(WARNING) << "Unable to look up a country with " << service_.name << ": HTTP status "
