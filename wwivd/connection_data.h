@@ -21,6 +21,7 @@
 #include "core/net.h"
 #include "sdk/config.h"
 #include "sdk/wwivd_config.h"
+#include "wwivd/country_lookup.h"
 #include "wwivd/ips.h"
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
@@ -42,6 +43,8 @@ struct ConnectionData {
   std::shared_ptr<GoodIp> good_ips_;
   std::shared_ptr<BadIp> bad_ips_;
   std::shared_ptr<AutoBlocker> auto_blocker_;
+  /** Null if no countries are blocked. */
+  std::shared_ptr<CountryLookup> country_lookup_;
   /** Where shutdown finds the callers' sockets and children. May be null in tests. */
   Sessions* sessions{nullptr};
 };

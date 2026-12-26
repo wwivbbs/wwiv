@@ -6,6 +6,7 @@
     "cereal",
     "fmt",
     "cpp-httplib",
+    "libmaxminddb",
     "mbedtls",
     "nlohmann-json",
     "gtest"

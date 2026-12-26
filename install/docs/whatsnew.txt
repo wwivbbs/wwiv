@@ -200,7 +200,19 @@ What's New in WWIV 5.10.0 (2026)
     as 2001:db8:1:2::/64. Auto-blocking and the limit on calls at once count
     a whole /64 as one caller, since a home usually has that many. Computers
     on your own network still count separately for the limit.
-  - Country blocking only knows IPv4 addresses.
+  - Country blocking with a DNS server only knows IPv4 addresses.
+! wwivd: country blocking works again (#1577), now that zz.countries.nerd.dk
+  is gone. Pick how to find a caller's country with "Country Lookup" in
+  wwivconfig, under wwivd, "Blocking". It's off until you do, unless you had
+  set another DNS server.
+  - Database File: a country database that you download (an .mmdb file, such
+    as the free DB-IP Lite). Callers' addresses stay on your computer. You
+    can replace the file without restarting wwivd.
+  - Web: country.is, InternetData, IP2Location.io or ipwhois.io. wwivd sends
+    the service each new caller's address, and remembers the answer for a day.
+  - DNS Server: one that answers like zz.countries.nerd.dk did.
+  A caller whose country can't be found is let in. See
+  https://docs.wwivbbs.org for where to get the databases.
 + wwivd: the telnet command of a matrix entry can be @rlogin:HOST[:PORT] to
   send callers to another system with rlogin, like @telnet: (#1594, #1421).
   The port is 513 if you leave it out. @rlogin:USER@HOST also sends a user

@@ -28,6 +28,26 @@ namespace wwiv::sdk {
 /** How the fake mailer prompt counts down the seconds left. */
 enum class wwivd_mailer_countdown_t { dots, number };
 
+/**
+ * A web service that wwivd can ask for an address's country. Its reply is JSON
+ * with the two-letter code in it.
+ */
+struct country_web_service_t {
+  /** What country_lookup is set to for this one. */
+  std::string id;
+  /** What wwivconfig calls it. */
+  std::string name;
+  /** Such as "https://api.example.com". */
+  std::string server;
+  /** The path to ask for; the address goes at the end. */
+  std::string path;
+  /** JSON pointer to the country, such as "/location/country". */
+  std::string country;
+};
+
+/** The web services to pick from. To support another, add it here. */
+[[nodiscard]] const std::vector<country_web_service_t>& country_web_services();
+
 struct wwivd_blocking_t {
   /** Fake mailer: callers press ESC twice within mailer_seconds to reach the BBS. */
   bool mailer_mode = false;
@@ -60,9 +80,18 @@ struct wwivd_blocking_t {
   int auto_bl_sessions = 3;
   int auto_bl_seconds = 30;
 
+  /**
+   * How to find a caller's country: "off", "dns", "database", or the id of one
+   * of country_web_services(). Load() fills it in if wwivd.json doesn't have it.
+   */
+  std::string country_lookup;
+  /** For "dns": a zone that answers like zz.countries.nerd.dk did. */
+  std::string dns_cc_server;
+  /** For "database": an .mmdb file, relative to the BBS directory. */
+  std::string country_database;
+  /** Before country_lookup, this turned on "dns". Load() turns it off. */
   bool use_dns_cc = false;
-  // zz.countries.nerd.dk
-  std::string dns_cc_server{"zz.countries.nerd.dk"};
+  /** ISO 3166 numeric codes. */
   std::vector<int> block_cc_countries;
   std::vector<std::string> block_duration;
 };
