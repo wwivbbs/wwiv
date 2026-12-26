@@ -119,7 +119,8 @@ private:
   bool MayEnter(int channel);
   void EnterChannel(int channel);
   bool CanEnter(const ChatChannel& channel) const;
-  void ListChannels() const;
+  // Pauses after each screen if the user has that on, even in line mode.
+  void ListChannels();
   void ShowIntro() const;
   // Shows the last lines said in this channel, up to max of them.
   void ShowHistory(int max);
@@ -164,6 +165,8 @@ private:
   const irc_bridge_config_t irc_;
   const ChatUsers users_;
   std::unique_ptr<ChatView> view_;
+  // Set in line mode, except while ListChannels runs.
+  std::optional<TempDisablePause> disable_pause_;
   // The channel the user is in, or 0 for none.
   int channel_{0};
   // While set, what the user types goes only to them.
@@ -196,12 +199,11 @@ void ChatRoom::Run() {
   }
 
   auto& sess = context().session_context();
-  std::optional<TempDisablePause> disable_pause;
   if (user().ansi() && user().full_screen_chat() && FullChatView::Fits(out_, user())) {
     view_ = std::make_unique<FullChatView>(out_, in_, user());
   } else {
     // Notice() would draw the pause prompt again, as if the user had typed it.
-    disable_pause.emplace(out_);
+    disable_pause_.emplace(out_);
   }
   EnterChannel(first_channel);
   sess.in_chatroom(true);
@@ -237,7 +239,7 @@ std::string ChatRoom::Prompt() const {
 }
 
 bool ChatRoom::HandleLine(const std::string& line) {
-  if (iequals(line, "/q") || iequals(line, "/quit") || iequals(line, "x")) {
+  if (iequals(line, "/q") || iequals(line, "/quit")) {
     return false;
   }
   if (line.front() != '/') {
@@ -552,8 +554,23 @@ bool ChatRoom::CanEnter(const ChatChannel& channel) const {
   return true;
 }
 
-void ChatRoom::ListChannels() const {
+void ChatRoom::ListChannels() {
+  const auto line_mode = disable_pause_.has_value();
+  disable_pause_.reset();
+  ScopeExit at_exit([this, line_mode] {
+    // If they picked C (continue) at a pause, this turns pausing back on. It
+    // must be before disable_pause_, or the next key they type would do it.
+    in_.resetnsp();
+    if (line_mode) {
+      disable_pause_.emplace(out_);
+    }
+  });
+  in_.resetnsp();
   for (auto channel = 1; channel <= size_int(config_.channels); channel++) {
+    // They picked Q or N at a pause.
+    if (in_.nsp() == -1) {
+      break;
+    }
     if (!config_.HasChannel(channel)) {
       continue;
     }

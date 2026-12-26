@@ -20,9 +20,9 @@ What's New in WWIV 5.10.0 (2026)
 ! The commands in multi-user chat are new, and all start with a slash: /join,
   /list, /who, /msg, /reply, /me, /page, /lock and /unlock.  /help lists them.
   Private messages are "/msg name text" instead of "/name text", and actions
-  are "/agree Rob" instead of "agree Rob".  Get the new chat.msg from
-  gfiles.zip.  C1, C2, etc. in chat.ini are no longer used, since each person
-  has their own color now.
+  are "/agree Rob" instead of "agree Rob".  /q leaves chat, and x no longer
+  does.  Get the new chat.msg from gfiles.zip.  C1, C2, etc. in chat.ini are
+  no longer used, since each person has their own color now.
 + Multi-user chat uses the full screen for callers with ANSI.  What people say
   scrolls in the middle, and what you type stays in two rows at the bottom.
   PgUp, PgDn and the up and down arrows go back and forward.  To have it line

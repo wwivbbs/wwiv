@@ -37,6 +37,10 @@ using namespace wwiv::sdk;
 using namespace wwiv::stl;
 using namespace wwiv::strings;
 
+static std::string without_hash(const std::string& s) {
+  return s.starts_with('#') ? s.substr(1) : s;
+}
+
 static char first_char(const std::string& s) { return s.empty() ? '\0' : s.front(); }
 
 // Short names follow the rules for room names in MRC (Multi Relay Chat), so that
@@ -116,21 +120,22 @@ std::optional<int> ChatConfig::FindChannel(const std::string& text) const {
   if (const auto n = parse_number<int>(text)) {
     return HasChannel(*n) ? n : std::nullopt;
   }
-  const auto word = text.starts_with('#') ? text.substr(1) : text;
+  const auto word = without_hash(text);
   if (word.empty()) {
     return std::nullopt;
   }
   // Not from one loop, since a name may be the same as another's short name.
   for (const auto field : {&ChatChannel::short_name, &ChatChannel::name}) {
     for (auto channel = 1; channel <= size_int(channels); channel++) {
-      if (iequals(channels[channel - 1].*field, word)) {
+      // The sysop may have put a # in the full name too.
+      if (iequals(without_hash(channels[channel - 1].*field), word)) {
         return channel;
       }
     }
   }
   const auto prefix = ToStringUpperCase(word);
   const auto matches = [&](const std::string& s) {
-    return ToStringUpperCase(s).starts_with(prefix);
+    return ToStringUpperCase(without_hash(s)).starts_with(prefix);
   };
   std::optional<int> found;
   for (auto channel = 1; channel <= size_int(channels); channel++) {
