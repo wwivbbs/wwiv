@@ -343,6 +343,7 @@ public:
   // when network2 auto-adds an FTN echo area while this user is logged on.
   // Returns true if the in-memory subs were reloaded.
   bool maybe_reload_subs();
+  bool reload_dirs();
   void init_conferences_for_test();
   bool create_message_api();
 

@@ -259,6 +259,7 @@ if (WWIV_BUILD_TESTS)
       qwk_test.cpp
       readmail_test.cpp
       received_files_test.cpp
+      reload_dirs_test.cpp
       reload_subs_test.cpp
       sr_test.cpp
       subreq_test.cpp

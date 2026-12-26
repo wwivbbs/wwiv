@@ -649,6 +649,22 @@ bool Application::read_dirs() {
   return dirs_->Load();
 }
 
+bool Application::reload_dirs() {
+  if (!dirs_ || !config_) {
+    return false;
+  }
+  std::vector<wwiv::sdk::files::directory_t> fresh;
+  if (!wwiv::sdk::files::Dirs::LoadFromJSON(config_->datadir(), DIRS_JSON, fresh)) {
+    LOG(WARNING) << "Unable to reload " << FilePath(config_->datadir(), DIRS_JSON).string()
+                 << "; keeping the current dirs.";
+    return false;
+  }
+  // Update the existing Dirs object in place because all_confs_ holds a
+  // reference to it.
+  dirs_->set_dirs(fresh);
+  return true;
+}
+
 void Application::read_chains() {
   chains = std::make_unique<Chains>(*config());
   if (chains->IsInitialized()) {
