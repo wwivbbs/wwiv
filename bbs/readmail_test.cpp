@@ -20,6 +20,7 @@
 
 #include "bbs/bbs.h"
 #include "bbs/email_fixture.h"
+#include "bbs/lilo.h"
 #include "bbs/message_file.h"
 #include "bbs/misccmd.h"
 #include "bbs/qwk/qwk_email.h"
@@ -770,4 +771,33 @@ TEST_F(KillOldEmailTest, Recipients) {
   const auto out = Kill("YNNQ");
   EXPECT_TRUE(out.contains(">UNKNOWN<")) << out;
   EXPECT_TRUE(out.contains("#5 @2")) << out;
+}
+
+class LogoffMailTest : public MailListTest {};
+
+TEST_F(LogoffMailTest, RemovesDeletedMail) {
+  AddMail("first", 2);
+  AddRecord(NewMail("to user 2", 2, 3, 0));
+  auto outbound = NewMail("to another system", 1, 1, 0);
+  outbound.tosys = 2;
+  AddRecord(outbound);
+  AddMail("last", 2);
+  {
+    MailList list;
+    ASSERT_TRUE(list.Load(1));
+    mailrec m{};
+    ASSERT_TRUE(list.read(0, m));
+    ASSERT_TRUE(list.Delete(0));
+  }
+  ASSERT_EQ(4u, mail().size());
+  a()->user()->email_waiting(5);
+  Run("", [] { logoff(); });
+
+  const auto left = mail();
+  ASSERT_EQ(3u, left.size());
+  EXPECT_STREQ("to user 2", left[0].title);
+  EXPECT_STREQ("to another system", left[1].title);
+  EXPECT_STREQ("last", left[2].title);
+  EXPECT_TRUE(readfile(&left[2].msg, "email").value_or("").contains("Text of last"));
+  EXPECT_EQ(1, a()->user()->email_waiting());
 }

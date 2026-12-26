@@ -76,22 +76,17 @@ void kill_old_email() {
     if (!mail.read(num, m)) {
       continue;
     }
-    std::string to;
-    if (m.tosys != 0) {
-      to = fmt::format("#{} @{}", m.touser, m.tosys);
-    } else if ((m.anony & (anony_receiver | anony_receiver_pp | anony_receiver_da)) &&
-               !can_read_anonymous) {
-      to = ">UNKNOWN<";
-    } else {
-      to = a()->names()->UserName(m.touser);
-    }
+    const auto to =
+        m.tosys != 0 ? fmt::format("#{} @{}", m.touser, m.tosys) : a()->names()->UserName(m.touser);
+    const auto hide_to = m.tosys == 0 && !can_read_anonymous &&
+                         (m.anony & (anony_receiver | anony_receiver_pp | anony_receiver_da));
 
     auto done = false;
     while (!done) {
       bout.nl();
       bout.outstr("|#1  To|#9: ");
       bout.ansic(a()->GetMessageColor());
-      bout.pl(to);
+      bout.pl(hide_to ? ">UNKNOWN<" : to);
       bout.printf("|#1Subj|#9: |#%d%60.60s\r\n", a()->GetMessageColor(), m.title);
       bout.outstr("|#1Sent|#9: ");
       bout.ansic(a()->GetMessageColor());
