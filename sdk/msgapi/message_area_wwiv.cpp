@@ -50,16 +50,6 @@ using namespace wwiv::strings;
 constexpr char CD = 4;
 constexpr char CZ = 26;
 
-static std::unique_ptr<WWIVMessageAreaHeader> ReadHeader(SubFile& sub) {
-  if (auto h = sub.header()) {
-    return std::make_unique<WWIVMessageAreaHeader>(*h);
-  }
-  // Invalid header.
-  auto header = std::make_unique<WWIVMessageAreaHeader>(0, 0);
-  header->set_initialized(false);
-  return header;
-}
-
 WWIVMessageAreaHeader::WWIVMessageAreaHeader(int ver, uint32_t num_messages)
     : header_(subfile_header_t()) {
   to_char_array(header_.signature, "WWIV\x1A");
@@ -109,7 +99,13 @@ void WWIVMessageArea::Unlock() { locked_file_.reset(); }
 
 std::unique_ptr<MessageAreaHeader> WWIVMessageArea::ReadMessageAreaHeader() {
   const OpenSubFile sub(*this, SubFile::Access::read);
-  return ReadHeader(*sub);
+  if (auto h = sub->header()) {
+    return std::make_unique<WWIVMessageAreaHeader>(*h);
+  }
+  // Invalid header.
+  auto header = std::make_unique<WWIVMessageAreaHeader>(0, 0);
+  header->set_initialized(false);
+  return header;
 }
 
 void WWIVMessageArea::WriteMessageAreaHeader(const MessageAreaHeader&) {
