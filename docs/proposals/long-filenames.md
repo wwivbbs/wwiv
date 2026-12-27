@@ -33,14 +33,14 @@ That means every change, not only uploads: edits, moves, deletes, sorts and down
 CREATE TABLE areas (
   id           INTEGER PRIMARY KEY,
   filename     TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- directory_t.filename
-  sort         INTEGER NOT NULL DEFAULT 0,           -- newest first
+  sort         INTEGER NOT NULL DEFAULT 3,           -- FileAreaSortType::DATE_DESC
   mirror_dirty INTEGER NOT NULL DEFAULT 0,           -- .dir/.ext need writing
   dir_hash     TEXT NOT NULL DEFAULT '',             -- .dir as we last wrote it
   ext_hash     TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE files (
-  id              INTEGER PRIMARY KEY,
+  id              INTEGER PRIMARY KEY AUTOINCREMENT, -- never used again after a delete
   area_id         INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
   filename        TEXT NOT NULL COLLATE NOCASE,      -- real name on disk, UTF-8
   short_name      TEXT NOT NULL COLLATE NOCASE,      -- foo.zip or longna~1.zip
@@ -64,11 +64,11 @@ CREATE VIRTUAL TABLE files_fts USING fts5(
 ```
 
 - **Name on disk**: the long name. An old DOS program that opens files itself won't find the ones with long names.
-- **Short names**: a name that already fits 8.3 keeps it. Otherwise it gets a Windows-style `longna~1.zip`, unique in its area, that never changes afterwards.
-- **Same name, different case**: not allowed in one area, because Windows can't store both.
+- **Short names**: a name that already fits 8.3 keeps it. Otherwise it gets a Windows-style `longna~1.zip`, unique in its area. It changes only if the file moves to an area where that name is taken. A new file whose own 8.3 name is already some other file's short name gets a generated one too.
+- **Same name, different case**: not allowed in one area, because Windows can't store both. `NOCASE` only knows ASCII letters, so adding a file also checks whether the name exists on disk.
 - **Allowed characters**: spaces become allowed. Path separators, control characters, Windows device names and `|` (it starts a color code) still aren't. `FilePath()` has to check this too, not only the prompts, so that a damaged record can't lead outside its directory.
 - **Sort order**: remembered for each area, newest first by default. Today nothing is remembered: `SortDirs` and `ReverseSortDirs` reorder the records once, and the next upload goes on top again. With this, an area sorted by name stays sorted by name. A file moved to another area is listed by its upload date instead of on top, unless the sysop resets the date during the move.
-- **Locking**: SQLite's default rollback journal, with a busy timeout. The faster WAL mode [doesn't work over a network drive](https://www.sqlite.org/wal.html).
+- **Locking**: SQLite's default rollback journal, with a busy timeout. The faster WAL mode [doesn't work over a network drive](https://www.sqlite.org/wal.html). Writes start with `BEGIN IMMEDIATE`, because a read that turns into a write can fail at once instead of waiting.
 
 ## Keeping `.dir` and `.ext` in step
 
@@ -79,9 +79,11 @@ WWIV 5 writes `.dir` and `.ext` for older programs to read. It doesn't take chan
 
 The write lock is held for all of step 2, so two nodes can't write the same mirror at once. After a crash, the next open sees `mirror_dirty` and does step 2 again, without a false warning.
 
-Opening an area makes the same comparison, so an edit is logged even if nothing is saved. An area that isn't in the database yet is imported from its `.dir` and `.ext` once, so upgrading needs no separate converter.
+Opening an area makes the same comparison, inside a read transaction so that another node can't rewrite the files halfway through. If they don't match, it logs the warning, keeps the backup, sets `mirror_dirty` and does step 2, so each edit is logged once.
 
-- A `.dir` that is missing or damaged is written again from the database.
+An area that isn't in the database yet is imported from its `.dir` and `.ext` once, so upgrading needs no separate converter. A `.dir` can list the same name twice. The import keeps the first one, which is the newest in an unsorted area, and logs the others.
+
+- A `.dir` that is missing or damaged is written again from the database. So deleting an area in the directory editor has to delete its row in `areas` too (with `PRAGMA foreign_keys=ON`, which also deletes its files), or the area would come back.
 - The mirror cuts what doesn't fit: descriptions to 58 characters, extended descriptions to under 10,000 bytes, and sizes to 4 GB.
 - If `files.db` is lost, it can be rebuilt from the mirror, but without long names. It belongs in the normal backups.
 
@@ -156,7 +158,7 @@ Synchronet moved to a new format in v3.19. It stores full names and [indexes the
 ## Things to watch
 
 - **Network drives**: SQLite [advises against them](https://sqlite.org/useovernet.html) in any mode, so the docs need a warning for BBSes that share `data/` between machines.
-- **Going back**: each step below can be released by itself. Going back to `.dir` is safe until long names are turned on.
+- **Going back**: each step below can be released by itself. Going back to an older WWIV is safe until long names are turned on. Before upgrading again, the sysop has to delete `files.db`, or what changed in `.dir` meanwhile is treated as an outside edit and not imported.
 - **Dependency**: SQLite is public domain. The vcpkg baseline we pin has 3.54.1, with FTS5 as an option.
 
 ## Open questions
@@ -168,8 +170,8 @@ Synchronet moved to a new format in v3.19. It stores full names and [indexes the
 
 - [x] Stop nodes losing each other's file area changes, and stop TIC files with long names replacing each other (#1946).
 - [ ] Move the listing, tagging, batch and upload code in `bbs/` from the raw `uploadsrec` to `FileRecord`. Nothing changes for callers (#1949).
-- [ ] Add `core/sqlite` and `FileStore`, with the first import, the mirror and the edit warning. Tests with round trips of real `.dir` files, two nodes, and a crash between the two steps.
-- [ ] Switch `FileArea` to `FileStore`, along with `wwivutil fix` and `wwivutil files`. Names are still 8.3.
+- [ ] Add `core/sqlite` and `FileStore`, with the first import, the mirror and the edit warning. Tests with round trips of real `.dir` files, duplicate names, two nodes, and a crash between the two steps.
+- [ ] Switch `FileArea` to `FileStore`, along with the directory editor, `wwivutil fix` and `wwivutil files`. Names are still 8.3.
 - [ ] Turn on long names: paths, prompts, lists, transfers, `allow.dat` and TIC.
 - [ ] Add the search command.
 - [ ] Docs: long names, `files.db` in backups, `.dir` edits not being read, and network drives.
