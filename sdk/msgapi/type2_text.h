@@ -49,7 +49,8 @@ public:
   [[nodiscard]] std::vector<gati_t> load_gat(wwiv::core::File& file, int section);
   void save_gat(core::File& f, int section, const std::vector<gati_t>& gat);
   [[nodiscard]] std::optional<std::string> readfile(const messagerec& msg);
-  [[nodiscard]] std::optional<messagerec> savefile(const std::string& text);
+  // Saves text, ending it with a ^Z if it doesn't have one, which readfile removes.
+  [[nodiscard]] std::optional<messagerec> savefile(std::string text);
   [[nodiscard]] bool remove_link(const messagerec& msg);
 
 private:

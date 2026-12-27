@@ -125,7 +125,6 @@ public:
 private:
   // Fills in everything but the location of the text.
   [[nodiscard]] mailrec create_mailrec(const EmailData& data) const;
-  [[nodiscard]] std::optional<messagerec> save_text(std::string text);
   // Adds and then removes bits of the status.
   bool change_status(int email_number, mailrec& m, uint8_t add, uint8_t remove);
   const Config& config_;

@@ -27,10 +27,12 @@
 #include "bbs/read_message.h"
 #include "bbs/subacc.h"
 #include "common/common_helper.h"
+#include "core/datafile.h"
 #include "core/file.h"
 #include "core/strings.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 #include "gtest/gtest.h"
@@ -118,6 +120,29 @@ protected:
   BbsHelper helper;
   uint32_t qscan_{0};
 };
+
+// Other nodes look at the count to see that the posts changed.
+TEST_F(MessageMoveTest, DeleteMessage_WithoutText_ChangeIsCounted) {
+  {
+    DataFile<statusrec_t> f(FilePath(a()->config()->datadir(), STATUS_DAT),
+                            File::modeBinary | File::modeCreateFile | File::modeReadWrite);
+    const statusrec_t status{};
+    ASSERT_TRUE(f && f.Write(0, &status));
+  }
+  const auto count = [] {
+    return a()->status_manager()->get_status()->filechanged(Status::file_change_posts);
+  };
+  auto p = *get_post(1);
+  p.msg.stored_as = 0xffffffff;
+  ASSERT_TRUE(open_sub(true));
+  write_post(1, &p);
+  close_sub();
+
+  const auto start = count();
+  delete_message(1);
+  EXPECT_NE(start, count());
+  EXPECT_EQ((Strings{"two", "three"}), Titles(0));
+}
 
 TEST_F(MessageMoveTest, DeleteOriginal) {
   auto msg_num = 2;

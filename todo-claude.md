@@ -10,7 +10,7 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
    - Add characterization tests.
    - Move the code onto `sdk/msgapi`.
    - Take what each function uses as parameters instead of calling `a()` (see #3).
-2. [ ] Message text storage: `message_file.cpp`/`subacc.cpp` → `type2_text`.
+2. [ ] Posts: `subacc.cpp` → `WWIVMessageArea`.
 3. [ ] Clean up the remaining C-isms in each file as you pass through it, rather than as a separate sweep.
 
 ## Open
@@ -19,9 +19,9 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 
 `sdk/` has proper, tested APIs for message storage and email, but much of `bbs/` still reads and writes the on-disk formats itself with `Read(&rec, sizeof(rec))`.
 
-- [ ] **Message text storage:** `bbs/message_file.cpp` and `bbs/subacc.cpp` reimplement the storage that `sdk/msgapi/type2_text.cpp` provides. `message_file.cpp` keeps that state in a process-wide `static gat` array; the sdk version loads it per call.
+- [ ] **Posts:** `bbs/subacc.cpp` reads and writes the posts in the `.sub` files itself, which `sdk/msgapi/message_area_wwiv.cpp` does too.
 
-**Why first:** two implementations of the same file format can drift apart and corrupt data. Moving `bbs/` onto the sdk APIs deletes several P1/P2 items in `todo-c-isms.md` instead of fixing them one by one: the static `gat`, the `subacc.cpp` buffers, and the `multmail.cpp` buffers.
+**Why first:** two implementations of the same file format can drift apart and corrupt data. Moving `bbs/` onto the sdk APIs deletes several P1/P2 items in `todo-c-isms.md` instead of fixing them one by one: the `subacc.cpp` buffers, and the `multmail.cpp` buffers.
 
 ### 2. Thin test coverage in `bbs/`
 
@@ -48,6 +48,7 @@ The rule used to be to pass `Context&`. That suits `fsed`, which also runs outsi
 
 ### 1. `bbs/` duplicates the data layer that `sdk/` already provides
 
+- [x] **Message text storage:** `message_file.cpp` uses `Type2Text`, so its static `gat` is gone. `Type2Text` no longer adds sections to the file to look for text that isn't there, which made the file 2 TB long for text that couldn't be saved (a `stored_as` of 0xffffffff). `delete_message` tells the other nodes that the posts changed itself, because `remove_link` only does when there was text to free. (#1944)
 - [x] **Email:** nothing in `bbs/` reads or writes the mail records in `email.dat` itself any more. `misccmd.cpp` and `sysopf.cpp` use `MailList`, the cleanup at logoff uses `WWIVEmail::RemoveDeletedRecords`, and `delmail` and `OpenEmailFile` are gone. (#1943)
 - [x] `readmail.cpp` and `qwk_email.cpp` use `WWIVEmail` through a new `MailList`, which finds mail again when another node moved it. (#1931)
 - [x] Sending mail in `email.cpp` adds the record through `WWIVEmail::AddRecord`, and builds the list of carbon copies before it saves the text, so `lineadd` is gone. `OpenEmailApi` tries all of `WWIVEmail`'s opens again when another node has the mail open, because waiting only for the first one lost mail. Carbon copies no longer reveal an anonymous recipient, and anonymous mail can't be copied to a network, because packets always name the sender. (#1928)

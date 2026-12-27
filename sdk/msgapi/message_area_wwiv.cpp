@@ -522,15 +522,8 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
   ss << header.from() << crlf;
   ss << daten_to_wwivnet_time(header.daten()) << crlf;
   ss << message.text().string();
-  auto text = ss.str();
 
-  // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
-  // does not, and removes it on read.
-  if (text.back() != CZ) {
-    text.push_back(CZ);
-  }
-
-  auto msg = savefile(text);
+  auto msg = savefile(ss.str());
   if (!msg) {
     LOG(ERROR) << "Failed to save message text.";
     return false;
