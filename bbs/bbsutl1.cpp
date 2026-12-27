@@ -212,41 +212,40 @@ std::tuple<uint16_t, uint16_t> parse_wwivnet_email_info(const std::string& email
   return std::make_tuple(static_cast<uint16_t>(0), static_cast<uint16_t>(0));
 }
 
-// Returns true if s is a full zone:net/node[/point][@domain] FTN address.
-// Requiring the "zone:" part keeps WWIVnet ("1@50"), Internet, and local
-// addresses from being mistaken for FTN addresses.
-static bool parse_full_ftn_address(const std::string& s, fido::FidoAddress& out) {
+// Returns the address if s is a full zone:net/node[/point][@domain] FTN address,
+// or std::nullopt otherwise.  Requiring the "zone:" part keeps WWIVnet ("1@50"),
+// Internet, and local addresses from being mistaken for FTN addresses.
+static std::optional<fido::FidoAddress> parse_full_ftn_address(const std::string& s) {
   if (s.empty() || !std::isdigit(static_cast<unsigned char>(s.front()))) {
-    return false;
+    return std::nullopt;
   }
   const auto colon = s.find(':');
   const auto slash = s.find('/');
   if (colon == std::string::npos || slash == std::string::npos || colon > slash) {
-    return false;
+    return std::nullopt;
   }
   for (const auto ch : s) {
     if (std::isspace(static_cast<unsigned char>(ch))) {
-      return false;
+      return std::nullopt;
     }
   }
   // A trailing '@' leaves an empty domain, which has_domain() reports as none.
   if (s.back() == '@') {
-    return false;
+    return std::nullopt;
   }
   const auto a = fido::try_parse_fidoaddr(s);
   if (!a || a->zone() <= 0 || a->net() < 0 || a->node() < 0 || a->point() < 0) {
-    return false;
+    return std::nullopt;
   }
   if (a->has_domain()) {
     // FTN domains are short names without periods (FSC-0045), unlike Internet
     // domains such as "example.com".
     const auto& d = a->domain();
     if (d.empty() || d.size() > 8 || d.find('.') != std::string::npos) {
-      return false;
+      return std::nullopt;
     }
   }
-  out = a.value();
-  return true;
+  return a;
 }
 
 std::optional<ftn_email_input_t> parse_ftn_email_input(const std::string& input) {
@@ -262,10 +261,9 @@ std::optional<ftn_email_input_t> parse_ftn_email_input(const std::string& input)
     s = StringTrim(s.substr(0, s.size() - std::strlen(FTN_FAKE_OUTBOUND_ADDRESS)));
   }
 
-  fido::FidoAddress addr;
   // Bare address: "1:13/0", "1:13/0.1", "1:13/0@fidonet".
-  if (parse_full_ftn_address(s, addr)) {
-    result.address = addr;
+  if (const auto addr = parse_full_ftn_address(s)) {
+    result.address = addr.value();
     return result;
   }
 
@@ -273,9 +271,9 @@ std::optional<ftn_email_input_t> parse_ftn_email_input(const std::string& input)
   if (s.ends_with(')')) {
     if (const auto open = s.rfind('('); open != std::string::npos) {
       const auto inner = StringTrim(s.substr(open + 1, s.size() - open - 2));
-      if (parse_full_ftn_address(inner, addr)) {
+      if (const auto addr = parse_full_ftn_address(inner)) {
         result.recipient_name = StringTrim(s.substr(0, open));
-        result.address = addr;
+        result.address = addr.value();
         return result;
       }
     }
@@ -292,11 +290,12 @@ std::optional<ftn_email_input_t> parse_ftn_email_input(const std::string& input)
   if (const auto at = s.find('@'); at != std::string::npos && at > 0) {
     const auto name = StringTrim(s.substr(0, at));
     const auto rest = StringTrim(s.substr(at + 1));
-    if (!name.empty() && name.find('(') == std::string::npos &&
-        parse_full_ftn_address(rest, addr)) {
-      result.recipient_name = name;
-      result.address = addr;
-      return result;
+    if (!name.empty() && name.find('(') == std::string::npos) {
+      if (const auto addr = parse_full_ftn_address(rest)) {
+        result.recipient_name = name;
+        result.address = addr.value();
+        return result;
+      }
     }
   }
   return std::nullopt;
