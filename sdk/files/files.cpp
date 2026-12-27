@@ -27,6 +27,7 @@
 #include "sdk/vardec.h"
 #include "sdk/files/files_ext.h"
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -146,6 +147,8 @@ FileAreaHeader& FileArea::header() const {
 
 bool FileArea::Load() {
   dirty_ = false;
+  changes_.clear();
+  replace_all_ = false;
 
   if (auto file = DataFile<uploadsrec>(path(), File::modeReadOnly | File::modeBinary)) {
     if (file.ReadVector(files_)) {
@@ -207,15 +210,20 @@ std::map<FileAreaSortType, UlrCompare> CreateSortFunctions() {
   return m;
 }
 
+static void SortFiles(std::vector<uploadsrec>& files, FileAreaSortType type) {
+  const auto compare_funcs = CreateSortFunctions();
+  // stl::at didn't work
+  const auto& f = compare_funcs.at(type);
+  std::sort(std::begin(files) + 1, std::end(files), f);
+}
+
 bool FileArea::Sort(FileAreaSortType type) {
   if (files_.size() <= 1) {
     return false;
   }
 
-  const auto compare_funcs = CreateSortFunctions();
-  // stl::at didn't work
-  const auto& f = compare_funcs.at(type);
-  std::sort(std::begin(files_) + 1, std::end(files_), f);
+  SortFiles(files_, type);
+  changes_.push_back({.before = std::nullopt, .after = std::nullopt, .sort = type});
   dirty_ = true;
   return true;
 }
@@ -233,6 +241,7 @@ bool FileArea::AddFile(const FileRecord& f) {
   }
   header_->set_num_files(stl::size_as<uint32_t>(files_) - 1);
   header_->set_daten(std::max(header_->daten(), f.u().daten));
+  changes_.push_back({.before = std::nullopt, .after = f.u(), .sort = std::nullopt});
   dirty_ = true;
   return true;
 }
@@ -249,6 +258,7 @@ bool FileArea::AddFile(FileRecord& f, const std::string& ext_desc) {
 }
 
 bool FileArea::UpdateFile(FileRecord& f, int num) {
+  changes_.push_back({.before = files_.at(num), .after = f.u(), .sort = std::nullopt});
   files_.at(num) = f.u();
   header_->set_daten(std::max(header_->daten(), f.u().daten));
   dirty_ = true;
@@ -280,6 +290,7 @@ bool FileArea::DeleteFile(int file_number) {
   if (!stl::erase_at(files_, file_number)) {
     return false;
   }
+  changes_.push_back({.before = old, .after = std::nullopt, .sort = std::nullopt});
   // Attempt to delete the extended descriptions if they existed.
   if (old.mask & mask_extended) {
     DeleteExtendedDescription(old.filename);
@@ -377,6 +388,7 @@ const std::vector<uploadsrec>& FileArea::raw_files() const {
 
 bool FileArea::set_raw_files(std::vector<uploadsrec> nf) {
   files_ = std::move(nf);
+  replace_all_ = true;
   return true;
 }
 
@@ -424,22 +436,90 @@ std::optional<int> FileArea::SearchFile(const std::string& filemask, int start_n
 }
 
 
+// static
+void FileArea::ApplyChange(std::vector<uploadsrec>& files, const Change& change) {
+  if (change.sort) {
+    SortFiles(files, change.sort.value());
+    return;
+  }
+  if (!change.before) {
+    files.insert(std::begin(files) + 1, change.after.value());
+    return;
+  }
+
+  const auto& before = change.before.value();
+  const auto same = [](const uploadsrec& l, const uploadsrec& r) {
+    return memcmp(&l, &r, sizeof(uploadsrec)) == 0;
+  };
+  // Look for the same record first, since an area can list a name twice. If
+  // another node changed it, go by the name.
+  const auto first = std::begin(files) + 1;
+  auto it = std::find_if(first, std::end(files), [&](const auto& u) { return same(u, before); });
+  if (it == std::end(files)) {
+    it = std::find_if(first, std::end(files),
+                      [&](const auto& u) { return IsEquals(u.filename, before.filename); });
+  }
+  if (it == std::end(files)) {
+    // Another node deleted or renamed it.
+    return;
+  }
+  if (!change.after) {
+    files.erase(it);
+    return;
+  }
+
+  auto after = change.after.value();
+  // Both nodes may have counted a download.
+  const auto downloads =
+      static_cast<uint16_t>(it->numdloads + (after.numdloads - before.numdloads));
+  after.numdloads = before.numdloads;
+  if (!same(after, before)) {
+    *it = after;
+  }
+  it->numdloads = downloads;
+}
+
 bool FileArea::Save() {
+  // This keeps other nodes out until the file is closed.
   DataFile<uploadsrec> file(path(), File::modeReadWrite | File::modeCreateFile | File::modeBinary);
 
   if (!file) {
     return false;
   }
 
+  std::vector<uploadsrec> files;
+  if (replace_all_) {
+    files = files_;
+  } else {
+    if (!file.ReadVector(files)) {
+      LOG(ERROR) << "Unable to read file area: " << path();
+      return false;
+    }
+    if (files.empty()) {
+      files.emplace_back();
+    }
+    for (const auto& change : changes_) {
+      ApplyChange(files, change);
+    }
+  }
+
   // Update Header
   FixFileHeader();
   files_.at(0) = header_->u();
+  auto header = *header_;
+  header.set_daten(std::max(header.daten(), files.front().daten));
+  header.FixHeader(*api_->clock(), stl::size_as<uint32_t>(files) - 1);
+  files.front() = header.u();
 
-  const auto result = file.WriteVectorAndTruncate(files_);
-  if (result) {
-    dirty_ = false;
+  // Shorten the file before closing it, or another node could add to it in between.
+  if (!file.Seek(0) || !file.WriteVector(files) ||
+      !file.file().set_length(stl::ssize(files) * static_cast<int>(sizeof(uploadsrec)))) {
+    return false;
   }
-  return result;
+  changes_.clear();
+  replace_all_ = false;
+  dirty_ = false;
+  return true;
 }
 
 std::filesystem::path FileArea::path() const noexcept {

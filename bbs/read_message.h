@@ -102,6 +102,10 @@ struct ReadMessageResult {
   int msgnum{0};
 };
 
+// Shows text in the traditional reader, handling the control codes in it.  Sets next when the
+// caller asks for the next message.
+void display_message_text(const std::string& text, bool* next);
+
 ReadMessageResult display_type2_message(int& msgnum, Type2MessageData& msg, bool* next);
 
 ReadMessageResult read_post(int& msgnum, bool *next, int *val);

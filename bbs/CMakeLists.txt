@@ -245,6 +245,7 @@ if (WWIV_BUILD_TESTS)
       dsz_test.cpp
       email_fixture.cpp
       email_test.cpp
+      filelist_test.cpp
       lilo_test.cpp
       hangup_signal_test.cpp
       input_test.cpp

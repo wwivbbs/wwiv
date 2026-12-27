@@ -114,13 +114,17 @@ public:
   [[nodiscard]] bool add_status(int email_number, mailrec& m, uint8_t status);
   /** Deletes an email by number */
   bool DeleteMessage(int email_number);
+  /**
+   * Removes the records of deleted mail from the file, so the numbers of the other mail change.
+   * Returns false if the file couldn't be changed.
+   */
+  bool RemoveDeletedRecords();
   /** Delete all email to a specified user */
   bool DeleteAllMailToOrFrom(int user_number);
 
 private:
   // Fills in everything but the location of the text.
   [[nodiscard]] mailrec create_mailrec(const EmailData& data) const;
-  [[nodiscard]] std::optional<messagerec> save_text(std::string text);
   // Adds and then removes bits of the status.
   bool change_status(int email_number, mailrec& m, uint8_t add, uint8_t remove);
   const Config& config_;

@@ -98,9 +98,6 @@ std::string unalign(const std::string& file_name) {
 FileName::FileName(std::string aligned_filename)
     : aligned_filename_(align(aligned_filename)), unaligned_filename_(unalign(aligned_filename_)) {}
 
-FileName::FileName(const FileName& that)
-    : aligned_filename_(that.aligned_filename()), unaligned_filename_(that.unaligned_filename()) {}
-
 const std::string& FileName::aligned_filename() const noexcept {
   return aligned_filename_;
 }
@@ -198,11 +195,8 @@ bool FileRecord::set_description(const std::string& desc) {
 }
 
 bool FileRecord::set_uploaded_by(const std::string& name) {
-  auto d = name;
-  if (d.size() > 35u) {
-    d.resize(35);
-  }
-  to_char_array(u_.upby, d);
+  // This cuts a name that doesn't fit.
+  to_char_array(u_.upby, name);
   return true;
 }
 
@@ -244,7 +238,9 @@ std::string FileRecord::aligned_filename() const {
 }
 
 std::string FileRecord::unaligned_filename() const {
-  return unalign(u_.filename);
+  // align() blanks a damaged record's name if it has path characters, so that
+  // paths made from it stay in their directory.
+  return unalign(align(u_.filename));
 }
 
 // The path for a filename from a file area record. On Windows the BBS sets

@@ -32,14 +32,15 @@
  */
 class BatchEntry {
 public:
-  BatchEntry();
   BatchEntry(std::string fn, int d, int l, bool s);
   BatchEntry(const wwiv::sdk::files::FileName& fn, int d, int l, bool s);
 
   [[nodiscard]] int32_t time(int modem_speed) const;
 
   /** Aligned filename */
-  [[nodiscard]] std::string aligned_filename() const { return filename_; }
+  [[nodiscard]] const std::string& aligned_filename() const { return filename_.aligned_filename(); }
+
+  [[nodiscard]] const wwiv::sdk::files::FileName& filename() const { return filename_; }
 
   /** The read directory number (as in directory_t) */
   [[nodiscard]] int16_t dir() const { return dir_; } 
@@ -50,7 +51,7 @@ public:
   [[nodiscard]] bool sending() const { return sending_; }
 
 private:
-  std::string filename_;
+  wwiv::sdk::files::FileName filename_;
   int16_t dir_{-1};
   int32_t len_{0};
   bool sending_{false};
