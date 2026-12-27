@@ -90,7 +90,7 @@ static std::filesystem::path ready_reply_packet(const std::string& packet_name, 
   cl.args(quote_arg_for_command(archiver.arce, 1, packet_name),
           quote_arg_for_command(archiver.arce, 2, msg_name));
 
-  ExecuteExternalProgram(cl, EFLAG_QWK_DIR);
+  ExecuteExternalProgram(cl, EFLAG_QWK_DIR | EFLAG_NO_DROPFILE);
 
   const auto mask = FilePath(a()->sess().dirs().qwk_directory(), msg_name);
   FindFiles ff(mask, FindFiles::FindFilesType::files);
