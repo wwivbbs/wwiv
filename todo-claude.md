@@ -14,7 +14,7 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 
 Posts, message text, email and votes are done; see below. Other formats, such as the short messages in `smw.dat`, are still read and written in `bbs/` with `Read(&rec, sizeof(rec))`.
 
-- [ ] **`wwivconfig/subacc.cpp`** has its own code for the posts in `.sub` files. Use `SubFile` or `WWIVMessageArea`.
+- [ ] **`wwivconfig/subacc.cpp`** has its own code for the posts in `.sub` files. Use `WWIVMessageArea`.
 - [ ] **Callers of `bbs/subacc.cpp`:** use the current sub's `MessageArea` instead of `get_post`, `write_post`, `delete_message` and `resynch`, one file at a time, and then delete `subacc.cpp`.
 - [ ] **Posting:** `msgbase1.cpp`, `msgscan.cpp` (move), `readmail.cpp` (mail to a sub) and `qwk_reply.cpp` each make room and add the post. Use `MessageArea::AddMessage`. It also adds lines to the text, sends to the network, and purges after adding instead of before.
 

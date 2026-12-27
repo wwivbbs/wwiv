@@ -588,7 +588,7 @@ message_anonymous_t WWIVMessageArea::anonymous_type() const noexcept {
 // Implementation Details
 
 bool WWIVMessageArea::AddPost(const postrec& post) {
-  return OpenSubFile(*this, SubFile::Access::create)->add(post);
+  return OpenSubFile(*this, SubFile::Access::write)->add(post);
 }
 
 } // namespace wwiv::sdk::msgapi
