@@ -295,6 +295,8 @@ void delete_message(int mn) {
         fileSub->Seek(0L, File::Whence::begin);
         fileSub->Write(&p, sizeof(postrec));
         free(buffer);
+        // The last post read may be gone or have a new number, so resynch can't look for it.
+        last_post_num = 0;
       }
     }
   }
@@ -340,6 +342,10 @@ bool resynch(int* msgnum, const postrec* pp) {
   const auto num_messages = a()->GetNumMessagesInCurrentMessageArea();
   const auto in_range = *msgnum <= num_messages;
   *msgnum = std::min(*msgnum, num_messages);
+  if (num_messages < 1) {
+    // The last post read is gone, so don't look for it once there are new posts.
+    last_post_num = 0;
+  }
   if (*msgnum < 1) {
     return false;
   }

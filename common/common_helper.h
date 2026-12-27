@@ -26,8 +26,10 @@
 #include "sdk/chains.h"
 #include "sdk/config.h"
 #include "sdk/user.h"
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 class TestIO;
 class TestContext;
@@ -85,6 +87,8 @@ public:
   std::string rcaptured();
   /** Queues keys to be read from the local keyboard. */
   void push_local_keys(const std::string& keys);
+  /** Runs fn once, just before the next local key is read: while the BBS waits for the user. */
+  void before_next_local_key(std::function<void()> fn);
   /** Queues keys to be read from the remote caller. */
   void push_remote_keys(const std::string& keys);
   [[nodiscard]] wwiv::local::io::LocalIO* local_io() const { return local_io_; }
@@ -126,6 +130,9 @@ public:
   void restorescreen() override {}
   bool KeyPressed() override { return !keys.empty(); }
   [[nodiscard]] unsigned char GetChar() override {
+    if (const auto fn = std::exchange(before_next_key, nullptr)) {
+      fn();
+    }
     if (keys.empty()) {
       return static_cast<unsigned char>(getchar());
     }
@@ -145,6 +152,8 @@ public:
   std::string* captured_;
   // Keys GetChar returns, in order.
   std::string keys;
+  // Called once, by the next GetChar.
+  std::function<void()> before_next_key;
 };
 
 class TestRemoteIO final : public wwiv::common::RemoteIO {

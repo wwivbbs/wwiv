@@ -275,3 +275,94 @@ TEST_F(OtherNodeTest, Move_PostDeleted) {
   EXPECT_EQ((Strings{"one", "three"}), Titles(0));
   EXPECT_EQ(Strings{}, Titles(1));
 }
+
+// Deleting the only post used to leave resynch looking for it after a new one was posted.
+TEST_F(MessageMoveTest, Resynch_NewPostAfterDeletingAll) {
+  for (auto i = 0; i < 3; i++) {
+    auto msg_num = 1;
+    const auto p = *get_post(msg_num);
+    ASSERT_TRUE(delete_post(&msg_num, p));
+  }
+  AddPost("four");
+  auto msg_num = 1;
+  EXPECT_TRUE(resynch(&msg_num, nullptr));
+  EXPECT_EQ(1, msg_num);
+}
+
+TEST_F(OtherNodeTest, Resynch_NewPostAfterAllDeleted) {
+  auto msg_num = 1;
+  ASSERT_STREQ("one", get_post(msg_num)->title);
+  for (auto i = 0; i < 3; i++) {
+    DeleteOnOtherNode(1);
+  }
+  EXPECT_FALSE(resynch(&msg_num, nullptr));
+  AddPost("four");
+  msg_num = 1;
+  EXPECT_TRUE(resynch(&msg_num, nullptr));
+  EXPECT_EQ(1, msg_num);
+}
+
+// Another node deletes post 2 while this one waits for a command at it. The extra keys let the
+// reader finish if it ignores the first ones.
+class PostDeletedAtPromptTest : public OtherNodeTest {
+protected:
+  void SetUp() override {
+    OtherNodeTest::SetUp();
+    // Room for the scan flags and one last read pointer per sub.
+    a()->config()->qscn_len(1024);
+    a()->sess().InitalizeContext(*a()->config());
+  }
+
+  // Returns what the reader displayed.
+  std::string Scan(MsgScanOption option, const std::string& keys) {
+    helper.io()->before_next_local_key([] { DeleteOnOtherNode(2); });
+    helper.io()->push_local_keys(keys);
+    helper.io()->Clear();
+    next_sub_ = true;
+    scan(2, option, next_sub_, false);
+    return helper.io()->captured();
+  }
+
+  static constexpr auto DELETED = "That message has been deleted";
+  bool next_sub_{true};
+};
+
+TEST_F(PostDeletedAtPromptTest, Prompt_Quit) {
+  const auto out = Scan(MsgScanOption::SCAN_OPTION_READ_PROMPT, "Q\rQ\r");
+  EXPECT_FALSE(out.contains(DELETED)) << out;
+  EXPECT_FALSE(next_sub_);
+}
+
+TEST_F(PostDeletedAtPromptTest, Prompt_MessageNumber) {
+  const auto out = Scan(MsgScanOption::SCAN_OPTION_READ_PROMPT, "1\rQ\rQ\r");
+  EXPECT_FALSE(out.contains(DELETED)) << out;
+  EXPECT_TRUE(out.contains("Text of one")) << out;
+}
+
+// Enter reads the post that followed the deleted one.
+TEST_F(PostDeletedAtPromptTest, Prompt_Enter) {
+  const auto out = Scan(MsgScanOption::SCAN_OPTION_READ_PROMPT, "\rQ\rQ\r");
+  EXPECT_FALSE(out.contains(DELETED)) << out;
+  EXPECT_TRUE(out.contains("Text of three")) << out;
+}
+
+// A command about the post must not act on the one that took its number.
+TEST_F(PostDeletedAtPromptTest, Prompt_Delete) {
+  const auto out = Scan(MsgScanOption::SCAN_OPTION_READ_PROMPT, "D\rQ\r");
+  EXPECT_TRUE(out.contains(DELETED)) << out;
+  EXPECT_EQ((Strings{"one", "three"}), Titles(0));
+}
+
+TEST_F(PostDeletedAtPromptTest, FullScreen_Quit) {
+  a()->user()->set_flag(User::fullScreenReader);
+  const auto out = Scan(MsgScanOption::SCAN_OPTION_READ_MESSAGE, "QYQY");
+  EXPECT_FALSE(out.contains(DELETED)) << out;
+  EXPECT_FALSE(next_sub_);
+}
+
+TEST_F(PostDeletedAtPromptTest, FullScreen_Delete) {
+  a()->user()->set_flag(User::fullScreenReader);
+  const auto out = Scan(MsgScanOption::SCAN_OPTION_READ_MESSAGE, "D QY");
+  EXPECT_TRUE(out.contains(DELETED)) << out;
+  EXPECT_EQ((Strings{"one", "three"}), Titles(0));
+}

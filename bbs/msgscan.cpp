@@ -66,6 +66,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace wwiv::common;
@@ -104,6 +105,12 @@ static bool ResynchPost(int& msg_num) {
   }
   bout.outstr("\r\n|#6That message has been deleted.\r\n\n");
   return false;
+}
+
+// Does the reader command act on the post being read? If so, it must not run once that post is
+// gone, since it would act on another one.
+static bool IsPostCommand(char command) {
+  return command != '\0' && std::string_view("@ADEMNRUVWXY>-").contains(command);
 }
 
 static void HandleScanReadAutoReply(int& msgnum, const char* user_input,
@@ -998,14 +1005,21 @@ static void HandleScanReadPrompt(int& msgnum, MsgScanOption& scan_option, bool& 
   bout.outstr(read_prompt);
   char szUserInput[81];
   bin.input(szUserInput, 5, true);
-  if (msgnum > 0 && !ResynchPost(msgnum)) {
-    // Ask again, since what they typed was about that post.
-    return;
-  }
   while (szUserInput[0] == 32) {
     char szTempBuffer[255];
     strcpy(szTempBuffer, &(szUserInput[1]));
     strcpy(szUserInput, szTempBuffer);
+  }
+  if (msgnum > 0) {
+    if (szUserInput[1] == '\0' && IsPostCommand(szUserInput[0])) {
+      if (!ResynchPost(msgnum)) {
+        // Ask again, since what they typed was about that post.
+        return;
+      }
+    } else {
+      // If the post is gone, this leaves msgnum at the one before it, so Enter reads the next one.
+      resynch(&msgnum, nullptr);
+    }
   }
   if (title_scan && szUserInput[0] == 0 && msgnum < a()->GetNumMessagesInCurrentMessageArea()) {
     scan_option = MsgScanOption::SCAN_OPTION_LIST_TITLES;
@@ -1197,6 +1211,8 @@ static void scan_new(int msgnum, MsgScanOption scan_option, bool& nextsub, bool 
             // msgnum is the previous post already.
             ++msgnum;
           }
+        } else if (!IsPostCommand(result.command)) {
+          resynch(&msgnum, nullptr);
         } else if (!ResynchPost(msgnum)) {
           // The command was about that post.
           bout.pausescr();
