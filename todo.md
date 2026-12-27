@@ -23,7 +23,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ### Email bugs
 
-- [ ] Deleting mail in the sysop's mail reader never ends if the mail's attached file isn't in `attach.dat`, because the loop doesn't look at what it read. (`mailr` in `sysopf.cpp`, which has no tests yet)
+- [ ] Moving mail to a sub (`M` in `readmail`) reads the mail's text after asking "Move to which sub?", without checking that the mail is still there. If another node deleted it at that prompt, and other mail took the place of its text, someone else's private mail is posted. Read the text in the `while_open` callback of `MailList::read` after the prompt, as `mailr` does. `readmail` also reads the text it displays just after `MailList::read` closes the mail file, which leaves a much shorter gap.
 - [ ] Downloading mail in a QWK packet with the option to delete it leaves the mail's attached files behind, where nobody can get at them.
 - [ ] Nothing sets `status_source_verified` on incoming mail, so the mail reader shows "Source Verified" only for mail that the 4.x network software saved. That software ran `DE<method>.EXE` to check the signature of a packet with a `method`, rejected the packet if that failed, and otherwise saved `nh.method` as the type. 5.x has no such check: `read_packet` in `sdk/net/packets.cpp` just skips the signature of method 1. Check signatures first, and only then set the flag in `handle_email` (`network2/email.cpp`), since anyone can send a packet with a `method`.
 
@@ -110,6 +110,10 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] The sysop's mail reader and "Kill mail you sent" could show someone else's mail if another node deleted the mail at the prompt, left a file behind if it was attached at the prompt, and skipped each mail after a long wait if the mail couldn't be opened. (#1943)
+- [x] Mail that came in while the user logged off could be left out of their mail waiting, so they weren't told about it at the next logon. `logoff` keeps the mail open from the count until the user is saved. (#1943)
+- [x] Deleting mail in the sysop's mail reader never ended if the mail's attached file wasn't in `attach.dat`, and the reader showed the oldest mail again and again instead of ending after it. (#1943)
+- [x] "Kill mail you sent" showed the user's own name as the recipient, and the wrong user number for mail to a network. (#1943)
 - [x] Two nodes using the same file area lost each other's changes: `FileArea::Save` wrote back the whole `.dir` it had loaded earlier. It now applies only its own changes to what's on disk. (#1946)
 - [x] `networkt` replaced a file with another one when their long names were cut to the same 8.3 name. The second one now gets a numbered name such as `FSXNET~1.ZIP`, and the long name goes in the extended description. (#1946)
 - [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, all of it if the user leaves mail out of packets, and multi-mail, which was never put in. (#1931)

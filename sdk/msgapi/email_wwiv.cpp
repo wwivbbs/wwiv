@@ -317,6 +317,25 @@ bool WWIVEmail::DeleteMessage(int email_number) {
   return mail_file_.Write(email_number, &m);
 }
 
+bool WWIVEmail::RemoveDeletedRecords() {
+  if (!open_) {
+    return false;
+  }
+  std::vector<mailrec> headers;
+  if (!mail_file_.Seek(0) || !mail_file_.ReadVector(headers)) {
+    return false;
+  }
+  if (std::erase_if(headers, [](const mailrec& m) { return m.tosys == 0 && m.touser == 0; }) == 0) {
+    return true;
+  }
+  if (!mail_file_.Seek(0) || !mail_file_.WriteVector(headers)) {
+    return false;
+  }
+  // Keep the file open, so that no other node can add mail before it's shortened.
+  return mail_file_.file().set_length(ssize(headers) *
+                                      static_cast<File::size_type>(sizeof(mailrec)));
+}
+
 bool WWIVEmail::DeleteAllMailToOrFrom(int user_number) {
   if (user_number <= 1) {
     // You can not take command.
