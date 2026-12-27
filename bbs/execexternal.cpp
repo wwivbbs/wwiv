@@ -43,7 +43,9 @@ static int ExecuteExternalProgramNoScript(wwiv::bbs::CommandLine& commandLine, u
       return -1;
     }
   }
-  [[maybe_unused]] auto _ = create_chain_file();
+  if (!(nFlags & EFLAG_NO_DROPFILE)) {
+    [[maybe_unused]] auto _ = create_chain_file();
+  }
 
   // get ready to run it
   if (a()->sess().IsUserOnline()) {
