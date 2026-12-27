@@ -358,6 +358,18 @@ TEST(FileRecordTest, Set_FileName) {
   EXPECT_EQ("bar.baz", f.unaligned_filename());
 }
 
+// A damaged .dir record's name must not lead outside its directory.
+TEST(FileRecordTest, FilePath_PathCharacters) {
+  const std::filesystem::path dir("dir");
+  for (const std::string name : {"../x.zip", "..\\x.zip", "/x.zip", "c:x.zip", "a/../b.zip", ".."}) {
+    uploadsrec u{};
+    to_char_array(u.filename, name);
+    const FileRecord f(u);
+    EXPECT_EQ("", f.unaligned_filename()) << name;
+    EXPECT_EQ(dir / "", FilePath(dir, f)) << name;
+  }
+}
+
 // A damaged .dir record can hold bytes that aren't UTF-8. On Windows, where
 // the BBS runs with a UTF-8 C locale, std::filesystem threw on them and the
 // file listing ended the session (#1869).

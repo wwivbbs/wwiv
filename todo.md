@@ -110,6 +110,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] The file listing, tagging, batch and upload code in `bbs/` now uses `FileRecord` instead of the raw `uploadsrec`, the first step to long filenames (#402). `bbs/filelist_test.cpp` tests what callers see. (#1949)
 - [x] The sysop's mail reader and "Kill mail you sent" could show someone else's mail if another node deleted the mail at the prompt, left a file behind if it was attached at the prompt, and skipped each mail after a long wait if the mail couldn't be opened. (#1943)
 - [x] Mail that came in while the user logged off could be left out of their mail waiting, so they weren't told about it at the next logon. `logoff` keeps the mail open from the count until the user is saved. (#1943)
 - [x] Deleting mail in the sysop's mail reader never ended if the mail's attached file wasn't in `attach.dat`, and the reader showed the oldest mail again and again instead of ending after it. (#1943)

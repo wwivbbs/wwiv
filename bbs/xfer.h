@@ -21,14 +21,13 @@
 #include "core/file.h"
 #include <string>
 
-struct uploadsrec;
-
 namespace wwiv::sdk::files {
 struct directory_t;
+class FileRecord;
 }
 
 /** return true if file_name is in the queue */
-bool check_ul_event(int directory_num, uploadsrec* upload_record);
+bool check_ul_event(int directory_num, const wwiv::sdk::files::FileRecord& f);
 bool okfn(const std::string& filename);
 void print_devices();
 int list_arc_out(const std::string& file_name, const std::string& dir);
@@ -38,7 +37,7 @@ void dliscan1(int directory_num);
 void dliscan1(const wwiv::sdk::files::directory_t& dir);
 void dliscan();
 std::string aligns(const std::string& file_name);
-void printinfo(uploadsrec* u, bool* abort);
+void printinfo(const wwiv::sdk::files::FileRecord& f, bool* abort);
 void printtitle(bool* abort);
 std::string file_mask(const std::string& prompt);
 std::string file_mask();
@@ -56,7 +55,8 @@ daten_t nscan_daten_for_logoff(daten_t nscan_daten, bool scanned_files, daten_t 
 void searchall();
 int recno(const std::string& file_mask);
 int nrecno(const std::string& file_mask, int start_recno);
-int printfileinfo(const uploadsrec* u, const wwiv::sdk::files::directory_t& dir);
+int printfileinfo(const wwiv::sdk::files::FileRecord& f,
+                  const wwiv::sdk::files::directory_t& dir);
 void remlist(const std::string& file_name);
 
 #endif 

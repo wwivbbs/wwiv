@@ -70,7 +70,7 @@ void move_file_t() {
       auto cur_pos = temp_record_num;
       auto f = a()->current_file_area()->ReadFile(temp_record_num);
       const auto& dir = a()->dirs()[a()->batch().entry[pos].dir()];
-      printfileinfo(&f.u(), dir);
+      printfileinfo(f, dir);
       bout.outstr("|#5Move this (Y/N/Q)? ");
       const auto ch = bin.ynq();
       if (ch == 'Q') {
@@ -174,13 +174,13 @@ void removefile() {
   auto abort = false;
   while (!a()->sess().hangup() && record_num > 0 && !abort) {
     auto f = a()->current_file_area()->ReadFile(record_num);
-    if (dcs() || (f.u().ownersys == 0 && f.u().ownerusr == a()->sess().user_num())) {
+    if (dcs() || (f.ownersys() == 0 && f.ownerusr() == a()->sess().user_num())) {
       const auto& dir = a()->dirs()[a()->current_user_dir().subnum];
       bout.nl();
       if (a()->batch().contains_file(f.filename())) {
         bout.outstr("|#6That file is in the batch queue; remove it from there.\r\n\n");
       } else {
-        printfileinfo(&f.u(), dir);
+        printfileinfo(f, dir);
         bout.outstr("|#9Remove (|#2Y/N/Q|#9) |#0: |#2");
         auto ch = bin.ynq();
         if (ch == 'Q') {
@@ -191,7 +191,7 @@ void removefile() {
           if (dcs()) {
             bout.outstr("|#5Delete file too? ");
             bDeleteFileToo = bin.yesno();
-            if (bDeleteFileToo && (f.u().ownersys == 0)) {
+            if (bDeleteFileToo && (f.ownersys() == 0)) {
               bout.outstr("|#5Remove DL points? ");
               bRemoveDlPoints = bin.yesno();
             }
@@ -207,14 +207,14 @@ void removefile() {
           if (bDeleteFileToo) {
             auto del_fn = FilePath(dir.path, f);
             File::Remove(del_fn);
-            if (bRemoveDlPoints && f.u().ownersys == 0) {
+            if (bRemoveDlPoints && f.ownersys() == 0) {
               User uu{};
-              a()->users()->readuser(&uu, f.u().ownerusr);
+              a()->users()->readuser(&uu, f.ownerusr());
               if (!uu.deleted()) {
-                if (date_to_daten(uu.firston()) < f.u().daten) {
+                if (date_to_daten(uu.firston()) < f.daten()) {
                   uu.decrement_uploaded();
                   uu.set_uk(uu.uk() - bytes_to_k(f.numbytes()));
-                  a()->users()->writeuser(&uu, f.u().ownerusr);
+                  a()->users()->writeuser(&uu, f.ownerusr());
                 }
               }
             }
