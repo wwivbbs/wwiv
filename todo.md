@@ -110,6 +110,8 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] Two nodes using the same file area lost each other's changes: `FileArea::Save` wrote back the whole `.dir` it had loaded earlier. It now applies only its own changes to what's on disk. (#1946)
+- [x] `networkt` replaced a file with another one when their long names were cut to the same 8.3 name. The second one now gets a numbered name such as `FSXNET~1.ZIP`, and the long name goes in the extended description. (#1946)
 - [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, all of it if the user leaves mail out of packets, and multi-mail, which was never put in. (#1931)
 - [x] A BBS without networks couldn't reply to local mail ("Deleted network."), and forwarded mail wasn't from its author. (#1931)
 - [x] The number picked from the list of new mail at logon was ignored. (#1931)
@@ -124,7 +126,7 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 - [x] Multi-mail with "Show all recipients" showed only the last name on each line, without "CC:". (#1921)
 - [x] Multi-mail couldn't load a mailing list, because it looked for the file without `.mml`. (#1921)
 - [x] Free text in `msgs/email.dat` that no mail uses, which every mail sent to a network left there until #1908 was fixed. This is `wwivutil email pack` rather than a `wwivutil fix` check, because it rewrites the file, as `wwivutil messages pack` does. (#1912)
-- [ ] Modernize multi-user chat (#1933). Done: chat lines sent as data, new commands, a history for each channel, and a full-screen view (`chat_view.cpp`). `bbs/chat.cpp` is split up too: `chat.ini` settings are in `chat_config.cpp`, and finding users is in `chat_users.cpp`. Next: named channels.
+- [x] Modernize multi-user chat (#1933): chat lines sent as data, new commands, a history for each channel, a full-screen view (`chat_view.cpp`), and up to 100 channels with short names. `bbs/chat.cpp` is split up too: `chat.ini` settings are in `chat_config.cpp`, and finding users is in `chat_users.cpp`.
 - [x] Link a chat channel to an IRC channel, with the connection in `wwivd` (PR 1919). TLS uses mbedTLS, because cryptlib can't connect to many IRC servers: it offers P-521 but refuses it from a server whose certificate has a P-256 key, and it stops at TLS 1.2. SSH still uses cryptlib. On Windows, Windows itself checks the server's certificate (`wwivd/irc_cert_win32.cpp`), because it only fetches many of the authorities it trusts when it needs them, so they aren't all in its ROOT store.
 - [x] `to_number<T>` returning `std::optional<T>`: added as `parse_number<T>` (`todo-cpp-modernization.md` Phase 2). `to_number` keeps its old lenient behavior.
 - [x] Removed the stale `curl`/`jq` snippet for the old `build.wwivbbs.org/jenkins` `linux-debian10` job. Release builds now run `builds/jenkins/wwiv/build{,.cmd}` from GitHub Actions (`wwiv-binaries.yml`).

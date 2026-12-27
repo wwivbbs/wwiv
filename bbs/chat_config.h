@@ -19,7 +19,6 @@
 #ifndef INCLUDED_BBS_CHAT_CONFIG_H
 #define INCLUDED_BBS_CHAT_CONFIG_H
 
-#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,11 +28,11 @@ namespace wwiv::core {
 class IniFile;
 }
 
-inline constexpr int NUM_CHANNELS = 10;
-
 // A channel, and what a user needs to enter it.
 struct ChatChannel {
   std::string name;
+  // One word, for /join and the top of the screen. It may be empty.
+  std::string short_name;
   int sl{0};
   // AR letter, or 0 for none.
   char ar{0};
@@ -43,6 +42,9 @@ struct ChatChannel {
   int max_age{0};
   // How much of what's said there to keep.
   int history_lines{0};
+
+  // Like "#general, The Main Public Channel".
+  [[nodiscard]] std::string title() const;
 };
 
 // A command that sends text to the channel, like /wave. Each %s in the text is
@@ -60,15 +62,19 @@ struct ChatConfig {
   explicit ChatConfig(const wwiv::core::IniFile& ini);
 
   /**
-   * Finds a channel by its number, its name, or the start of its name if no
-   * other one starts with that.
+   * Finds a channel by its number, its short name (with or without a #), its
+   * name, or the start of either if no other one starts with that.
    */
   [[nodiscard]] std::optional<int> FindChannel(const std::string& text) const;
+
+  /** Is there a channel with this number? */
+  [[nodiscard]] bool HasChannel(int channel) const;
 
   // SL needed to enter secured channels and to skip the sex and age checks.
   int chatop_sl;
   bool prompt_for_channel;
-  std::array<ChatChannel, NUM_CHANNELS> channels;
+  // Channel 1 is the first. Those without a name can't be used.
+  std::vector<ChatChannel> channels;
   std::vector<ChatAction> actions;
 };
 
