@@ -254,6 +254,15 @@ keep both. The two libraries can't read each other's key files, so a libssh
 build makes its own host key, `wwiv_ssh.key`, next to cryptlib's `wwiv.key`.
 SSH clients that have called the board before will warn that its key changed.
 
+`bbs/ssh_clients_test.py` checks that several SSH clients (OpenSSH, PuTTY's
+plink, Paramiko and DeuceSSH) can log on. It can call a board that is already
+running. That takes a minute or two, since `wwivd` blocks an address that calls
+too often:
+
+```
+python bbs/ssh_clients_test.py --host HOST --port PORT
+```
+
 ## Building on ChromeOS/ChromeBook 
 
 * Tested successfully on

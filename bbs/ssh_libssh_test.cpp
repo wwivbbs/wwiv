@@ -39,6 +39,7 @@
 #endif // _WIN32
 
 using namespace std::chrono_literals;
+using wwiv::bbs::IOSSH;
 using wwiv::bbs::Key;
 using wwiv::bbs::SSHSession;
 
@@ -47,7 +48,7 @@ namespace {
 constexpr char PASSPHRASE[] = "syspass";
 
 // Generating a key is slow, so the tests share one.
-const Key& host_key() {
+Key& host_key() {
   static wwiv::core::test::FileHelper files;
   static const auto key = [] {
     auto k = std::make_unique<Key>(files.Dir(Key::FILENAME).string(), PASSPHRASE);
@@ -258,6 +259,53 @@ TEST_F(SshLibsshTest, LoginAbandoned) {
   ssh_disconnect(client_);
   server_thread_.join();
   EXPECT_FALSE(session_->initialized());
+}
+
+// Every byte value goes through unchanged in both directions, as file transfers
+// need. In text mode NULs are dropped, but 0xFF is data like any other.
+TEST_F(SshLibsshTest, IOSSH_BinaryMode) {
+  std::string all;
+  for (int i = 0; i < 256; i++) {
+    // Twice, since telnet turns two 0xFF bytes into one.
+    all.append(2, static_cast<char>(i));
+  }
+
+  std::unique_ptr<IOSSH> io;
+  server_thread_ = std::thread(
+      [&] { io = std::make_unique<IOSSH>(accept(listener_, nullptr, nullptr), host_key()); });
+  ASSERT_EQ(SSH_OK, ssh_connect(client_)) << ssh_get_error(client_);
+  ASSERT_EQ(SSH_AUTH_SUCCESS, ssh_userauth_password(client_, nullptr, "secret"));
+  channel_ = ssh_channel_new(client_);
+  ASSERT_EQ(SSH_OK, ssh_channel_open_session(channel_)) << ssh_get_error(client_);
+  ASSERT_EQ(SSH_OK, ssh_channel_request_shell(channel_)) << ssh_get_error(client_);
+  server_thread_.join();
+  ASSERT_TRUE(io->open());
+
+  io->set_binary_mode(true);
+  EXPECT_EQ(all.size(), io->write(all.data(), static_cast<unsigned int>(all.size()), false));
+  std::string buf(all.size(), '\0');
+  size_t got = 0;
+  while (got < buf.size()) {
+    const int n = ssh_channel_read_timeout(channel_, buf.data() + got,
+                                           static_cast<uint32_t>(buf.size() - got), 0, 5000);
+    if (n <= 0) {
+      break;
+    }
+    got += n;
+  }
+  EXPECT_EQ(all, buf);
+
+  EXPECT_EQ(static_cast<int>(all.size()),
+            ssh_channel_write(channel_, all.data(), static_cast<uint32_t>(all.size())));
+  std::string received;
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (received.size() < all.size() && std::chrono::steady_clock::now() < deadline) {
+    char b[1000];
+    received.append(b, io->read(b, sizeof(b)));
+    std::this_thread::sleep_for(1ms);
+  }
+  EXPECT_EQ(all, received);
+  io->close(false);
 }
 
 TEST(SshLibsshKeyTest, OpenNeedsThePassphrase) {
