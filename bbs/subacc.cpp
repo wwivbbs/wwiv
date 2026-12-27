@@ -291,6 +291,11 @@ void delete_message(int mn) {
         fileSub->Seek(0L, File::Whence::begin);
         fileSub->Write(&p, sizeof(postrec));
         free(buffer);
+
+        // The other nodes must find their place again, even if the post had no text for
+        // remove_link to free.
+        a()->status_manager()->Run(
+            [](Status& s) { s.increment_filechanged(Status::file_change_posts); });
       }
     }
   }

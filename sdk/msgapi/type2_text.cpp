@@ -59,7 +59,7 @@ bool Type2Text::remove_link(const messagerec& msg) {
   if (!file || !file->IsOpen()) {
     return false;
   }
-  const auto section = static_cast<int>(msg.stored_as / GAT_NUMBER_ELEMENTS);
+  const uint32_t section = msg.stored_as / GAT_NUMBER_ELEMENTS;
   if (!has_section(*file, section)) {
     return false;
   }

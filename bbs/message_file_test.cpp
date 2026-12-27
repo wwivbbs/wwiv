@@ -203,7 +203,28 @@ TEST_F(MessageFileTest, ReadFile_NoText) {
   save("Hello");
   messagerec m{};
   m.storage_type = 2;
+  helper.io()->Clear();
   EXPECT_FALSE(readfile(&m, kFileName).has_value());
+  EXPECT_NE(std::string::npos, helper.io()->captured().find("No message found."));
+}
+
+// Only text that isn't there is reported to the user, not text that can't be read.
+TEST_F(MessageFileTest, ReadFile_OtherStorageType_NoOutput) {
+  save("Hello");
+  messagerec m{};
+  m.storage_type = 1;
+  helper.io()->Clear();
+  EXPECT_FALSE(readfile(&m, kFileName).has_value());
+  EXPECT_EQ("", helper.io()->captured());
+}
+
+TEST_F(MessageFileTest, ReadFile_OpenFailure_NoOutput) {
+  ASSERT_TRUE(std::filesystem::create_directories(path()));
+  messagerec m{};
+  m.storage_type = 2;
+  helper.io()->Clear();
+  EXPECT_FALSE(readfile(&m, kFileName).has_value());
+  EXPECT_EQ("", helper.io()->captured());
 }
 
 TEST_F(MessageFileTest, OtherStorageTypes_LeaveFileAlone) {
