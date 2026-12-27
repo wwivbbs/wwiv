@@ -164,41 +164,39 @@ static std::string net_type_to_string(const network_type_t& t) {
   return "Unknown";
 }
 
-bool add_new_post(const std::string& title, const std::string& text, uint8_t anony, bool is_reply) {
-  const auto& sub = a()->current_sub();
-  auto& user = *a()->user();
-
+bool add_post(const postrec& p, const std::string& text, const MessageAreaOptions& options) {
   // The SDK adds its own author and date lines, and ends the text.
   const auto author_end = text.find("\r\n");
   const auto date_end =
       author_end == std::string::npos ? author_end : text.find("\r\n", author_end + 2);
-  if (date_end == std::string::npos) {
-    LOG(ERROR) << "Post '" << title << "' has no author and date lines.";
-    return false;
-  }
-  auto body = text.substr(date_end + 2);
+  auto body = date_end == std::string::npos ? "" : text.substr(date_end + 2);
   while (body.ends_with('\x1a')) {
     body.pop_back();
   }
+  auto* api = a()->msgapi(a()->current_sub().storage_type);
+  Message m(MessageHeader(p, text.substr(0, author_end), "", "", api), body);
+  auto o = options;
+  // The text already has the lines that say who and what it's in reply to.
+  o.add_re_and_by_line = false;
+  return add_message(m, o);
+}
 
-  Message m(a()->msgapi(sub.storage_type));
-  auto& h = m.header();
-  h.set_title(title);
-  h.set_from(text.substr(0, author_end));
-  h.set_from_system(0);
-  h.set_from_usernum(static_cast<uint16_t>(a()->sess().user_num()));
-  h.set_daten(daten_t_now());
-  h.set_anony(anony);
-  h.set_unvalidated(user.restrict_validate());
-  m.set_text(body);
+bool add_new_post(const std::string& title, const std::string& text, uint8_t anony, bool is_reply) {
+  const auto& sub = a()->current_sub();
+  auto& user = *a()->user();
+
+  postrec p{};
+  to_char_array(p.title, title);
+  p.owneruser = static_cast<uint16_t>(a()->sess().user_num());
+  p.daten = daten_t_now();
+  p.anony = anony;
+  p.status = user.restrict_validate() ? status_unvalidated : 0;
 
   MessageAreaOptions options;
-  // The text already has the lines that say who and what it's in reply to.
-  options.add_re_and_by_line = false;
   options.send_post_to_network = !sub.nets.empty();
   options.skip_network_validation = lcs() && !is_reply;
   options.truncate_network_post = true;
-  if (!add_message(m, options)) {
+  if (!add_post(p, text, options)) {
     bout.outstr("\r\n|#6Unable to save the message.\r\n");
     return false;
   }

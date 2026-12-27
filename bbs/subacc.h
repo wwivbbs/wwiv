@@ -38,7 +38,6 @@ void delete_message(int mn);
 // number. The sub must not be open. Returns false, deleting nothing, if p isn't there.
 [[nodiscard]] bool delete_post(int* msgnum, const postrec& p);
 void write_post(int mn, postrec * pp);
-void add_post(postrec * pp);
 // Adds a new message to the current sub with MessageArea::AddMessage. Returns false if it can't.
 [[nodiscard]] bool add_message(wwiv::sdk::msgapi::Message& message,
                                const wwiv::sdk::msgapi::MessageAreaOptions& options);

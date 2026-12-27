@@ -55,12 +55,13 @@
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/message.h"
+#include "sdk/msgapi/message_api_wwiv.h"
+#include "sdk/msgapi/message_area.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
-#include "sdk/msgapi/message.h"
-#include "sdk/msgapi/message_api_wwiv.h"
 
 #include <algorithm>
 #include <memory>
@@ -699,7 +700,6 @@ void HandleMessageMove(int& msg_num) {
         tmp_disable_conf(false);
         return;
       }
-      const auto& b = *text;
       bout.nl();
       bout.outstr("|#5Delete original post? ");
       // The original is deleted only once the copy is in the other sub.
@@ -707,8 +707,13 @@ void HandleMessageMove(int& msg_num) {
       const auto original_subnum = a()->sess().GetCurrentReadMessageArea();
       close_sub();
       const auto opened = iscan(temp_sub_num) && open_sub(true);
-      p2.msg.storage_type = static_cast<unsigned char>(a()->current_sub().storage_type);
-      if (!opened || !savefile(b, &(p2.msg), (a()->current_sub().filename))) {
+      p2.qscan = 0;
+      p2.status &= ~status_pending_net;
+      MessageAreaOptions options;
+      // Moving a post within its own sub doesn't add one, so nothing needs to make room.
+      options.make_room =
+          !delete_original || a()->sess().GetCurrentReadMessageArea() != original_subnum;
+      if (!opened || !add_post(p2, *text, options)) {
         bout.outstr("\r\n|#6Unable to save the message to that sub.\r\n\n");
         close_sub();
         tmp_disable_conf(false);
@@ -717,33 +722,12 @@ void HandleMessageMove(int& msg_num) {
         resynch(&msg_num, &p1);
         return;
       }
-      a()->status_manager()->Run([&](Status& s) { p2.qscan = s.next_qscanptr(); });
-      // Moving a post within its own sub doesn't add one, so nothing needs to make room.
-      const auto same_sub = a()->sess().GetCurrentReadMessageArea() == original_subnum;
-      if (!(delete_original && same_sub) &&
-          a()->GetNumMessagesInCurrentMessageArea() >= a()->current_sub().maxmsgs) {
-        auto temp_msg_num = 1;
-        auto msg_to_delete = 0;
-        while (msg_to_delete == 0 && temp_msg_num <= a()->GetNumMessagesInCurrentMessageArea()) {
-          if ((get_post(temp_msg_num)->status & status_no_delete) == 0) {
-            msg_to_delete = temp_msg_num;
-          }
-          ++temp_msg_num;
-        }
-        if (msg_to_delete == 0) {
-          msg_to_delete = 1;
-        }
-        delete_message(msg_to_delete);
-      }
-      if (!(a()->current_sub().anony & anony_val_net) || a()->current_sub().nets.empty()) {
-        p2.status &= ~status_pending_net;
-      }
       if (!a()->current_sub().nets.empty()) {
-        p2.status |= status_pending_net;
         a()->user()->posts_net(a()->user()->posts_net() + 1);
-        send_net_post(&p2, a()->current_sub());
+        // Not sent by the SDK, which doesn't add the original network to the author's name.
+        auto added = *get_post(a()->GetNumMessagesInCurrentMessageArea());
+        send_net_post(&added, a()->current_sub());
       }
-      add_post(&p2);
       close_sub();
       tmp_disable_conf(false);
       iscan(a()->current_user_sub_num());

@@ -16,7 +16,6 @@ Posts, message text, email and votes are done; see below. Other formats, such as
 
 - [ ] **`wwivconfig/subacc.cpp`** has its own code for the posts in `.sub` files. Use `WWIVMessageArea`.
 - [ ] **Callers of `bbs/subacc.cpp`:** use the current sub's `MessageArea` instead of `get_post`, `write_post`, `delete_message` and `resynch`, one file at a time, and then delete `subacc.cpp`.
-- [ ] **Moving posts:** `msgscan.cpp` (move) and `readmail.cpp` (mail to a sub) still make room and add the post themselves, with `add_post`. Use `MessageArea::AddMessage`, keeping the author and date lines of the original.
 
 ### 2. Thin test coverage in `bbs/`
 

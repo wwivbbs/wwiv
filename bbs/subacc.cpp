@@ -152,21 +152,6 @@ void write_post(int mn, postrec* pp) {
   }
 }
 
-void add_post(postrec* pp) {
-  if (!area) {
-    return;
-  }
-  // get updated info
-  a()->status_manager()->reload_status();
-  // The callers save the text and send the post to the network themselves, so they can't use
-  // AddMessage yet.
-  auto* wwiv_area = dynamic_cast<WWIVMessageArea*>(area.get());
-  if (!wwiv_area || !wwiv_area->AddPost(*pp)) {
-    LOG(ERROR) << "Unable to add a post to " << a()->current_sub().filename;
-  }
-  update_num_messages();
-}
-
 bool add_message(Message& message, const MessageAreaOptions& options) {
   if (!area) {
     return false;

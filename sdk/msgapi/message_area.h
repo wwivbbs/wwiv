@@ -95,6 +95,9 @@ struct MessageAreaOptions {
    * the FidoAddr kludge is added in that case instead.
    */
   bool add_re_and_by_line{true};
+
+  /** Delete an old message if this one makes more than max_messages. */
+  bool make_room{true};
 };
 
 class MessageArea {

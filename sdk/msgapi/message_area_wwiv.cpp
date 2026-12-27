@@ -494,10 +494,12 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
     return false;
   }
   p.msg = msg.value();
-  if (!AddPost(p)) {
+  if (!OpenSubFile(*this, SubFile::Access::write)->add(p)) {
     return false;
   }
-  DeleteExcess();
+  if (options.make_room) {
+    DeleteExcess();
+  }
 
   // Only once the post is saved: a post that couldn't be saved here isn't
   // sent out, nor is the sysop told about it.
@@ -589,9 +591,5 @@ message_anonymous_t WWIVMessageArea::anonymous_type() const noexcept {
 }
 
 // Implementation Details
-
-bool WWIVMessageArea::AddPost(const postrec& post) {
-  return OpenSubFile(*this, SubFile::Access::write)->add(post);
-}
 
 } // namespace wwiv::sdk::msgapi
