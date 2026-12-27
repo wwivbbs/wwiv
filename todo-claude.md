@@ -15,6 +15,8 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 Posts, message text, email and votes are done; see below. Other formats, such as the short messages in `smw.dat`, are still read and written in `bbs/` with `Read(&rec, sizeof(rec))`.
 
 - [ ] **`wwivconfig/subacc.cpp`** has its own code for the posts in `.sub` files. Use `SubFile` or `WWIVMessageArea`.
+- [ ] **Callers of `bbs/subacc.cpp`:** use the current sub's `MessageArea` instead of `get_post`, `write_post`, `delete_message` and `resynch`, one file at a time, and then delete `subacc.cpp`.
+- [ ] **Posting:** `msgbase1.cpp`, `msgscan.cpp` (move), `readmail.cpp` (mail to a sub) and `qwk_reply.cpp` each make room and add the post. Use `MessageArea::AddMessage`. It also adds lines to the text, sends to the network, and purges after adding instead of before.
 
 ### 2. Thin test coverage in `bbs/`
 
@@ -42,6 +44,7 @@ The rule used to be to pass `Context&`. That suits `fsed`, which also runs outsi
 ### 1. `bbs/` duplicates the data layer that `sdk/` already provides
 
 - [x] **Posts:** `sdk/msgapi/sub_file.h` reads and writes the `.sub` files. `subacc.cpp` and `WWIVMessageArea` both use it, so `subacc.cpp` keeps only the current sub and post. (#1951)
+- [x] **Current sub:** `subacc.cpp` uses `MessageArea`, which can be kept open with `Lock`, instead of `SubFile`. (#1952)
 - [x] **Message text storage:** `message_file.cpp` uses `Type2Text`, so its static `gat` is gone. `Type2Text` no longer adds sections to the file to look for text that isn't there, which made the file 2 TB long for text that couldn't be saved (a `stored_as` of 0xffffffff). `delete_message` tells the other nodes that the posts changed itself, because `remove_link` only does when there was text to free. (#1944)
 - [x] **Email:** nothing in `bbs/` reads or writes the mail records in `email.dat` itself any more. `misccmd.cpp` and `sysopf.cpp` use `MailList`, the cleanup at logoff uses `WWIVEmail::RemoveDeletedRecords`, and `delmail` and `OpenEmailFile` are gone. (#1943)
 - [x] `readmail.cpp` and `qwk_email.cpp` use `WWIVEmail` through a new `MailList`, which finds mail again when another node moved it. (#1931)
