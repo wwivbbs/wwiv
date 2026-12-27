@@ -81,12 +81,6 @@ bool Type2Text::remove_link(const messagerec& msg) {
 * Note: This is a Private method to this module.
 */
 std::optional<File> Type2Text::OpenMessageFile() const {
-  // TODO(rushfan): Pass in the status manager. this is needed to
-  // set a()->subchg if any of the subs receive a post so that 
-  // resynch can work right on multi node configs.
-  // 
-  // a()->status_manager()->reload_status();
-
   File message_file(path_);
   if (const auto r =
           message_file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
@@ -121,14 +115,6 @@ void Type2Text::save_gat(File& file, int section, const std::vector<gati_t>& gat
   auto section_pos = section * GATSECLEN;
   file.Seek(section_pos, File::Whence::begin);
   file.Write(&gat[0], GAT_SECTION_SIZE);
-
-  // TODO(rushfan): Pass in the status manager. this is needed to
-  // set a()->subchg if any of the subs receive a post so that 
-  // resynch can work right on multi node configs.
-  // 
-  // a()->status_manager()->Run([&](Status& status) {
-  //   status.increment_filechanged(Status::file_change_posts);
-  // });
 }
 
 std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
