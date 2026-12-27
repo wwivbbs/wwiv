@@ -725,7 +725,8 @@ void HandleMessageMove(int& msg_num) {
       }
       if (!a()->current_sub().nets.empty()) {
         a()->user()->posts_net(a()->user()->posts_net() + 1);
-        // Not sent by the SDK, which doesn't add the original network to the author's name.
+        // Don't have AddMessage send it. If the post is from another network, the author's name
+        // must say which system and network, like "``JOE`` #1@5.NetB". Only send_net_post adds it.
         auto added = *get_post(a()->GetNumMessagesInCurrentMessageArea());
         send_net_post(&added, a()->current_sub());
       }
