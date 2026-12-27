@@ -24,9 +24,10 @@
 #include "core/strings.h"
 #include "core/version.h"
 #include "fmt/format.h"
+#include "sdk/bbslist.h"
 #include "sdk/filenames.h"
-#include "sdk/subxtr.h"
 #include "sdk/net/subscribers.h"
+#include "sdk/subxtr.h"
 #include <cctype>
 #include <string>
 #include <utility>
@@ -822,6 +823,12 @@ bool send_post_to_subscribers(const std::vector<Network>& nets, int original_net
         for (const auto& skip : subscribers_to_skip) {
           // Skip the subscribers to skip too.
           subscribers.erase(skip);
+        }
+        if (template_packet.nh.fromsys == 0) {
+          // As the BBS does for its own posts: skip systems that aren't in the network's list,
+          // since a packet to one can't be delivered.
+          const auto systems = BbsListNet::ReadBbsDataNet(current_net.dir);
+          std::erase_if(subscribers, [&](uint16_t s) { return !systems.node_config_for(s); });
         }
         VLOG(1) << "Removing subscriber (sender): " << template_packet.nh.fromsys;
         VLOG(1) << "Read subscribers #: " << subscribers.size();

@@ -231,7 +231,8 @@ void qwk_post_text(std::string text, const std::string& to, const std::string& t
     text = StrCat(buf, text);
   }
   const auto now = daten_to_wwivnet_time(daten_t_now());
-  (void)add_new_post(title, StrCat(user_name, "\r\n", now, "\r\n", text, "\r\n"), 0,
+  // Some readers may pad the text with NULs; c_str() leaves them out.
+  (void)add_new_post(title, StrCat(user_name, "\r\n", now, "\r\n", text.c_str(), "\r\n"), 0,
                      !a()->sess().irt().empty());
 }
 
