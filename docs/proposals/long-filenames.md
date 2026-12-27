@@ -169,7 +169,7 @@ Synchronet moved to a new format in v3.19. It stores full names and [indexes the
 ## Work
 
 - [x] Stop nodes losing each other's file area changes, and stop TIC files with long names replacing each other (#1946).
-- [ ] Move the listing, tagging, batch and upload code in `bbs/` from the raw `uploadsrec` to `FileRecord`. Nothing changes for callers (#1949).
+- [x] Move the listing, tagging, batch and upload code in `bbs/` from the raw `uploadsrec` to `FileRecord`. Nothing changes for callers (#1949).
 - [ ] Add `core/sqlite` and `FileStore`, with the first import, the mirror and the edit warning. Tests with round trips of real `.dir` files, duplicate names, two nodes, and a crash between the two steps.
 - [ ] Switch `FileArea` to `FileStore`, along with the directory editor, `wwivutil fix` and `wwivutil files`. Names are still 8.3.
 - [ ] Turn on long names: paths, prompts, lists, transfers, `allow.dat` and TIC.
