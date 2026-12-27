@@ -39,9 +39,8 @@ using namespace wwiv::sdk;
 using namespace wwiv::sdk::msgapi;
 using namespace wwiv::stl;
 
-// The current sub, and whether open_sub has it open.
+// The current sub. It opens and closes its file for each call, unless open_sub has locked it.
 static std::unique_ptr<MessageArea> area;
-static bool sub_open{false};
 
 // The post get_post read last and its number, or 0 if none has been read since the sub was
 // opened by iscan1. resynch uses it to find that post again.
@@ -76,7 +75,6 @@ void close_sub() {
   if (area) {
     area->Unlock();
   }
-  sub_open = false;
 }
 
 bool open_sub(bool wr) {
@@ -84,31 +82,11 @@ bool open_sub(bool wr) {
   if (!area || !area->Lock(wr ? MessageArea::LockType::exclusive : MessageArea::LockType::shared)) {
     return false;
   }
-  sub_open = true;
   if (wr) {
     update_num_messages();
   }
   return true;
 }
-
-// Opens the current sub unless it's already open, and then closes it again when done.
-class NeedSub {
-public:
-  explicit NeedSub(bool wr) : close_(!sub_open) {
-    if (close_) {
-      open_sub(wr);
-    }
-  }
-  ~NeedSub() {
-    if (close_) {
-      close_sub();
-    }
-  }
-  explicit operator bool() const { return sub_open; }
-
-private:
-  const bool close_;
-};
 
 uint32_t WWIVReadLastRead(int sub_number) {
   const auto sub = open_area(sub_number);
@@ -154,11 +132,7 @@ int iscan(int b) { return iscan1(a()->usub[b].subnum); }
 
 // Returns info for a post.
 postrec* get_post(int mn) {
-  if (mn < 1) {
-    return nullptr;
-  }
-  const NeedSub sub(false);
-  if (!sub) {
+  if (mn < 1 || !area) {
     return nullptr;
   }
   last_post_num = std::min(mn, a()->GetNumMessagesInCurrentMessageArea());
@@ -170,14 +144,13 @@ postrec* get_post(int mn) {
 }
 
 void write_post(int mn, postrec* pp) {
-  if (sub_open && !area->WriteMessageHeader(mn, to_header(*pp))) {
+  if (area && !area->WriteMessageHeader(mn, to_header(*pp))) {
     LOG(ERROR) << "Unable to change post #" << mn << " in " << a()->current_sub().filename;
   }
 }
 
 void add_post(postrec* pp) {
-  const NeedSub sub(true);
-  if (!sub) {
+  if (!area) {
     return;
   }
   // get updated info
@@ -192,12 +165,11 @@ void add_post(postrec* pp) {
 }
 
 void delete_message(int mn) {
-  const NeedSub sub(true);
-  // see if anything changed
-  a()->status_manager()->reload_status();
-  if (!sub || mn < 1 || mn > a()->GetNumMessagesInCurrentMessageArea()) {
+  if (!area) {
     return;
   }
+  // see if anything changed
+  a()->status_manager()->reload_status();
   if (!area->DeleteMessage(mn)) {
     LOG(ERROR) << "Unable to delete post #" << mn << " from " << a()->current_sub().filename;
     return;
@@ -211,6 +183,9 @@ void delete_message(int mn) {
 }
 
 bool resynch(int* msgnum, const postrec* pp) {
+  if (!area) {
+    return false;
+  }
   std::optional<postrec> post;
   if (pp) {
     post = *pp;
@@ -219,10 +194,7 @@ bool resynch(int* msgnum, const postrec* pp) {
   }
 
   a()->status_manager()->reload_status();
-  const NeedSub sub(false);
-  if (sub) {
-    update_num_messages();
-  }
+  update_num_messages();
 
   const auto num_messages = a()->GetNumMessagesInCurrentMessageArea();
   const auto in_range = *msgnum <= num_messages;
@@ -237,9 +209,6 @@ bool resynch(int* msgnum, const postrec* pp) {
   if (!post) {
     // The post at msgnum hasn't been read, so there's nothing to look for.
     return in_range;
-  }
-  if (!sub) {
-    return false;
   }
   const auto found = area->ResyncMessage(*msgnum, to_header(*post));
   // Callers go on from here, so it's the post that the next resynch looks for.
