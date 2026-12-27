@@ -17,7 +17,6 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 ### P1: Manual memory management → RAII
 
 - [ ] **`bbs/syschat.cpp:64,601-642`:** `static char (*side0)[MAXLEN]` is set with `new[]`/`delete[]`, and there is a dead `if (!side0)` check, since `new` never returns null. Fix: use a local `std::vector<std::string>` passed to `two_way_chat`.
-- [ ] **`bbs/message_file.cpp:45`:** `static gati_t* gat = new gati_t[2048]()` is never freed. Fix: use `static std::array<gati_t, 2048>`.
 - [ ] **`bbs/subacc.cpp:265`:** `malloc(BUFSIZE)` → `std::vector<char>` or `std::unique_ptr<char[]>`.
 - [ ] **`bbs/msgbase1.cpp:111`:** `unique_ptr<char[]>(new char[...])` → `std::make_unique<char[]>`, or better a `std::string`.
 - [ ] **`.reset(new X)` → `std::make_unique`:**
@@ -79,6 +78,7 @@ P0 (memory-safety bugs) is finished; see `docs/done/todo-c-isms.md`.
 - [x] **`bbs/chat.cpp`:** rewritten as a `ChatRoom` class, with no statics or fixed buffers (which covered its P2 and P3 items too). `chat_test.cpp` drives it with typed lines. (#1913)
 - [x] **`BbsAllocA` in `voteedit.cpp` and `diredit.cpp`** → `std::vector`. (#1913)
 - [x] **`BbsAllocA`** is gone. `multmail.cpp` was the last caller. (#1921)
+- [x] **`bbs/message_file.cpp`:** the static `gat` is gone. (#1944)
 
 ### P2
 

@@ -297,6 +297,10 @@ void delete_message(int mn) {
         free(buffer);
         // The last post read may be gone or have a new number, so resynch can't look for it.
         last_post_num = 0;
+
+        // Record that the posts changed, even if this one had no text for remove_link to free.
+        a()->status_manager()->Run(
+            [](Status& s) { s.increment_filechanged(Status::file_change_posts); });
       }
     }
   }

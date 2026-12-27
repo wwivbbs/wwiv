@@ -21,9 +21,9 @@
 #include "bbs/acs.h"
 #include "bbs/bbs.h"
 #include "bbs/confutil.h"
-#include "bbs/email.h"
 #include "bbs/msgbase1.h"
 #include "bbs/read_message.h"
+#include "bbs/readmail.h"
 #include "bbs/sysoplog.h"
 #include "bbs/utility.h"
 #include "bbs/wqscn.h"
@@ -32,193 +32,135 @@
 #include "common/input.h"
 #include "common/value/bbsvalueprovider.h"
 #include "common/value/uservalueprovider.h"
+#include "core/file.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
 #include "local_io/wconstants.h"
 #include "sdk/filenames.h"
+#include "sdk/files/dirs.h"
+#include "sdk/msgapi/email_attachments.h"
 #include "sdk/names.h"
+#include "sdk/net/networks.h"
 #include "sdk/status.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
-#include "sdk/files/dirs.h"
-#include "sdk/net/networks.h"
 
-#include <memory>
+#include <optional>
 #include <string>
 
 using namespace wwiv::core;
 using namespace wwiv::local::io;
 using namespace wwiv::sdk;
+using namespace wwiv::sdk::msgapi;
 using namespace wwiv::sdk::net;
 using namespace wwiv::strings;
 
 void kill_old_email() {
-  mailrec m{};
-  mailrec m1{};
-  User user;
-  filestatusrec fsr{};
-
   bout.outstr("|#5List mail starting at most recent? ");
-  bool forward = bin.yesno();
-  auto pFileEmail(OpenEmailFile(false));
-  if (!pFileEmail->IsOpen()) {
+  const auto newest_first = bin.yesno();
+  MailList mail;
+  if (!mail.Load([](const mailrec& m) {
+        return m.fromsys == 0 && m.fromuser == a()->sess().user_num() && m.touser != 0;
+      })) {
     bout.outstr("\r\nNo mail.\r\n");
     return;
   }
-  auto max = static_cast<int>(pFileEmail->length() / sizeof(mailrec));
-  int cur = 0;
-  if (forward) {
-    cur = max - 1;
-  }
 
-  bool done = false;
-  do {
-    pFileEmail->Seek(cur * sizeof(mailrec), File::Whence::begin);
-    pFileEmail->Read(&m, sizeof(mailrec));
-    while ((m.fromsys != 0 || m.fromuser != a()->sess().user_num() || m.touser == 0) && cur < max && cur >= 0) {
-      if (forward) {
-        --cur;
-      } else {
-        ++cur;
+  const EmailAttachments attachments(a()->config()->datadir());
+  const auto can_read_anonymous =
+      (a()->config()->sl(a()->sess().effective_sl()).ability & ability_read_email_anony) != 0;
+  for (auto i = 0; i < mail.size(); i++) {
+    const auto num = newest_first ? mail.size() - 1 - i : i;
+    mailrec m{};
+    if (!mail.read(num, m)) {
+      if (mail.open_failed()) {
+        bout.outstr("\r\n|#6Unable to open the mail.\r\n");
+        return;
       }
-      if (cur < max && cur >= 0) {
-        pFileEmail->Seek(cur * sizeof(mailrec), File::Whence::begin);
-        pFileEmail->Read(&m, sizeof(mailrec));
-      }
+      continue;
     }
-    if (m.fromsys != 0 || m.fromuser != a()->sess().user_num() || m.touser == 0 || cur >= max || cur < 0) {
-      done = true;
-    } else {
-      pFileEmail->Close();
+    const auto to =
+        m.tosys != 0 ? fmt::format("#{} @{}", m.touser, m.tosys) : a()->names()->UserName(m.touser);
+    const auto hide_to = m.tosys == 0 && !can_read_anonymous &&
+                         (m.anony & (anony_receiver | anony_receiver_pp | anony_receiver_da));
 
-      bool done1 = false;
-      do {
-        bout.nl();
-        bout.outstr("|#1  To|#9: ");
-        bout.ansic(a()->GetMessageColor());
-
-        if (m.tosys == 0) {
-          a()->users()->readuser(&user, m.touser);
-          std::string tempName = a()->user()->name_and_number();
-          if ((m.anony & (anony_receiver | anony_receiver_pp | anony_receiver_da))
-              && ((a()->config()->sl(a()->sess().effective_sl()).ability & ability_read_email_anony) == 0)) {
-            tempName = ">UNKNOWN<";
-          }
-          bout.outstr(tempName);
-          bout.nl();
+    auto done = false;
+    while (!done) {
+      bout.nl();
+      bout.outstr("|#1  To|#9: ");
+      bout.ansic(a()->GetMessageColor());
+      bout.pl(hide_to ? ">UNKNOWN<" : to);
+      bout.printf("|#1Subj|#9: |#%d%60.60s\r\n", a()->GetMessageColor(), m.title);
+      bout.outstr("|#1Sent|#9: ");
+      bout.ansic(a()->GetMessageColor());
+      bout.print("{} days ago\r\n", (time(nullptr) - m.daten) / SECONDS_PER_DAY);
+      std::optional<filestatusrec> file;
+      if (m.status & status_file) {
+        file = attachments.find(m.daten);
+        if (file) {
+          bout.print("|#1Filename|#0.... |#2{} ({} bytes)|#0\r\n", file->filename, file->numbytes);
         } else {
-          bout.print("#{} @{}\r\n", m.tosys, m.tosys);
+          bout.outstr("|#1Filename|#0.... |#2Unknown or missing|#0\r\n");
         }
-        bout.printf("|#1Subj|#9: |#%d%60.60s\r\n", a()->GetMessageColor(), m.title);
-        time_t lCurrentTime = time(nullptr);
-        int nDaysAgo = static_cast<int>((lCurrentTime - m.daten) / SECONDS_PER_DAY);
-        bout.outstr("|#1Sent|#9: ");
-        bout.ansic(a()->GetMessageColor());
-        bout.print("{} days ago\r\n", nDaysAgo);
-        if (m.status & status_file) {
-          File fileAttach(FilePath(a()->config()->datadir(), ATTACH_DAT));
-          if (fileAttach.Open(File::modeBinary | File::modeReadOnly)) {
-            bool found = false;
-            auto l1 = fileAttach.Read(&fsr, sizeof(fsr));
-            while (l1 > 0 && !found) {
-              if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                bout.print("|#1Filename|#0.... |#2{} ({} bytes)|#0\r\n", fsr.filename,
-                           fsr.numbytes);
-                found = true;
+      }
+      bout.nl();
+      bout.outstr("|#9(R)ead, (D)elete, (N)ext, (Q)uit : ");
+      const auto ch = onek("QRDN");
+      if (a()->sess().hangup()) {
+        return;
+      }
+      std::optional<Type2MessageData> msg;
+      if (ch == 'R' || ch == 'D') {
+        // Another node may have deleted the mail, and its text may be someone else's mail now.
+        if (!mail.read(num, m, [&] {
+              if (ch == 'R') {
+                msg = read_type2_message(&m.msg, m.anony & 0x0f, false, "email", 0, 0);
               }
-              if (!found) {
-                l1 = fileAttach.Read(&fsr, sizeof(fsr));
-              }
-            }
-            if (!found) {
-              bout.outstr("|#1Filename|#0.... |#2Unknown or missing|#0\r\n");
-            }
-            fileAttach.Close();
-          } else {
-            bout.outstr("|#1Filename|#0.... |#2Unknown or missing|#0\r\n");
+            })) {
+          if (mail.open_failed()) {
+            bout.outstr("\r\n|#6Unable to open the mail.\r\n");
+            return;
           }
+          bout.outstr("\r\nMail got deleted.\r\n\n");
+          break;
+        }
+      }
+      switch (ch) {
+      case 'Q':
+        return;
+      case 'N':
+        done = true;
+        break;
+      case 'D':
+        done = true;
+        // It may have been attached since.
+        file = (m.status & status_file) ? attachments.find(m.daten) : std::nullopt;
+        if (!delete_mail(mail, num, false)) {
+          break;
         }
         bout.nl();
-        bout.outstr("|#9(R)ead, (D)elete, (N)ext, (Q)uit : ");
-        switch (char ch = onek("QRDN"); ch) {
-        case 'Q':
-          done1   = true;
-          done    = true;
-          break;
-        case 'N':
-          done1 = true;
-          if (forward) {
-            --cur;
-          } else {
-            ++cur;
-          }
-          if (cur >= max || cur < 0) {
-            done = true;
-          }
-          break;
-        case 'D': {
-          done1 = true;
-          auto delete_email_file = OpenEmailFile(true);
-          delete_email_file->Seek(cur * sizeof(mailrec), File::Whence::begin);
-          delete_email_file->Read(&m1, sizeof(mailrec));
-          if (memcmp(&m, &m1, sizeof(mailrec)) == 0) {
-            delmail(*delete_email_file, cur);
-            bool found = false;
-            if (m.status & status_file) {
-              File fileAttach(FilePath(a()->config()->datadir(), ATTACH_DAT));
-              if (fileAttach.Open(File::modeBinary | File::modeReadWrite)) {
-                auto l1 = fileAttach.Read(&fsr, sizeof(fsr));
-                while (l1 > 0 && !found) {
-                  if (m.daten == static_cast<uint32_t>(fsr.id)) {
-                    found = true;
-                    fsr.id = 0;
-                    fileAttach.Seek(static_cast<long>(sizeof(filestatusrec)) * -1L, File::Whence::current);
-                    fileAttach.Write(&fsr, sizeof(filestatusrec));
-                    File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr.filename));
-                  } else {
-                    l1 = fileAttach.Read(&fsr, sizeof(filestatusrec));
-                  }
-                }
-                fileAttach.Close();
-              }
-            }
-            bout.nl();
-            if (found) {
-              bout.outstr("Mail and file deleted.\r\n\n");
-              sysoplog(fmt::format("Deleted mail and attached file: {}", fsr.filename));
-            } else {
-              bout.outstr("Mail deleted.\r\n\n");
-              const std::string username_num = a()->names()->UserName(m1.touser);
-              sysoplog(fmt::format("Deleted mail sent to {}", username_num));
-            }
-          } else {
-            bout.outstr("Mail file changed; try again.\r\n");
-          }
-          delete_email_file->Close();
+        if (file) {
+          bout.outstr("Mail and file deleted.\r\n\n");
+          sysoplog(fmt::format("Deleted mail and attached file: {}", file->filename));
+        } else {
+          bout.outstr("Mail deleted.\r\n\n");
+          sysoplog(fmt::format("Deleted mail sent to {}", to));
         }
         break;
-        case 'R': {
-          bout.nl(2);
-          if (auto o = read_type2_message(&m.msg, m.anony & 0x0f, false, "email", 0, 0)) {
-            auto& msg = o.value();
-            msg.title = m.title;
-            msg.message_area = "Personal E-Mail";
-            auto next = false;
-            auto fake_msgno = -1;
-            display_type2_message(fake_msgno, msg, &next);
-          }
+      case 'R':
+        bout.nl(2);
+        if (msg) {
+          msg->title = m.title;
+          msg->message_area = "Personal E-Mail";
+          auto next = false;
+          auto fake_msgno = -1;
+          display_type2_message(fake_msgno, msg.value(), &next);
         }
-        break;
-        }
-      } while (!a()->sess().hangup() && !done1);
-      pFileEmail = OpenEmailFile(false);
-      if (!pFileEmail->IsOpen()) {
         break;
       }
     }
-  } while (!done && !a()->sess().hangup());
-  pFileEmail->Close();
+  }
 }
 
 void list_users(int mode) {
