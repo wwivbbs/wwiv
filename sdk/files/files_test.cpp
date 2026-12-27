@@ -25,10 +25,12 @@
 #include "core/file.h"
 #include "core/stl.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "sdk/config.h"
 #include "sdk/files/files.h"
 #include "sdk/sdk_helper.h"
 #include "sdk/files/filesapi_helper.h"
+#include "sdk/files/tic.h"
 #include <clocale>
 #include <filesystem>
 #include <string>
@@ -467,4 +469,143 @@ TEST(FileNameTest, Smoke) {
   EXPECT_EQ("foo.bar", f.unaligned_filename());
   EXPECT_EQ("FOO", f.basename());
   EXPECT_EQ("BAR", f.extension());
+}
+
+// Two nodes that have the same area open must not undo each other's changes.
+
+TEST_F(FilesTest, TwoNodes_BothAdd) {
+  const string name = test_info_->name();
+  ASSERT_TRUE(api_helper_.CreateAndPopulate(name, {files_[0]}));
+  auto node1 = api_.Open(name);
+  auto node2 = api_.Open(name);
+
+  ASSERT_TRUE(node2->AddFile(files_[1]));
+  ASSERT_TRUE(node2->Save());
+  ASSERT_TRUE(node1->AddFile(files_[2]));
+  ASSERT_TRUE(node1->Save());
+
+  auto area = api_.Open(name);
+  EXPECT_EQ(3, area->number_of_files());
+  EXPECT_EQ(3u, area->header().num_files());
+  EXPECT_TRUE(area->FindFile(files_[0]));
+  EXPECT_TRUE(area->FindFile(files_[1]));
+  EXPECT_TRUE(area->FindFile(files_[2]));
+}
+
+TEST_F(FilesTest, TwoNodes_UpdateAndDelete) {
+  const string name = test_info_->name();
+  ASSERT_TRUE(api_helper_.CreateAndPopulate(name, {files_[0], files_[1], files_[2]}));
+  auto node1 = api_.Open(name);
+  auto node2 = api_.Open(name);
+
+  // Node 2 moves every position by adding one file and deleting another.
+  ASSERT_TRUE(node2->AddFile(FileRecord(ul("NEW.ZIP", "", 1))));
+  ASSERT_TRUE(node2->DeleteFile(node2->FindFile(files_[2]).value()));
+  ASSERT_TRUE(node2->Save());
+
+  const auto pos = node1->FindFile(files_[0]).value();
+  auto f = node1->ReadFile(pos);
+  f.set_description("Changed");
+  ASSERT_TRUE(node1->UpdateFile(f, pos));
+  ASSERT_TRUE(node1->DeleteFile(node1->FindFile(files_[1]).value()));
+  ASSERT_TRUE(node1->Save());
+
+  auto area = api_.Open(name);
+  ASSERT_EQ(2, area->number_of_files());
+  EXPECT_TRUE(area->FindFile(FileName("NEW.ZIP")));
+  EXPECT_EQ("Changed", area->ReadFile(area->FindFile(files_[0]).value()).description());
+}
+
+TEST_F(FilesTest, TwoNodes_BothCountADownload) {
+  const string name = test_info_->name();
+  ASSERT_TRUE(api_helper_.CreateAndPopulate(name, {files_[0]}));
+  auto node1 = api_.Open(name);
+  auto node2 = api_.Open(name);
+
+  auto f2 = node2->ReadFile(1);
+  ++f2.u().numdloads;
+  f2.set_description("Changed");
+  ASSERT_TRUE(node2->UpdateFile(f2, 1));
+  ASSERT_TRUE(node2->Save());
+  auto f1 = node1->ReadFile(1);
+  ++f1.u().numdloads;
+  ASSERT_TRUE(node1->UpdateFile(f1, 1));
+  ASSERT_TRUE(node1->Save());
+
+  const auto f = api_.Open(name)->ReadFile(1);
+  EXPECT_EQ(2, f.u().numdloads);
+  EXPECT_EQ("Changed", f.description());
+}
+
+TEST_F(FilesTest, TwoNodes_AddThenSort) {
+  const string name = test_info_->name();
+  ASSERT_TRUE(api_helper_.CreateAndPopulate(name, {files_[0], files_[1]}));
+  auto node1 = api_.Open(name);
+  auto node2 = api_.Open(name);
+
+  ASSERT_TRUE(node2->AddFile(files_[2]));
+  ASSERT_TRUE(node2->Save());
+  ASSERT_TRUE(node1->Sort(FileAreaSortType::FILENAME_ASC));
+  ASSERT_TRUE(node1->Save());
+
+  auto area = api_.Open(name);
+  ASSERT_EQ(3, area->number_of_files());
+  EXPECT_EQ("file0001.zip", area->ReadFile(1).unaligned_filename());
+  EXPECT_EQ("file0002.zip", area->ReadFile(2).unaligned_filename());
+  EXPECT_EQ("file0003.zip", area->ReadFile(3).unaligned_filename());
+}
+
+// A file deleted by another node stays deleted, and saving twice doesn't
+// repeat the first save's changes.
+TEST_F(FilesTest, TwoNodes_UpdateDeletedFile_SaveTwice) {
+  const string name = test_info_->name();
+  ASSERT_TRUE(api_helper_.CreateAndPopulate(name, {files_[0], files_[1]}));
+  auto node1 = api_.Open(name);
+  auto node2 = api_.Open(name);
+
+  ASSERT_TRUE(node2->DeleteFile(node2->FindFile(files_[0]).value()));
+  ASSERT_TRUE(node2->Save());
+  const auto pos = node1->FindFile(files_[0]).value();
+  auto f = node1->ReadFile(pos);
+  f.set_description("Changed");
+  ASSERT_TRUE(node1->UpdateFile(f, pos));
+  ASSERT_TRUE(node1->AddFile(files_[2]));
+  ASSERT_TRUE(node1->Save());
+  ASSERT_TRUE(node1->Save());
+
+  auto area = api_.Open(name);
+  EXPECT_EQ(2, area->number_of_files());
+  EXPECT_FALSE(area->FindFile(files_[0]));
+}
+
+// Long TIC names that are cut to the same 8.3 name are different files.
+TEST_F(FilesTest, FindFileNameForTic) {
+  const string name = test_info_->name();
+  ASSERT_TRUE(api_.Create(name));
+  auto area = api_.Open(name);
+  const auto dir = helper.datadir();
+  const auto receive = [&](const std::string& tic_file) {
+    const auto fn = FindFileNameForTic(*area, dir, tic_file).value();
+    if (!area->FindFile(fn)) {
+      FileRecord f;
+      f.set_filename(fn);
+      EXPECT_TRUE(area->AddFile(f, StrCat("A description\r\n", TicOriginalNameLine(tic_file))));
+    }
+    return fn.unaligned_filename();
+  };
+
+  EXPECT_EQ("fsxnet-i.zip", receive("fsxnet-info-01.zip"));
+  EXPECT_EQ("fsxnet~1.zip", receive("fsxnet-info-02.zip"));
+  // The same names again replace the files received before.
+  EXPECT_EQ("fsxnet-i.zip", receive("fsxnet-info-01.zip"));
+  EXPECT_EQ("fsxnet~1.zip", receive("FSXNET-INFO-02.ZIP"));
+  EXPECT_EQ(2, area->number_of_files());
+
+  // Skips a file that's on disk but not in the area.
+  { TextFile file(FilePath(dir, "fsxnet~2.zip"), "w"); }
+  EXPECT_EQ("fsxnet~3.zip", receive("fsxnet-info-03.zip"));
+
+  // Names that fit are left alone.
+  EXPECT_EQ("nodelist.z01", FindFileNameForTic(*area, dir, "NODELIST.Z01")->unaligned_filename());
+  EXPECT_EQ("", TicOriginalNameLine("NODELIST.Z01"));
 }

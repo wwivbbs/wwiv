@@ -218,7 +218,7 @@ void write_inst(int loc, int subloc, int flags) {
         }
         break;
       default:
-        if (loc >= INST_LOC_CH1 && loc <= INST_LOC_CH10 && chat_avail) {
+        if (is_chat_channel_loc(loc) && chat_avail) {
           cf |= INST_FLAGS_MSG_AVAIL;
         }
         break;
