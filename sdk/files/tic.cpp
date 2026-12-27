@@ -23,6 +23,8 @@
 #include "core/textfile.h"
 #include "fmt/printf.h"
 #include "sdk/files/dirs.h"
+#include "sdk/files/file_record.h"
+#include "sdk/files/files.h"
 #include "sdk/net/net.h"
 #include <filesystem>
 #include <optional>
@@ -42,6 +44,12 @@ Tic::Tic(std::filesystem::path path)
 }
 
 bool Tic::IsValid() const {
+  // The file name comes from a TIC received over the network, so reject names
+  // that could reach outside the directory holding the TIC before looking at
+  // the file itself.
+  if (!IsValidTicFileName(file)) {
+    return false;
+  }
   return valid_ && exists() && crc_valid() && size_valid();
 }
 
@@ -87,7 +95,7 @@ core::DateTime Tic::date() const {
 }
 
 std::filesystem::path Tic::fpath() const {
-  auto fp = FilePath(path_.parent_path(), file);
+  auto fp = ::FilePath(path_.parent_path(), file);
   return fp;
 }
 
@@ -104,7 +112,7 @@ static std::tuple<std::string, std::string, bool> split_tic_line(const std::stri
 }
 
 std::optional<Tic> TicParser::parse(const std::string& filename) const {
-  TextFile f(FilePath(dir_, filename), "rt");
+  TextFile f(::FilePath(dir_, filename), "rt");
   if (!f) {
     return std::nullopt;
   }
@@ -113,13 +121,17 @@ std::optional<Tic> TicParser::parse(const std::string& filename) const {
 }
 
 std::optional<Tic> TicParser::parse(const std::string& filename, const std::vector<std::string>& lines) const {
-  const auto p = FilePath(dir_, filename);
+  const auto p = ::FilePath(dir_, filename);
   Tic t(p);
 
   for (const auto& l : lines) {
     auto [keyword, params, error] = split_tic_line(l);
     if (error) {
-      continue;
+      // A bare "Desc" or "Ldesc" with no text is a blank description line.
+      keyword = StringTrim(ToStringLowerCase(l));
+      if (keyword != "desc" && keyword != "ldesc") {
+        continue;
+      }
     }
     if (keyword == "area") {
       t.area = params;
@@ -153,7 +165,15 @@ std::optional<Tic> TicParser::parse(const std::string& filename, const std::vect
       const auto dtt = to_number<time_t>(params);
       t.date_ = DateTime::from_time_t(dtt);
     } else if (keyword == "desc") {
-      t.desc = params;
+      // Many TIC files carry a multi-line description as repeated Desc lines
+      // instead of (or in addition to) Ldesc lines.  Use the first non-empty
+      // Desc line as the short description and keep any later Desc lines as
+      // part of the extended description, so none of them are lost.
+      if (t.desc.empty()) {
+        t.desc = params;
+      } else {
+        t.ldesc.push_back(params);
+      }
     } else if (keyword == "ldesc") {
       t.ldesc.push_back(params);
     } else if (keyword == "created") {
@@ -174,8 +194,76 @@ std::optional<Tic> TicParser::parse(const std::string& filename, const std::vect
       t.pw = params;
     }
   }
+  if (t.desc.empty()) {
+    // No usable Desc line, so fall back to the first non-empty Ldesc line for
+    // the short description.  The Ldesc lines are left as they are.
+    for (const auto& l : t.ldesc) {
+      if (!l.empty()) {
+        t.desc = l;
+        break;
+      }
+    }
+  }
   t.valid_ = true;
   return {t};
+}
+
+bool IsValidTicFileName(const std::string& name) {
+  if (name.empty() || name == "." || name == "..") {
+    return false;
+  }
+  if (name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos) {
+    return false;
+  }
+  for (const auto c : name) {
+    const auto uc = static_cast<unsigned char>(c);
+    if (uc < 0x20 || uc == 0x7f) {
+      return false;
+    }
+  }
+  return std::filesystem::path(name).filename() == name;
+}
+
+std::string TicOriginalNameLine(const std::string& name) {
+  if (FileName(name).unaligned_filename() == ToStringLowerCase(name)) {
+    return {};
+  }
+  return StrCat("Original name: ", name);
+}
+
+std::optional<FileName> FindFileNameForTic(FileArea& area, const std::filesystem::path& dir,
+                                           const std::string& name) {
+  const FileName cut(name);
+  const auto original = TicOriginalNameLine(name);
+  if (original.empty()) {
+    return cut;
+  }
+
+  std::optional<std::string> unused;
+  for (auto i = 0; i < 100; i++) {
+    auto candidate = cut.aligned_filename();
+    if (i > 0) {
+      const auto suffix = fmt::format("~{}", i);
+      candidate = StrCat(cut.basename().substr(0, 8 - suffix.size()), suffix, ".", cut.extension());
+    }
+    const FileName fn(candidate);
+    if (!area.FindFile(fn)) {
+      if (!unused && !File::Exists(FilePath(dir, fn))) {
+        unused = candidate;
+      }
+      continue;
+    }
+    const auto ext = area.ReadExtendedDescriptionAsString(fn.aligned_filename()).value_or("");
+    for (const auto& line : SplitString(ext, "\r\n")) {
+      if (iequals(line, original)) {
+        return fn;
+      }
+    }
+  }
+  if (!unused) {
+    return std::nullopt;
+  }
+  return FileName(unused.value());
 }
 
 std::optional<directory_t> FindFileAreaForTic(const files::Dirs& dirs, const Tic& tic,

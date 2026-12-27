@@ -96,17 +96,17 @@ CommandLine::CommandLine(int argc, char** argv, const std::string& dot_argument)
 bool CommandLine::Parse() {
   try {
     if (!ParseImpl()) {
-      std::clog << "Unable to parse command line." << std::endl;
+      std::clog << "Unable to parse command line." << '\n';
       return false;
     }
   } catch (const unknown_argument_error& e) {
-    std::clog << "Unable to parse command line." << std::endl;
-    std::clog << e.what() << std::endl;
+    std::clog << "Unable to parse command line." << '\n';
+    std::clog << e.what() << '\n';
     return false;
   }
 
   if (raw_args_.size() <= 1 && !no_args_allowed()) {
-    std::clog << "No command line arguments specified." << std::endl;
+    std::clog << "No command line arguments specified." << '\n';
     std::cout << GetUsage();
     std::cout << GetHelp();
     return false;
@@ -169,7 +169,7 @@ bool CommandLineCommand::contains_arg(const std::string& name) const noexcept {
 
 CommandLineValue CommandLineCommand::arg(const std::string& name) const {
   if (!args_.contains(name)) {
-    VLOG(1) << "Unknown argument name: " << name << std::endl;
+    VLOG(1) << "Unknown argument name: " << name;
     return CommandLineValue("", true);
   }
   return at(args_, name);
@@ -303,14 +303,14 @@ int CommandLineCommand::Execute() {
     for (const auto& a : remaining_) {
       std::clog << a << " ";
     }
-    std::clog << std::endl;
+    std::clog << '\n';
     std::cout << GetUsage() << GetHelp();
     return 0;
   }
 
   // Nothing was able to be executed.
-  std::clog << "Nothing to do for command: " << name_ << std::endl;
-  std::cout << std::endl;
+  std::clog << "Nothing to do for command: " << name_ << '\n';
+  std::cout << '\n';
   std::cout << GetUsage() << GetHelp();
   return 1;
 }
@@ -326,20 +326,20 @@ std::string CommandLineCommand::GetHelpForArg(const CommandLineArgument& c, int 
   if (c.is_boolean) {
     ss << "[boolean] ";
   }
-  ss << c.help_text() << std::endl;
+  ss << c.help_text() << '\n';
   return ss.str();
 }
 
 std::string CommandLineCommand::GetHelpForCommand(const CommandLineCommand& c, int max_len) const {
   std::ostringstream ss;
-  ss << "     " << std::setw(max_len) << std::left << c.name() << "  " << c.help_text() << std::endl;
+  ss << "     " << std::setw(max_len) << std::left << c.name() << "  " << c.help_text() << '\n';
   return ss.str();
 }
 
 std::string CommandLineCommand::GetHelp() const {
   std::ostringstream ss;
   const auto program_name = name_.empty() ? "program" : name_;
-  ss << program_name << " arguments:" << std::endl;
+  ss << program_name << " arguments:" << '\n';
   auto max_len = 8;
   for (const auto& [_, c] : args_allowed_) {
     max_len = std::max(max_len, stl::size_int(c.name_));
@@ -352,8 +352,8 @@ std::string CommandLineCommand::GetHelp() const {
     ss << GetHelpForArg(c, max_len);
   }
   if (!commands_allowed_.empty()) {
-    ss << std::endl;
-    ss << "commands:" << std::endl;
+    ss << '\n';
+    ss << "commands:" << '\n';
     for (const auto& a : commands_allowed_) {
       ss << GetHelpForCommand(*a.second, max_len);
     }
@@ -385,13 +385,13 @@ bool CommandLine::AddStandardArgs() {
 
 std::string CommandLine::GetHelp() const {
   std::ostringstream ss;
-  ss << program_name_ << " [" << full_version() << "]" << std::endl << std::endl;
-  ss << "Usage:" << std::endl;
+  ss << program_name_ << " [" << full_version() << "]\n\n";
+  ss << "Usage:" << '\n';
   ss << program_name_ << " [args]";
   if (!commands_allowed_.empty()) {
     ss << " <command> [command args]";
   }
-  ss << std::endl << std::endl;
+  ss << "\n\n";
   ss << CommandLineCommand::GetHelp();
   return ss.str();
 }

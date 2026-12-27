@@ -28,6 +28,7 @@
 #include "core/os.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
+#include "sdk/chat_line.h"
 #include "sdk/config.h"
 #include "sdk/instance.h"
 #include "sdk/instance_message.h"
@@ -35,7 +36,9 @@
 #include "sdk/usermanager.h"
 
 #include <chrono>
+#include <functional>
 #include <string>
+#include <utility>
 
 using std::chrono::seconds;
 using std::chrono::steady_clock;
@@ -50,6 +53,12 @@ static bool chat_invis;
 
 static steady_clock::time_point last_iia;
 static std::chrono::milliseconds iia;
+
+static std::function<void(const instance_message_t&)> inst_msg_handler;
+
+void set_inst_msg_handler(std::function<void(const instance_message_t&)> fn) {
+  inst_msg_handler = std::move(fn);
+}
 
 bool is_chat_invis() { 
   return chat_invis; 
@@ -84,63 +93,54 @@ static void handle_inst_msg(const instance_message_t& ih) {
   if (a()->sess().hangup() || !a()->sess().IsUserOnline()) {
     return;
   }
-  const auto line = bout.SaveCurrentLine();
-  bout.nl(2);
-  if (a()->sess().in_chatroom()) {
-    bout.pl(ih.message);
-    bout.RestoreCurrentLine(line);
+  if (inst_msg_handler) {
+    inst_msg_handler(ih);
     return;
   }
-  if (ih.message_type == instance_message_type_t::system) {
+  auto message = ih.message;
+  if (ih.message_type == instance_message_type_t::chat) {
+    // It arrived as the user left the chatroom, so only show it if it's for
+    // them alone.
+    const auto line = chat_line_from_json(ih.message);
+    if (!line || line->type != chat_line_type_t::whisper) {
+      return;
+    }
+    message = line->text;
+  }
+  const auto line = bout.SaveCurrentLine();
+  bout.nl(2);
+  if (ih.message_type != instance_message_type_t::system) {
     const auto from_user_name = a()->names()->UserName(ih.from_user);
     bout.printf("|#1%.12s (%d)|#0> |#2", from_user_name, ih.from_instance);
   } else {
     bout.outstr("|#6[SYSTEM ANNOUNCEMENT] |#7> |#2");
   }
-  bout.pl(ih.message);
+  bout.pl(message);
   bout.nl();
   bout.RestoreCurrentLine(line);
 }
 
-constexpr char READUSER_SEMAPHORE[] = "readuser.wwiv";
-
 /*
- * Checks for the readuser.wwiv semaphore that wwivconfig and the ! validator
- * write into this node's scratch directory after a sysop edits a user who is
- * online (#960, #1831). If it is there, the semaphore is removed and only the
- * sysop-editable fields of the user record on disk are merged into the
- * in-memory current user, so the counters and preferences this session has
- * changed are kept. The effective SL and the cached sub and conference lists
- * are then refreshed, the same way the F1 online editor does.
- *
- * Unlike process_inst_msgs(), this is not throttled, so it can be called right
- * before the current user is written to disk.
+ * Checks for the readuser.wwiv semaphore that signal_user_changed() writes
+ * into this node's scratch directory after a sysop edits a user who is online
+ * (#960, #1831), and merges the edit.
  */
-bool check_for_user_changed_semaphore() {
+static void check_for_user_changed_semaphore() {
   const auto semaphore = FilePath(a()->sess().dirs().scratch_directory(), READUSER_SEMAPHORE);
   if (!File::Exists(semaphore)) {
-    return false;
+    return;
   }
-  if (!a()->sess().IsUserOnline() || a()->sess().user_num() < 1) {
-    // No user is online on this node, so there is nothing to merge.
-    File::Remove(semaphore);
-    return false;
-  }
-
-  User disk;
-  if (!a()->users()->readuser(&disk, a()->sess().user_num())) {
-    // Leave the semaphore in place so a later check can try again.
-    LOG(ERROR) << "Unable to read user #" << a()->sess().user_num() << " for the readuser semaphore";
-    return false;
-  }
+  // Removed before the record is read, so an edit made in between leaves a
+  // new semaphore instead of being missed.
   if (!File::Remove(semaphore)) {
     LOG(WARNING) << "Failed to delete semaphore: " << semaphore;
   }
-  LOG(INFO) << "Merging sysop-editable fields of current user";
-  a()->user()->copy_sysop_editable_fields_from(disk);
-  a()->reset_effective_sl();
-  changedsl();
-  return true;
+  if (a()->sess().IsUserOnline()) {
+    a()->MergeSysopEdits();
+    // The same as the F1 online editor does.
+    a()->reset_effective_sl();
+    changedsl();
+  }
 }
 
 void process_inst_msgs() {
@@ -218,7 +218,7 @@ void write_inst(int loc, int subloc, int flags) {
         }
         break;
       default:
-        if (loc >= INST_LOC_CH1 && loc <= INST_LOC_CH10 && chat_avail) {
+        if (is_chat_channel_loc(loc) && chat_avail) {
           cf |= INST_FLAGS_MSG_AVAIL;
         }
         break;

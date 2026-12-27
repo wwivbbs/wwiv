@@ -760,3 +760,14 @@ TEST(StringsTest, StringTrim_View) {
   const char* p = " x ";
   EXPECT_EQ("x", StringTrim(p));
 }
+
+TEST(StringsTest, ToNumber_Float) {
+  EXPECT_FLOAT_EQ(1.5f, to_number<float>("1.50"));
+  EXPECT_FLOAT_EQ(0.01f, to_number<float>("0.01"));
+  EXPECT_FLOAT_EQ(0.1f, to_number<float>(" .10 3=0.00"));
+  EXPECT_FLOAT_EQ(-2.0f, to_number<float>("-2"));
+  EXPECT_EQ(0.0f, to_number<float>("0.00"));
+  EXPECT_EQ(0.0f, to_number<float>(""));
+  EXPECT_EQ(0.0f, to_number<float>("abc"));
+  EXPECT_DOUBLE_EQ(3.25, to_number<double>("3.25"));
+}

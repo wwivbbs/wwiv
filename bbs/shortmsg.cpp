@@ -28,6 +28,7 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "sdk/filenames.h"
+#include "sdk/net/packets.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 
@@ -157,6 +158,8 @@ static void SendRemoteShortMessage(int user_num, int system_num, const std::stri
   file.Write(&nh, sizeof(net_header_rec));
   file.Write(msg.c_str(), msg.size());
   file.Close();
+  // Make the packet visible to networkc now instead of at logoff.
+  flush_bbs_instance_file(file.full_pathname());
 }
 
 ssm::~ssm() {

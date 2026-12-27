@@ -44,12 +44,25 @@ Type2Text::Type2Text(std::filesystem::path p) : path_(std::move(p)) {}
 
 // Implementation Details
 
+// Text that couldn't be saved can have a stored_as of 0xffffffff. load_gat adds the sections
+// that the file doesn't have, so only text in a section that's there can be read or removed.
+static bool has_section(const File& file, uint32_t section) {
+  const auto section_end = static_cast<int64_t>(section) * GATSECLEN + GAT_SECTION_SIZE;
+  return file.length() >= section_end;
+}
+
 bool Type2Text::remove_link(const messagerec& msg) {
+  if (msg.storage_type != STORAGE_TYPE) {
+    return false;
+  }
   auto file = OpenMessageFile();
   if (!file || !file->IsOpen()) {
     return false;
   }
-  const auto section = static_cast<int>(msg.stored_as / GAT_NUMBER_ELEMENTS);
+  const uint32_t section = msg.stored_as / GAT_NUMBER_ELEMENTS;
+  if (!has_section(*file, section)) {
+    return false;
+  }
   auto gat = load_gat(*file, section);
   auto current_section = msg.stored_as % GAT_NUMBER_ELEMENTS;
   while (current_section > 0 && current_section < GAT_NUMBER_ELEMENTS) {
@@ -75,7 +88,10 @@ std::optional<File> Type2Text::OpenMessageFile() const {
   // a()->status_manager()->reload_status();
 
   File message_file(path_);
-  if (!message_file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile)) {
+  if (const auto r =
+          message_file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile);
+      !r) {
+    LOG(ERROR) << "Unable to open " << message_file << ": " << r.error().message();
     return std::nullopt;
   }
   return message_file;
@@ -116,12 +132,18 @@ void Type2Text::save_gat(File& file, int section, const std::vector<gati_t>& gat
 }
 
 std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
+  if (msg.storage_type != STORAGE_TYPE) {
+    return std::nullopt;
+  }
   auto file(OpenMessageFile());
   if (!file || !file->IsOpen()) {
     // TODO(rushfan): set error code,
     return std::nullopt;
   }
   const uint32_t gat_section = msg.stored_as / GAT_NUMBER_ELEMENTS;
+  if (!has_section(*file, gat_section)) {
+    return {""};
+  }
   auto gat = load_gat(*file, gat_section);
 
   auto current_section = msg.stored_as % GAT_NUMBER_ELEMENTS;
@@ -133,28 +155,38 @@ std::optional<std::string> Type2Text::readfile(const messagerec& msg) {
       LOG(ERROR) << "Error seeking to position for message stored_as: " << msg.stored_as;
       return std::nullopt;
     }
-    char b[MSG_BLOCK_SIZE + 1];
+    char b[MSG_BLOCK_SIZE + 1]{};
     const auto ret = file->Read(b, MSG_BLOCK_SIZE);
     if (ret == -1) {
       // Error seeking occurred.
       LOG(ERROR) << "Error reading block for message stored_as: " << msg.stored_as;
       return std::nullopt;
     }
-    b[MSG_BLOCK_SIZE] = '\0';
     out.append(b);
     current_section = gat[current_section];
   }
 
-  const long last_cz = out.find_last_of(CZ);
-  const long last_block_start = out.length() - MSG_BLOCK_SIZE;
-  if (last_cz >= 0 && last_block_start >= 0 && last_cz > last_block_start) {
-    // last block has a Control-Z in it.  Make sure we add a 0 after it.
+  const auto last_cz = out.find_last_of(CZ);
+  if (last_cz != std::string::npos && out.size() - last_cz < MSG_BLOCK_SIZE) {
+    // The last block has a Control-Z in it, which ends the text.
     out.resize(last_cz);
   }
   return {out};
 }
 
-std::optional<messagerec> Type2Text::savefile(const std::string& text) {
+std::optional<messagerec> Type2Text::savefile(std::string text) {
+  // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
+  // does not, and removes it on read.
+  if (!text.ends_with(CZ)) {
+    text.push_back(CZ);
+  }
+  // All of a message's blocks must be in one section, and block 0 isn't used.
+  constexpr size_t max_text_size = (GAT_NUMBER_ELEMENTS - 1) * MSG_BLOCK_SIZE;
+  if (text.size() > max_text_size) {
+    LOG(ERROR) << "Message is too large to save in " << path_ << ": " << text.size()
+               << " bytes; the limit is " << max_text_size;
+    return std::nullopt;
+  }
   std::vector<gati_t> gati;
   auto msgfile(OpenMessageFile());
   if (!msgfile || !msgfile->IsOpen()) {
@@ -162,7 +194,7 @@ std::optional<messagerec> Type2Text::savefile(const std::string& text) {
     return std::nullopt;
   }
   int section = 0;
-  for (; section < 1024; section++) {
+  for (; section < GAT_MAX_SECTIONS; section++) {
     auto gat = load_gat(*msgfile, section);
     const auto num_blocks_required = static_cast<int>((text.length() + MSG_BLOCK_SIZE - 1) / MSG_BLOCK_SIZE);
     gati_t i4 = 1;
@@ -174,8 +206,7 @@ std::optional<messagerec> Type2Text::savefile(const std::string& text) {
       ++i4;
     }
     if (size_int(gati) >= num_blocks_required) {
-      constexpr auto none = static_cast<uint16_t>(-1);
-      gati.push_back(none);
+      gati.push_back(GAT_LAST_BLOCK);
       const auto text_len = ssize(text);
       for (auto i = 0; i < num_blocks_required; i++) {
         char block[MSG_BLOCK_SIZE + 1];
@@ -189,6 +220,10 @@ std::optional<messagerec> Type2Text::savefile(const std::string& text) {
       save_gat(*msgfile, section, gat);
       break;
     }
+  }
+  if (section == GAT_MAX_SECTIONS) {
+    LOG(ERROR) << "No room to save message in " << path_;
+    return std::nullopt;
   }
   messagerec m{};
   m.storage_type = STORAGE_TYPE;

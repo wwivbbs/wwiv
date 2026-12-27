@@ -24,8 +24,13 @@
 // to call from a signal handler.
 namespace wwiv::wwivd {
 
-/** Asks wwivd to shut down. Returns true if that had already been asked. */
-bool request_exit() noexcept;
+/** Asks wwivd to shut down. Returns how many times it had been asked before. */
+int request_exit() noexcept;
+/**
+ * Whether wwivd was asked to shut down again, so it shouldn't wait for the
+ * callers to finish.
+ */
+[[nodiscard]] bool exit_now_requested() noexcept;
 /** The flag request_exit sets, for SocketSet::Run. */
 std::atomic<bool>& exit_flag() noexcept;
 

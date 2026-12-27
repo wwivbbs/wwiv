@@ -32,6 +32,8 @@
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 #include "sdk/fido/fido_callout.h"
+#include "sdk/files/arc.h"
+#include "wwivconfig/archiver_check.h"
 #include "wwivconfig/subacc.h"
 #include "wwivconfig/utility.h"
 
@@ -246,7 +248,20 @@ private:
   int dy_start_{0};
 };
 
-static void edit_fido_node_config(const FidoAddress& a, fido_node_config_t& n) {
+// Warns if the archiver programs for this address's Compression setting cannot
+// be run by networkf, which changes into a temp directory before running them.
+static void warn_missing_ftn_archivers(const Config& config,
+                                      const std::string& compression_type) {
+  const auto arcs = wwiv::sdk::files::read_arcs(config.datadir());
+  const auto result = wwiv::wwivconfig::check_ftn_archivers(compression_type, arcs);
+  const auto lines = wwiv::wwivconfig::ftn_archiver_warning_lines(result);
+  if (!lines.empty()) {
+    messagebox(curses_out->window(), lines);
+  }
+}
+
+static void edit_fido_node_config(const Config& config, const FidoAddress& a,
+                                 fido_node_config_t& n) {
   auto& p = n.packet_config;
   EditItems items{};
   const std::vector<std::pair<fido_packet_t, std::string>> packetlist = {
@@ -320,6 +335,7 @@ static void edit_fido_node_config(const FidoAddress& a, fido_node_config_t& n) {
   items.add_aligned_width_column(1);
   items.relayout_items_and_labels();
   items.Run(StrCat("Address: ", a.as_string(true, true)));
+  warn_missing_ftn_archivers(config, p.compression_type);
 }
 
 // Base item of an editable value, this class does not use templates.
@@ -367,17 +383,17 @@ public:
             break;
           }
           FidoAddress address(address_string);
-          fido_node_config_t config{};
-          config.binkp_config.port = 24554;
-          edit_fido_node_config(address, config);
-          callout.insert(address, config);
+          fido_node_config_t node_config{};
+          node_config.binkp_config.port = 24554;
+          edit_fido_node_config(config(), address, node_config);
+          callout.insert(address, node_config);
         } break;
         }
       } else if (result.type == ListBoxResultType::SELECTION) {
         const auto address_string = wwiv::stl::at(items, result.selected).text();
         FidoAddress address(address_string);
         auto c = callout.fido_node_config_for(address);
-        edit_fido_node_config(address, c);
+        edit_fido_node_config(config(), address, c);
         callout.insert(address, c);
       } else if (result.type == ListBoxResultType::NO_SELECTION) {
         done = true;

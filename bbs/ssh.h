@@ -19,9 +19,11 @@
 #define __INCLUDED_BBS_SSH_H__
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #include "common/remote_io.h"
 #include "common/remote_socket_io.h"
@@ -29,28 +31,47 @@
 namespace wwiv {
 namespace bbs {
 
+// Key and SSHSession are the only parts that need an SSH library. They are
+// implemented by ssh_cryptlib.cpp or ssh_libssh.cpp; WWIV_SSH in CMake picks one.
+
+// The BBS's SSH host key.
 class Key {
 public:
-  explicit Key(const std::string& filename, const std::string& password) 
-    : filename_(filename), password_(password) {}
-  virtual ~Key() {};
+  // Name of the key file in the data directory. Each library has its own key
+  // file, since neither can read the other's.
+  static const char* const FILENAME;
+
+  Key(const std::string& filename, const std::string& password);
+  ~Key();
   bool Open();
   bool Create();
-  int context() const { return context_; }
+
+  struct Impl;
+  const Impl& impl() const { return *impl_; }
 
 private:
-  const std::string password_;
   const std::string filename_;
-  int context_ = 0;
-  bool open_ = false;
+  const std::string password_;
+  std::unique_ptr<Impl> impl_;
 };
 
+// One caller's SSH connection. The constructor does the handshake and waits
+// for a user name and password, which the BBS checks later.
 class SSHSession {
 public:
+  struct Impl;
+
   SSHSession(int socket_handle, const Key& key);
-  virtual ~SSHSession() { close(); }
+  ~SSHSession();
+  // Sends data to the caller. Returns the number of bytes sent.
   int PushData(const char* data, size_t size);
+  // Reads what the caller has sent, without waiting for more. Returns the
+  // number of bytes, 0 if there are none yet, or -1 if the connection ended.
   int PopData(char* data, size_t buffer_size);
+  // True if PopData should be called even if the socket isn't readable.
+  bool has_pending_data();
+  // How long to wait on the socket before checking has_pending_data again.
+  std::chrono::milliseconds max_read_wait() const;
   int socket_handle() const { return socket_handle_; }
   bool initialized() const { return initialized_; }
   bool closed() const { return closed_.load(); }
@@ -59,11 +80,11 @@ public:
   std::string GetAndClearRemotePassword();
 
 private:
+  std::unique_ptr<Impl> impl_;
   mutable std::mutex mu_;
-  int session_{0};
   int socket_handle_{-1};
   bool initialized_{false};
-  std::atomic<bool> closed_;
+  std::atomic<bool> closed_{false};
   std::string remote_username_;
   std::string remote_password_;
 };

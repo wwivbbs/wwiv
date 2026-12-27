@@ -71,6 +71,7 @@
 #include "bbs/uedit.h"
 #include "local_io/wconstants.h"
 #include "sdk/chains.h"
+#include "sdk/conf/conf.h"
 #include "sdk/gfiles.h"
 // ReSharper disable once CppUnusedIncludeDirective
 #include "sdk/names.h"
@@ -246,8 +247,8 @@ void Application::CreateComm(unsigned int nHandle, unsigned int /* parent_pid*/,
                              CommunicationType type) {
   switch (type) {
   case CommunicationType::SSH: {
-#ifdef WWIV_HAS_SSH_CRYPTLIB
-    const auto key_fn = FilePath(config_->datadir(), "wwiv.key");
+#ifdef WWIV_HAS_SSH
+    const auto key_fn = FilePath(config_->datadir(), wwiv::bbs::Key::FILENAME);
     const File key_file(key_fn);
     const auto system_password = config()->system_password();
     wwiv::bbs::Key key(key_fn.string(), system_password);
@@ -326,6 +327,8 @@ bool Application::ReadCurrentUser(int user_number) {
     return false;
   }
   last_read_user_number_ = user_number;
+  user_on_disk_ = *user();
+  user_on_disk_number_ = user_number;
   // Update all other session variables that are dependent.
   sess().load_menu_set(config_->menudir(), user()->menu_set());
   sess().num_screen_lines(sess().using_modem() ? user()->screen_lines()
@@ -339,6 +342,8 @@ void Application::reset_effective_sl() {
 
 bool Application::WriteCurrentUser() {
   DCHECK_GE(sess().user_num(), 1);
+  // This write would otherwise overwrite them.
+  MergeSysopEdits();
   return WriteCurrentUser(sess().user_num()); 
 }
 
@@ -351,7 +356,27 @@ bool Application::WriteCurrentUser(int user_number) {
   }
   // Update any possibly changed session variables.
   sess().load_menu_set(config_->menudir(), user()->menu_set());
-  return users()->writeuser(user(), user_number);
+  if (!users()->writeuser(user(), user_number)) {
+    return false;
+  }
+  if (users()->user_writes_allowed()) {
+    user_on_disk_ = *user();
+    user_on_disk_number_ = user_number;
+  }
+  return true;
+}
+
+void Application::MergeSysopEdits() {
+  const auto user_number = sess().user_num();
+  if (user_number < 1 || user_number != user_on_disk_number_) {
+    return;
+  }
+  User disk;
+  if (!users()->readuser(&disk, user_number)) {
+    return;
+  }
+  user()->copy_sysop_edits(user_on_disk_, disk);
+  user_on_disk_ = disk;
 }
 
 void Application::tleft(bool check_for_timeout) {
@@ -1247,6 +1272,11 @@ void Application::init_message_areas_for_test() {
   // With no subs file there are no subs, which is fine for a test.
   read_subs();
   create_message_api();
+}
+
+void Application::init_conferences_for_test() {
+  all_confs_ = std::make_unique<Conferences>(config()->datadir(), *subs_, *dirs_,
+                                            config()->max_backups());
 }
 
 void Application::init_file_areas_for_test() {

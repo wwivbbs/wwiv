@@ -47,6 +47,7 @@
 #include "sdk/net/net.h"
 #include "sdk/net/networks.h"
 
+#include <algorithm>
 #include <cctype>
 #include <memory>
 #include <stdexcept>
@@ -226,7 +227,9 @@ void display_message_text(const std::string& text, bool* next) {
 
     if (printit || ansi || line_len_ptr >= 80) {
       if (centre && ctrld != -1) {
-        const auto spaces_to_center = (a()->user()->screen_width() - bout.wherex() - line_len_ptr) / 2;
+        // The text can be wider than the screen.
+        const auto spaces_to_center =
+            std::max(0, (a()->user()->screen_width() - bout.wherex() - line_len_ptr) / 2);
         bout.outstr(std::string(spaces_to_center, ' '), &abort, next);
       }
       if (!s.empty()) {
@@ -431,6 +434,10 @@ static int legacy_display_header_text(Type2MessageData& msg) {
   }
   bout.print("|#9Subj|#7: |#{}{}\r\n", a()->GetMessageColor(), msg.title);
   num_header_lines++;
+  if (!msg.source_verified.empty()) {
+    bout.print("|#4-=> {}\r\n", msg.source_verified);
+    num_header_lines++;
+  }
 
   if (!msg.from_sys_name.empty()) {
     bout.print("|#9 Sys|#7: |#1{:<35.35}", msg.from_sys_name);

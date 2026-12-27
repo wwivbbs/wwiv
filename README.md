@@ -11,7 +11,7 @@ WWIV BBS
 | Windows 10 or 11, or Windows Server 2016 or newer | Visual Studio 2022 (17.14) or newer, with the *Desktop development with C++* workload | Git, plus the CMake and Ninja that ship with Visual Studio |
 | Linux    | GCC 14 or newer | Git, CMake 3.21+ (3.22+ on arm64), Ninja, make, ncurses and zlib dev packages |
 
-CMake 3.21 or newer is needed to use the presets described below.
+CMake 3.21 or newer is needed to configure WWIV, with or without the presets described below.
 
 On Windows, the operating system minimum comes from Visual Studio 2022 itself; see
 Microsoft's [Visual Studio 2022 compatibility](https://learn.microsoft.com/en-us/visualstudio/releases/2022/compatibility)
@@ -25,7 +25,7 @@ WWIV pulls its third-party code in two ways:
 * **Git submodules** (`vcpkg`, `deps/pdcurses`). You must clone
   with `--recurse-submodules`, or run `git submodule update --init --recursive`
   afterwards. CMake stops with a clear error if they are missing.
-* **vcpkg** (fmt, cereal, cpp-httplib, nlohmann-json, gtest; see `vcpkg.json`).
+* **vcpkg** (fmt, cereal, cpp-httplib, mbedtls, nlohmann-json, gtest; see `vcpkg.json`).
   The vcpkg submodule is used automatically. **The first configure downloads and
   builds all of these, which can take several minutes.** That's normal, it hasn't
   hung, and later configures reuse the results.
@@ -128,6 +128,7 @@ cmake | 3.21 or later (3.22 or later on arm64/aarch64)
 ninja-build | 1.8 or later
 g++ | 14 or later (`build-essential` on Debian/Ubuntu)
 make | used to build cryptlib
+perl | only for `WWIV_SSH=libssh`, to build OpenSSL
 ncurses | `libncurses-dev`, `ncurses-devel`, etc. depending on your distro
 zlib | `zlib1g-dev` or `zlib-devel` depending on your distro
 pkg-config, zip | used by the build and packaging
@@ -140,7 +141,7 @@ cmake --build --preset linux-debug
 ctest --preset linux-debug
 ```
 
-If your CMake is older than 3.21, the older helper script still works:
+The older helper script also works, if you would rather not use the presets:
 
 ```bash
 mkdir _build && cd _build
@@ -231,11 +232,27 @@ are working on also helps, e.g. `cmake --build --preset linux-debug --target bbs
   the *x86* Native Tools prompt, not the x64 one. Then delete
   `_build/<preset>` and configure again.
 * **Problems with cryptlib**: cryptlib is only used for SSH support in the BBS.
-  You can build without it by turning it off when you configure, e.g.
-  `cmake --preset windows-x86-debug -DWWIV_SSH_CRYPTLIB=OFF` (or
-  `cmake --preset linux-debug -DWWIV_SSH_CRYPTLIB=OFF`). Everything else builds
+  You can build without SSH by turning it off when you configure, e.g.
+  `cmake --preset windows-x86-debug -DWWIV_SSH=off` (or
+  `cmake --preset linux-debug -DWWIV_SSH=off`). Everything else builds
   and works as normal; the BBS just won't accept SSH connections. On Linux this
   also skips the cryptlib `make` step.
+
+### SSH library
+
+The `WWIV_SSH` setting picks the library that the BBS uses for SSH:
+
+Value | What it does
+----- | ------------
+`cryptlib` | The default. Uses the `deps/cryptlib` submodule.
+`libssh` | Uses [libssh](https://www.libssh.org) and OpenSSL, which vcpkg builds the first time you configure. This takes several minutes.
+`off` | No SSH.
+
+The `windows-x86-debug-libssh` and `linux-debug-libssh` presets are the debug
+presets with `WWIV_SSH=libssh`. They build in their own directories, so you can
+keep both. The two libraries can't read each other's key files, so a libssh
+build makes its own host key, `wwiv_ssh.key`, next to cryptlib's `wwiv.key`.
+SSH clients that have called the board before will warn that its key changed.
 
 ## Building on ChromeOS/ChromeBook 
 

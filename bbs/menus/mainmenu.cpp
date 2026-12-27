@@ -303,6 +303,9 @@ std::tuple<menu_run_result_t, std::string> Menu::Run() {
   auto first = true;
   // We have a good menu.
   for (;;) {
+    // Safe point to pick up subs added by another process (for example FTN
+    // echo areas auto-added by network2) while this user is logged on.
+    a()->maybe_reload_subs();
     if (menu().help_type == menu_help_display_t::never) {
       // Do nothing
     } else if (menu().help_type == menu_help_display_t::always) {

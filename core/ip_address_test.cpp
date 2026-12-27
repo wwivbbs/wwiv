@@ -109,3 +109,22 @@ TEST_F(IpAddressTest, ValueInitializedIsZero) {
   // ip_address() value-initializes, which zeroes all 16 bytes.
   EXPECT_EQ(ip_address(std::array<uint8_t, 16>{}), ip_address());
 }
+
+TEST_F(IpAddressTest, IsIpv4) {
+  EXPECT_TRUE(ip_address::from_string("192.168.1.2")->is_ipv4());
+#ifndef __OS2__
+  EXPECT_TRUE(ip_address::from_string("::ffff:192.168.1.2")->is_ipv4());
+  EXPECT_FALSE(ip_address::from_string("::1")->is_ipv4());
+#endif
+}
+
+#ifndef __OS2__
+TEST_F(IpAddressTest, Network) {
+  const auto a = ip_address::from_string("2001:db8:1:2:ffff:4:5:6").value();
+  EXPECT_EQ("2001:db8:1:2::", a.network(64).to_string());
+  EXPECT_EQ("2001:db8:1:2:f000::", a.network(68).to_string());
+  EXPECT_EQ("2001:db8:1:2:fe00::", a.network(71).to_string());
+  EXPECT_EQ(a, a.network(128));
+  EXPECT_EQ(ip_address(), a.network(0));
+}
+#endif

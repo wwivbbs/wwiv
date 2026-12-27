@@ -172,6 +172,7 @@ static void show_fsed_menu(Context& ctx, FsedModel& ed, FsedView& view, MessageE
     data.title = view.fs().in().input_text(data.title, 72);
     view.ClearCommandLine();
     view.redraw(ed);
+    ed.invalidate_to_eof(0);
   } break;
   case '?': {
     view.ClearCommandLine();

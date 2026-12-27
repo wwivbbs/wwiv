@@ -53,7 +53,7 @@ void Output::RedrawCurrentLine() {
     // Redraw in place: an input field is on this row. (SyncTERM sends Ctrl-R
     // after Ctrl-E, so this happens on every Ctrl-E in Input1.)
     outchr('\r');
-    line_redrawer_();
+    line_redrawer_(true);
     flush();
     return;
   }
@@ -68,7 +68,7 @@ bool Output::RestoreCurrentLine(const SavedLine& line) {
     nl();
   }
   if (line_redrawer_) {
-    line_redrawer_();
+    line_redrawer_(false);
     flush();
     return true;
   }
@@ -171,6 +171,14 @@ void Output::reset() {
 namespace wwiv::common {
 
 
+// Runs fn, which writes to the screen, without a message from another node
+// showing up in the middle of that.
+template <typename F> static void without_instance_messages(F fn) {
+  bus().invoke<PauseProcessingInstanceMessages>();
+  ScopeExit at_exit([] { bus().invoke<ResetProcessingInstanceMessages>(); });
+  fn();
+}
+
 static char HandleControlKey(const char c, const SessionContext& context, wwiv::sdk::User& user) {
   if (c == CBACKSPACE) {
     return BACKSPACE;
@@ -194,26 +202,28 @@ static char HandleControlKey(const char c, const SessionContext& context, wwiv::
     }
     break;
   case CT: // CTRL - T
-    bus().invoke<DisplayTimeLeft>();
+    without_instance_messages([] { bus().invoke<DisplayTimeLeft>(); });
     break;
-  case CU: { // CTRL-U
-    const auto line = bout.SaveCurrentLine();
-    bout.ansic(0);
-    bout.nl(2);
-    bus().invoke<DisplayMultiInstanceStatus>();
-    bout.nl();
-    bout.RestoreCurrentLine(line);
-  } break;
+  case CU: // CTRL-U
+    without_instance_messages([] {
+      const auto line = bout.SaveCurrentLine();
+      bout.ansic(0);
+      bout.nl(2);
+      bus().invoke<DisplayMultiInstanceStatus>();
+      bout.nl();
+      bout.RestoreCurrentLine(line);
+    });
+    break;
   case 18: // CR
     bout.RedrawCurrentLine();
     break;
   case CL: // CTRL - L
     if (so(context)) {
-      bus().invoke<ToggleInvisble>();
+      without_instance_messages([] { bus().invoke<ToggleInvisble>(); });
     }
     break;
   case CN: // CTRL - N
-    bus().invoke<ToggleAvailable>();
+    without_instance_messages([] { bus().invoke<ToggleAvailable>(); });
     break;
   case CY:
     user.toggle_flag(User::pauseOnPage);

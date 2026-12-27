@@ -95,6 +95,8 @@ void SessionContext::reset() {
   outcom(false);
   incom(false);
   okmacro(true);
+  scanned_files(false);
+  nscan_scanned_daten(0);
 }
 
 void SessionContext::reset_local_io(LocalIO* io) { 

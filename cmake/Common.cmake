@@ -10,7 +10,6 @@ set (CMAKE_CXX_STANDARD 23)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(WWIV_BUILD_TESTS "Build WWIV test programs" ON)
-option(WWIV_SSH_CRYPTLIB "Include support for SSH using Cryptlib" ON)
 # Packaging is OFF by default so developer builds skip it. Release builds turn
 # both on: the *-release presets and builds/jenkins/wwiv/build* (used by CI).
 option(WWIV_INSTALL "Create install packages for both zip files and binaries." OFF)
@@ -233,17 +232,9 @@ function(wwiv_copy_runtime_dlls target)
   if (NOT WIN32)
     return()
   endif()
-  if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.21")
-    set(dlls "$<TARGET_RUNTIME_DLLS:${target}>")
-  elseif (TARGET cryptlib)
-    # Older CMake has no $<TARGET_RUNTIME_DLLS>; cryptlib is the one we need.
-    set(dlls "$<TARGET_FILE:cryptlib>")
-  else()
-    return()
-  endif()
   add_custom_command(
     TARGET ${target} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${dlls} "$<TARGET_FILE_DIR:${target}>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_RUNTIME_DLLS:${target}>" "$<TARGET_FILE_DIR:${target}>"
     COMMAND_EXPAND_LISTS
     COMMENT "Copying runtime DLLs next to ${target}"
   )

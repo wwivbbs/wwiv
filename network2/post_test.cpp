@@ -28,10 +28,12 @@
 #include "sdk/net/packets.h"
 #include "sdk/net/subscribers.h"
 #include "sdk/sdk_helper.h"
+#include "sdk/subxtr.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <set>
@@ -106,14 +108,15 @@ public:
   }
 
   // A post from kSender on the first network.
-  static NetPacket Post(const std::string& title, const std::string& subtype = "TEST") {
+  static NetPacket Post(const std::string& title, const std::string& subtype = "TEST",
+                        const std::string& text = "Hello\r\n") {
     static daten_t daten = 915192000;
     ParsedNetPacketText ppt(main_type_new_post);
     ppt.set_subtype(subtype);
     ppt.set_title(title);
     ppt.set_sender("JOE #1 @5");
     ppt.set_date(daten);
-    ppt.set_text("Hello\r\n");
+    ppt.set_text(text);
     net_header_rec nh{};
     nh.tosys = 1;
     nh.touser = 0;
@@ -215,6 +218,21 @@ TEST_F(Network2PostTest, Hosted_Duplicate_NotSentAgain) {
   EXPECT_EQ(1u, sent(0).size());
 }
 
+// Everyone on FTN is user 0, so two posts with the same title and date can be
+// different ones.
+TEST_F(Network2PostTest, UserZero_SameTitleAndDate_BothPosted) {
+  AddSub(0, 0);
+  auto one = Post("New files", "TEST", "Part 1\r\n");
+  one.nh.fromuser = 0;
+  auto two = Post("New files", "TEST", "Part 2\r\n");
+  two.nh.fromuser = 0;
+  two.nh.daten = one.nh.daten;
+  ASSERT_TRUE(handle_new_post(*context_, one));
+  ASSERT_TRUE(handle_new_post(*context_, two));
+
+  EXPECT_EQ(2, posts());
+}
+
 // A subscriber on one network has nobody to send a post on to.
 TEST_F(Network2PostTest, Subscriber_NotSent) {
   AddSub(0, 2);
@@ -281,6 +299,25 @@ TEST_F(Network2PostTest, Gated_SentOnOtherNetwork) {
   EXPECT_EQ((std::vector<uint16_t>{20, 21}), out.front().list);
 }
 
+// A post too long for WWIVnet, as one gated from FTN can be, is stored whole
+// and sent on cut to the longest packet net38 handles. See #1802.
+TEST_F(Network2PostTest, Gated_TooLong_Truncated) {
+  AddSub(0, 2, 0);
+  WriteSubscribers(nets_.at(1), {20, 21});
+  auto p = Post("Title", "TEST", std::string(40000, 'x'));
+  ASSERT_TRUE(handle_new_post(*context_, p));
+
+  auto area = context_->api(2).Open(sub_, -1);
+  const auto m = area->ReadMessage(1);
+  ASSERT_TRUE(m);
+  EXPECT_GE(m->text().string().size(), 40000u);
+  const auto out = sent(1);
+  ASSERT_EQ(1u, out.size());
+  EXPECT_EQ(kMaxNetworkPacketLength, +out.front().nh.length);
+  EXPECT_EQ(kMaxNetworkPacketLength, out.front().text().size());
+  EXPECT_EQ((std::vector<uint16_t>{20, 21}), out.front().list);
+}
+
 // As net38: on a gated sub that needs validation, the copy for the other
 // network waits for the sysop too.
 TEST_F(Network2PostTest, ValNet_Gated_Held) {
@@ -305,4 +342,54 @@ TEST_F(Network2PostTest, UnknownSub_DeadNet) {
   EXPECT_EQ(0, posts());
   EXPECT_EQ(1u, deadnet().size());
   EXPECT_TRUE(sent(0).empty());
+}
+
+// FTN auto-add: the first post on an echo we don't carry yet adds the sub and
+// must be posted to that new sub, not to an area with an empty filename.
+class Network2AutoAddTest : public Network2PostTest {
+public:
+  void SetUp() override {
+    Network2PostTest::SetUp();
+    auto& net = nets_.front();
+    net.type = network_type_t::ftn;
+    net.settings.auto_add = true;
+    net.settings.auto_add_ini = "autoadd.ini";
+    std::ofstream ini(FilePath(net.dir, "autoadd.ini"));
+    ini << "[backbone]\nuplink = 1:229/426\n";
+    ini.close();
+    ASSERT_TRUE(ini);
+  }
+
+  // Number of messages in the named type-2 message area, or -1 if it doesn't exist.
+  [[nodiscard]] int messages_in(const std::string& filename) const {
+    subboard_t s{};
+    s.filename = filename;
+    s.storage_type = 2;
+    if (!context_->api(2).Exist(s)) {
+      return -1;
+    }
+    auto area = context_->api(2).Open(s, -1);
+    return area ? area->number_of_messages() : -1;
+  }
+};
+
+TEST_F(Network2AutoAddTest, FirstPostOnAutoAddedSub_IsPostedThere) {
+  auto p = Post("First", "NEWAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p));
+
+  EXPECT_EQ(1, messages_in("newarea"));
+  EXPECT_EQ(-1, messages_in(""));
+}
+
+TEST_F(Network2AutoAddTest, TwoAutoAddedSubs_EachGetsItsFirstPost) {
+  auto p1 = Post("First", "NEWAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p1));
+  auto p2 = Post("Other", "OTHERAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p2));
+  auto p3 = Post("Second", "NEWAREA");
+  EXPECT_EQ(inbound_post_t::posted, handle_inbound_post(*context_, p3));
+
+  EXPECT_EQ(2, messages_in("newarea"));
+  EXPECT_EQ(1, messages_in("otherarea"));
+  EXPECT_EQ(-1, messages_in(""));
 }

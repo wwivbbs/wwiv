@@ -41,6 +41,12 @@ std::string cp437_to_utf8(const std::string& in);
  */
 std::string utf8_to_cp437(const std::string& in, char unknown = '?');
 
+/**
+ * True if in is well-formed UTF-8 (no overlong encodings, UTF-16 surrogates
+ * or code points past U+10FFFF). Plain ASCII is valid UTF-8.
+ */
+bool is_valid_utf8(const std::string& in);
+
 }
 
 #endif

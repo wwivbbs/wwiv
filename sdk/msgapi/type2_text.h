@@ -35,6 +35,10 @@ static constexpr int32_t GAT_NUMBER_ELEMENTS = 2048;
 static constexpr int32_t GAT_SECTION_SIZE = GAT_NUMBER_ELEMENTS * sizeof(gati_t);
 static constexpr int32_t MSG_BLOCK_SIZE = 512;
 static constexpr int32_t GATSECLEN = GAT_SECTION_SIZE + GAT_NUMBER_ELEMENTS * MSG_BLOCK_SIZE;
+// The most sections a text file can have.
+static constexpr int32_t GAT_MAX_SECTIONS = 1024;
+// Marks the last block of a message in the GAT.
+static constexpr gati_t GAT_LAST_BLOCK = 0xffff;
 static constexpr uint8_t STORAGE_TYPE = 2;
 
 
@@ -45,7 +49,8 @@ public:
   [[nodiscard]] std::vector<gati_t> load_gat(wwiv::core::File& file, int section);
   void save_gat(core::File& f, int section, const std::vector<gati_t>& gat);
   [[nodiscard]] std::optional<std::string> readfile(const messagerec& msg);
-  [[nodiscard]] std::optional<messagerec> savefile(const std::string& text);
+  // Saves text, ending it with a ^Z if it doesn't have one, which readfile removes.
+  [[nodiscard]] std::optional<messagerec> savefile(std::string text);
   [[nodiscard]] bool remove_link(const messagerec& msg);
 
 private:

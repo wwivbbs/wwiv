@@ -314,6 +314,15 @@ NetInfoFileInfo GetNetInfoFileInfo(NetPacket& p);
 void rename_pend(const std::filesystem::path& directory, const std::string& filename, char network_app_id);
 std::string create_pend(const std::filesystem::path& directory, bool local, char network_app_id);
 
+/**
+ * Renames a closed per-instance pending file written by the BBS (p0.### or
+ * p1.###) to an unused p0-b-N.net or p1-b-N.net, so networkc and network1
+ * process it before the user logs off. Never replaces an existing file. Does
+ * nothing for other names, such as p0.net, or if the file does not exist.
+ * Returns true if the file was renamed.
+ */
+bool flush_bbs_instance_file(const std::filesystem::path& filename);
+
 std::string main_type_name(uint16_t typ);
 std::string net_info_minor_type_name(uint16_t typ);
 
@@ -324,18 +333,32 @@ std::string net_info_minor_type_name(uint16_t typ);
 std::string get_subtype_from_packet_text(const std::string& text);
 
 /**
- * The longest a post can be on the network: its title, a NUL and its text
- * (author and date lines included). The BBS's send_net_post cuts longer posts
- * short.
+ * The longest a post or email can be on a WWIVnet network: its title, a NUL
+ * and its text (author and date lines included, and for email by name, the
+ * name). It doesn't count a post's subtype. WWIV has used this limit for posts
+ * since 4.24. The BBS cuts longer ones short; the SDK's AddMessage refuses them.
  */
 constexpr uint32_t kMaxNetworkPostLength = 32755;
+
+/**
+ * The longest nh.length that net38 and older handle. Their network1 drops a
+ * packet of 32767 bytes, and takes a longer one for a corrupt header; skipping
+ * past that also loses other packets in the same file (#1802).
+ */
+constexpr uint32_t kMaxNetworkPacketLength = 32766;
+
+/**
+ * No routing line is added to a packet that it would make this long or longer,
+ * as in net38.
+ */
+constexpr uint32_t kMaxRoutedPacketLength = 32760;
 
 /** Creates an outbound NetPacket to be sent */
 NetPacket create_packet_from_wwiv_message(const wwiv::sdk::msgapi::Message& m,
                                        const std::string& subtype, std::set<uint16_t> receipients);
 
 // Writes out a WWIVnet NetPacket to the pending file and logs success and failure to the 
-// system Logger.
+// system Logger. On a WWIVnet type network, text past kMaxNetworkPacketLength is cut off.
 bool write_wwivnet_packet_or_log(const Network& net, char network_app_id, const NetPacket& p);
 
 enum class subscribers_send_to_t { hosted_and_gated_only, all_subscribers };

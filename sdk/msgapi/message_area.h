@@ -108,7 +108,20 @@ public:
   [[nodiscard]] virtual std::optional<Message> ReadMessage(int message_number) = 0;
   [[nodiscard]] virtual std::optional<MessageHeader> ReadMessageHeader(int message_number) = 0;
   [[nodiscard]] virtual std::optional<MessageText> ReadMessageText(int message_number) = 0;
+  /**
+   * Adds a message. Returns false, saving nothing, for a new post for the
+   * network (send_post_to_network) that's too long for a WWIVnet network the
+   * sub is on; see network_post_length.
+   */
   [[nodiscard]] virtual bool AddMessage(Message& message, const MessageAreaOptions& options) = 0;
+  /**
+   * How long message will be on the network once AddMessage has added its
+   * lines, counted as net::kMaxNetworkPostLength is.
+   */
+  [[nodiscard]] virtual size_t network_post_length(const Message& message,
+                                                   const MessageAreaOptions& options) const = 0;
+  /** Is the sub on a network where posts can't be longer than kMaxNetworkPostLength? */
+  [[nodiscard]] virtual bool has_network_post_limit() const = 0;
   [[nodiscard]] virtual bool DeleteMessage(int message_number) = 0;
   /** Updates message_number to point to the */
   virtual bool ResyncMessage(int& message_number) = 0;

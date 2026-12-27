@@ -28,6 +28,13 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
+      "name": "windows-x86-debug-libssh",
+      "displayName": "Windows x86 Debug with libssh",
+      "description": "windows-x86-debug with SSH from libssh instead of cryptlib.",
+      "inherits": "windows-x86-debug",
+      "cacheVariables": { "WWIV_SSH": "libssh" }
+    },
+    {
       "name": "windows-x86-release",
       "displayName": "Windows x86 Release",
       "inherits": "windows-base",
@@ -55,6 +62,13 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
+      "name": "linux-debug-libssh",
+      "displayName": "Linux Debug with libssh",
+      "description": "linux-debug with SSH from libssh instead of cryptlib.",
+      "inherits": "linux-debug",
+      "cacheVariables": { "WWIV_SSH": "libssh" }
+    },
+    {
       "name": "linux-asan",
       "displayName": "Linux Debug with ASan and UBSan",
       "description": "linux-debug built with AddressSanitizer and UndefinedBehaviorSanitizer.",
@@ -74,8 +88,10 @@
   ],
   "buildPresets": [
     { "name": "windows-x86-debug",   "configurePreset": "windows-x86-debug" },
+    { "name": "windows-x86-debug-libssh", "configurePreset": "windows-x86-debug-libssh" },
     { "name": "windows-x86-release", "configurePreset": "windows-x86-release" },
     { "name": "linux-debug",         "configurePreset": "linux-debug" },
+    { "name": "linux-debug-libssh", "configurePreset": "linux-debug-libssh" },
     { "name": "linux-asan",          "configurePreset": "linux-asan" },
     { "name": "linux-release",       "configurePreset": "linux-release" }
   ],
@@ -87,8 +103,10 @@
       "execution": { "jobs": 8 }
     },
     { "name": "windows-x86-debug",   "inherits": "test-base", "configurePreset": "windows-x86-debug" },
+    { "name": "windows-x86-debug-libssh", "inherits": "test-base", "configurePreset": "windows-x86-debug-libssh" },
     { "name": "windows-x86-release", "inherits": "test-base", "configurePreset": "windows-x86-release" },
     { "name": "linux-debug",         "inherits": "test-base", "configurePreset": "linux-debug" },
+    { "name": "linux-debug-libssh", "inherits": "test-base", "configurePreset": "linux-debug-libssh" },
     {
       "name": "linux-asan",
       "inherits": "test-base",

@@ -18,7 +18,6 @@
 #ifndef __INCLUDED_BBS_MULTMAIL_H__
 #define __INCLUDED_BBS_MULTMAIL_H__
 
-void multimail(int *user_number, int numu);
 void slash_e();
 
 #endif  // __INCLUDED_BBS_MULTMAIL_H__

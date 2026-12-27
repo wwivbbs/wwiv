@@ -60,9 +60,9 @@ daten_t date_to_daten(const std::string& datet) {
   struct tm tm_now {};
   local_tm(t, tm_now);
   tm_now.tm_mon = to_number<int>(datet) - 1;
-  tm_now.tm_mday = atoi(datet.c_str() + 3);
+  tm_now.tm_mday = to_number<int>(datet.substr(3));
   // N.B. tm_year is years since 1900
-  tm_now.tm_year = atoi(datet.c_str() + 6); // fixed for 1930-2029
+  tm_now.tm_year = to_number<int>(datet.substr(6)); // fixed for 1930-2029
   if (datet[6] < '3') {
     tm_now.tm_year += 100;
   }

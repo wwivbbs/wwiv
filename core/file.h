@@ -172,6 +172,15 @@ public:
   static bool Remove(const std::filesystem::path& path, bool force = false);
   static bool Rename(const std::filesystem::path& origFileName,
                      const std::filesystem::path& newFileName);
+  /**
+   * Renames origFileName to newFileName only if newFileName does not already
+   * exist. Unlike Rename, which replaces an existing destination on POSIX
+   * systems, this never overwrites the destination. Returns false, leaving
+   * both files unchanged, if the destination exists, the source does not
+   * exist, or the two names are the same.
+   */
+  static bool RenameNoReplace(const std::filesystem::path& origFileName,
+                              const std::filesystem::path& newFileName);
   [[nodiscard]] static bool Exists(const std::filesystem::path& p);
   [[nodiscard]] static bool ExistsWildcard(const std::filesystem::path& wildCard);
   static bool Copy(const std::filesystem::path& from,

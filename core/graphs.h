@@ -38,7 +38,7 @@ struct edge {
   }
 };
 
-typedef std::vector<std::vector<edge>> adjacency_list_t;
+using adjacency_list_t = std::vector<std::vector<edge>>;
 
 /*
  Use:

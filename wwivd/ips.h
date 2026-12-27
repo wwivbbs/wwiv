@@ -22,10 +22,13 @@
 #include "sdk/wwivd_config.h"
 #include <ctime>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -34,14 +37,37 @@ namespace wwiv::wwivd {
 
 using namespace wwiv::core;
 
+/** One line of goodip.txt or badip.txt: an address, then maybe a comment. */
+struct ip_line_t {
+  std::string ip;
+  /** What follows the '#', trimmed. Empty if there isn't one. */
+  std::string comment;
+};
+
+/**
+ * Parses a line of goodip.txt or badip.txt. The address ends at the first
+ * space, tab or '#'. Returns nullopt for blank lines and comment lines.
+ */
+[[nodiscard]] std::optional<ip_line_t> ParseIpLine(const std::string& line);
+
+/**
+ * What an address counts as for blocking and connection limits: itself for
+ * IPv4, and its /64 ("2001:db8:1:2::/64") for IPv6. A home or server usually
+ * has a whole /64, so it could use a new address for every call.
+ */
+[[nodiscard]] std::string IpBlockKey(const std::string& ip);
+
+/**
+ * goodip.txt. Lines are IPv4 addresses, IPv6 addresses (in any form), or IPv6
+ * /64 networks. Same for BadIp.
+ */
 class GoodIp {
 public:
   explicit GoodIp(const std::filesystem::path& fn);
   explicit GoodIp(const std::vector<std::string>& lines);
-  [[nodiscard]] bool IsAlwaysAllowed(const std::string& ip);
+  [[nodiscard]] bool IsAlwaysAllowed(const std::string& ip) const;
 
 private:
-  [[nodiscard]] bool LoadLines(const std::vector<std::string>& ips);
   std::unordered_set<std::string> ips_;
 };
 
@@ -71,7 +97,7 @@ struct auto_blocked_entry_t {
 };
 
 /**
- * Blocks addresses that connect too often. Connection threads call it at
+ * Blocks addresses (see IpBlockKey) that connect too often. Connection threads call it at
  * the same time, and the /blocking endpoint reads it, so every public
  * method takes mu_.
  */
@@ -80,7 +106,7 @@ public:
   AutoBlocker(std::shared_ptr<BadIp> bip, sdk::wwivd_blocking_t b, std::filesystem::path datadir, Clock& clock);
   ~AutoBlocker();
   void escalate_block(const std::string& ip);
-  bool Connection(const std::string& ip);
+  bool Connection(const std::string& address);
   bool Save();
 
   /** A copy, since connection threads keep changing it. */
@@ -91,7 +117,7 @@ public:
   [[nodiscard]] bool blocked(const std::string& ip) const;
 
 private:
-  // These expect mu_ to be held.
+  // These expect mu_ to be held, and ip to be an IpBlockKey.
   void escalate_block_locked(const std::string& ip);
   bool save_locked();
   [[nodiscard]] bool blocked_locked(const std::string& ip) const;

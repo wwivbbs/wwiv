@@ -183,7 +183,7 @@ void auto_quote(std::string& raw_text, const std::string& to_name, quote_date_fo
 }
 
 void grab_quotes(std::string& raw_text, const std::string& to_name, wwiv::common::Context& ctx) {
-  if (raw_text.back() == CZ) {
+  if (!raw_text.empty() && raw_text.back() == CZ) {
     // Since CZ isn't special on Win32/Linux. Don't write it out
     // to the quotes file.
     raw_text.pop_back();

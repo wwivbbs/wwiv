@@ -18,15 +18,18 @@
 /**************************************************************************/
 #include "bbs/received_files.h"
 
+#include "core/file.h"
 #include "core/findfiles.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include <algorithm>
 #include <string>
 #include <system_error>
 #include <vector>
 
 namespace wwiv::bbs {
 
+using wwiv::strings::iequals;
 using wwiv::strings::ToStringLowerCase;
 
 int lowercase_received_files(const std::filesystem::path& dir) {
@@ -76,6 +79,26 @@ bool find_received_file(const std::filesystem::path& path) {
   std::filesystem::rename(*found, path, ec);
   if (ec) {
     LOG(WARNING) << "Unable to rename received file " << *found << ": " << ec.message();
+    return false;
+  }
+  return true;
+}
+
+bool move_received_file(const std::vector<std::filesystem::path>& received,
+                        const std::filesystem::path& path) {
+  auto it = std::ranges::find_if(received, [&](const auto& p) {
+    return iequals(p.filename().string(), path.filename().string());
+  });
+  if (it == received.end()) {
+    if (received.size() != 1) {
+      LOG(WARNING) << "Received " << received.size() << " files, but not " << path.filename();
+      return false;
+    }
+    it = received.begin();
+  }
+  LOG(INFO) << "Move received file " << *it << " to " << path;
+  if (!wwiv::core::File::Move(*it, path)) {
+    LOG(ERROR) << "Unable to move received file " << *it << " to " << path;
     return false;
   }
   return true;

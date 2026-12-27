@@ -21,7 +21,7 @@
 #include "sdk/config.h"
 #include "sdk/instance.h"
 #include "wwivd/node_process.h"
-#include <ctime>
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -51,7 +51,7 @@ struct NodeStatus {
   ConnectionType type = ConnectionType::UNKNOWN;
   int node = 0;
   std::string peer;
-  time_t connection_time{0};
+  std::chrono::system_clock::time_point connection_time;
   std::string description;
   int pid{0};
   /** Whether the BBS shows a caller on this node (for display). */
@@ -109,10 +109,11 @@ public:
   [[nodiscard]] int nodes_used();
 
   /**
-   * Gives out a free node. A node left running by an earlier wwivd is freed
-   * (and its nodeinuse file removed) first, once its process has exited.
+   * Gives out a free node, or nullopt if there is none. A node left running by
+   * an earlier wwivd is freed (and its nodeinuse file removed) first, once its
+   * process has exited.
    */
-  bool AcquireNode(int& node, const std::string& peer);
+  [[nodiscard]] std::optional<int> AcquireNode(const std::string& peer);
 
   /**
    * Keeps node for process, left running by an earlier wwivd, until it
@@ -157,8 +158,13 @@ public:
   ConcurrentConnections& operator=(const ConcurrentConnections&) = delete;
   ConcurrentConnections& operator=(ConcurrentConnections&&) = delete;
 
-  bool aquire(const std::string& peer);
-  bool release(const std::string& peer);
+  /**
+   * Counts another connection from address, or returns false if it has too
+   * many. A public IPv6 address counts as its /64 (see IpBlockKey), and a
+   * private one as itself.
+   */
+  [[nodiscard]] bool acquire(const std::string& address);
+  bool release(const std::string& address);
 
 private:
   int max_num_{1};

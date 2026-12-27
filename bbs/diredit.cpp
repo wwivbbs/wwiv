@@ -30,10 +30,13 @@
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
+#include "sdk/qscan.h"
 #include "sdk/usermanager.h"
 #include "sdk/files/dirs.h"
 #include "sdk/net/networks.h"
+#include <cstdint>
 #include <string>
+#include <vector>
 
 using wwiv::common::InputMode;
 using wwiv::core::DataFile;
@@ -351,29 +354,28 @@ void swap_dirs(int dir1, int dir2) {
   }
   const int num_user_records = a()->users()->num_user_records();
 
-  if (auto * pTempQScan = static_cast<uint32_t*>(BbsAllocA(a()->config()->qscn_len())); pTempQScan) {
-    for (auto i = 1; i <= num_user_records; i++) {
-      read_qscn(i, pTempQScan, true);
-      auto* pTempQScan_n = pTempQScan + 1;
+  // qscn_len is in bytes.
+  std::vector<uint32_t> qscan(a()->config()->qscn_len() / sizeof(uint32_t));
+  for (auto i = 1; i <= num_user_records; i++) {
+    read_qscn(i, qscan.data(), true);
+    auto* qscan_n = qscan.data() + 1;
 
-      int i1 = 0;
-      if (pTempQScan_n[dir1 / 32] & (1L << (dir1 % 32))) {
-        i1 = 1;
-      }
-
-      int i2 = 0;
-      if (pTempQScan_n[dir2 / 32] & (1L << (dir2 % 32))) {
-        i2 = 1;
-      }
-      if (i1 + i2 == 1) {
-        pTempQScan_n[dir1 / 32] ^= (1L << (dir1 % 32));
-        pTempQScan_n[dir2 / 32] ^= (1L << (dir2 % 32));
-      }
-      write_qscn(i, pTempQScan, true);
+    int i1 = 0;
+    if (qscan_n[dir1 / 32] & (1L << (dir1 % 32))) {
+      i1 = 1;
     }
-    close_qscn();
-    free(pTempQScan);
+
+    int i2 = 0;
+    if (qscan_n[dir2 / 32] & (1L << (dir2 % 32))) {
+      i2 = 1;
+    }
+    if (i1 + i2 == 1) {
+      qscan_n[dir1 / 32] ^= (1L << (dir1 % 32));
+      qscan_n[dir2 / 32] ^= (1L << (dir2 % 32));
+    }
+    write_qscn(i, qscan.data(), true);
   }
+  close_qscn();
   const auto drt = a()->dirs()[dir1];
   a()->dirs()[dir1] = a()->dirs()[dir2];
   a()->dirs()[dir2] = drt;
@@ -395,27 +397,16 @@ void insert_dir(int n) {
   a()->dirs().insert(n, r);
   const auto num_user_records = a()->users()->num_user_records();
 
-  if (auto * pTempQScan = static_cast<uint32_t*>(BbsAllocA(a()->config()->qscn_len())); pTempQScan) {
-    auto* pTempQScan_n = pTempQScan + 1;
-
-    const uint32_t m1 = 1L << (n % 32);
-    const uint32_t m2 = 0xffffffff << ((n % 32) + 1);
-    const uint32_t m3 = 0xffffffff >> (32 - (n % 32));
-
-    for (int i = 1; i <= num_user_records; i++) {
-      read_qscn(i, pTempQScan, true);
-
-      int i1;
-      for (i1 = a()->dirs().size() / 32; i1 > n / 32; i1--) {
-        pTempQScan_n[i1] = (pTempQScan_n[i1] << 1) | (pTempQScan_n[i1 - 1] >> 31);
-      }
-      pTempQScan_n[i1] = m1 | (m2 & (pTempQScan_n[i1] << 1)) | (m3 & pTempQScan_n[i1]);
-
-      write_qscn(i, pTempQScan, true);
-    }
-    close_qscn();
-    free(pTempQScan);
+  // qscn_len is in bytes.
+  std::vector<uint32_t> qscan(a()->config()->qscn_len() / sizeof(uint32_t));
+  qscan_bitset dirs(qscan.data() + 1, a()->config()->max_dirs());
+  for (auto i = 1; i <= num_user_records; i++) {
+    read_qscn(i, qscan.data(), true);
+    // Scan the new dir.
+    dirs.insert(n, true);
+    write_qscn(i, qscan.data(), true);
   }
+  close_qscn();
 }
 
 void delete_dir(int n) {
@@ -426,27 +417,15 @@ void delete_dir(int n) {
 
   const auto num_users = a()->users()->num_user_records();
 
-  const auto pTempQScan = std::make_unique<uint32_t[]>(a()->config()->qscn_len());
-  if (pTempQScan) {
-    auto* pTempQScan_n = pTempQScan.get() + 1;
-
-    const uint32_t m2 = 0xffffffff << (n % 32);
-    const uint32_t m3 = 0xffffffff >> (32 - (n % 32));
-
-    for (auto i = 1; i <= num_users; i++) {
-      read_qscn(i, pTempQScan.get(), true);
-
-      pTempQScan_n[n / 32] = (pTempQScan_n[n / 32] & m3) | ((pTempQScan_n[n / 32] >> 1) & m2) |
-                             (pTempQScan_n[(n / 32) + 1] << 31);
-
-      for (auto i1 = (n / 32) + 1; i1 <= a()->dirs().size() / 32; i1++) {
-        pTempQScan_n[i1] = (pTempQScan_n[i1] >> 1) | (pTempQScan_n[i1 + 1] << 31);
-      }
-
-      write_qscn(i, pTempQScan.get(), true);
-    }
-    close_qscn();
+  // qscn_len is in bytes.
+  std::vector<uint32_t> qscan(a()->config()->qscn_len() / sizeof(uint32_t));
+  qscan_bitset dirs(qscan.data() + 1, a()->config()->max_dirs());
+  for (auto i = 1; i <= num_users; i++) {
+    read_qscn(i, qscan.data(), true);
+    dirs.erase(n);
+    write_qscn(i, qscan.data(), true);
   }
+  close_qscn();
 }
 
 void dlboardedit() {

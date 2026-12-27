@@ -19,6 +19,7 @@
 
 #include "core/clock.h"
 #include "core/datetime.h"
+#include "core/ip_address.h"
 #include "core/jsonfile.h"
 #include "core/log.h"
 #include "core/os.h"
@@ -44,49 +45,73 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 using namespace wwiv::os;
 
-static bool LoadLinesIntoSet(std::unordered_set<std::string>& s, const std::vector<std::string>& lines) {
-  for (auto line : lines) {
-    const auto space = line.find(' ');
-    if (space != std::string::npos) {
-      line = line.substr(0, space);
+std::optional<ip_line_t> ParseIpLine(const std::string& line) {
+  const auto hash = line.find('#');
+  const auto address = StringTrim(line.substr(0, hash));
+  if (address.empty()) {
+    return std::nullopt;
+  }
+  return ip_line_t{address.substr(0, address.find_first_of(" \t")),
+                   hash == std::string::npos ? "" : StringTrim(line.substr(hash + 1))};
+}
+
+std::string IpBlockKey(const std::string& ip) {
+  if (ip.find(':') == std::string::npos) {
+    return ip;
+  }
+  const auto a = ip_address::from_string(ip);
+  if (!a) {
+    return ip;
+  }
+  return a->is_ipv4() ? a->to_string() : StrCat(a->network(64).to_string(), "/64");
+}
+
+/** An IPv6 address can be written in many ways: returns the one sockets give us. */
+static std::string CanonicalIp(const std::string& ip) {
+  if (ip.find(':') == std::string::npos) {
+    return ip;
+  }
+  if (ip.ends_with("/64")) {
+    return IpBlockKey(ip.substr(0, ip.size() - 3));
+  }
+  if (const auto a = ip_address::from_string(ip)) {
+    return a->to_string();
+  }
+  LOG(WARNING) << "Ignoring '" << ip << "': not an address or an IPv6 /64 network.";
+  return ip;
+}
+
+static std::unordered_set<std::string> ParseIps(const std::vector<std::string>& lines) {
+  std::unordered_set<std::string> ips;
+  for (const auto& line : lines) {
+    if (const auto l = ParseIpLine(line)) {
+      ips.insert(CanonicalIp(l->ip));
     }
-    s.emplace(StringTrim(line));
   }
-  return true;
+  return ips;
 }
 
-GoodIp::GoodIp(const std::vector<std::string>& lines) { (void)LoadLines(lines); }
-
-bool GoodIp::LoadLines(const std::vector<std::string>& lines) {
-  return LoadLinesIntoSet(ips_, lines);
+static bool ContainsIp(const std::unordered_set<std::string>& ips, const std::string& ip) {
+  return ips.contains(ip) || ips.contains(IpBlockKey(ip));
 }
 
-GoodIp::GoodIp(const std::filesystem::path& fn) {
+static std::unordered_set<std::string> LoadIps(const std::filesystem::path& fn) {
   TextFile f(fn, "r");
-  if (f) {
-    const auto lines = f.ReadFileIntoVector();
-    (void)LoadLines(lines);
-  }
+  return f ? ParseIps(f.ReadFileIntoVector()) : std::unordered_set<std::string>{};
 }
 
-bool GoodIp::IsAlwaysAllowed(const std::string& ip) {
-  if (ips_.empty()) {
-    return false;
-  }
-  return ips_.find(ip) != ips_.end();
-}
+GoodIp::GoodIp(const std::vector<std::string>& lines) : ips_(ParseIps(lines)) {}
 
-BadIp::BadIp(const std::filesystem::path& fn, Clock& clock) : fn_(fn), clock_(clock) {
-  TextFile f(fn, "r");
-  if (f) {
-    const auto lines = f.ReadFileIntoVector();
-    LoadLinesIntoSet(ips_, lines);
-  }
-}
+GoodIp::GoodIp(const std::filesystem::path& fn) : ips_(LoadIps(fn)) {}
+
+bool GoodIp::IsAlwaysAllowed(const std::string& ip) const { return ContainsIp(ips_, ip); }
+
+BadIp::BadIp(const std::filesystem::path& fn, Clock& clock)
+    : fn_(fn), ips_(LoadIps(fn)), clock_(clock) {}
 
 bool BadIp::IsBlocked(const std::string& ip) const {
   std::shared_lock lock(mu_);
-  return ips_.contains(ip);
+  return ContainsIp(ips_, ip);
 }
 
 bool BadIp::Block(const std::string& ip) {
@@ -117,15 +142,14 @@ AutoBlocker::AutoBlocker(std::shared_ptr<BadIp> bip, wwivd_blocking_t b, std::fi
 
   // Cleanup the autoblock list.
   const auto now = clock_.Now().to_time_t();
-  for (auto iter = std::begin(auto_blocked_); iter != std::end(auto_blocked_); ) {
-    if (iter->second.expiration != 0 && iter->second.expiration < now) {
-      LOG(INFO) << "Removing Entry from autoblock list: " << iter->first;
-      iter = auto_blocked_.erase(iter);
-      modified = true;
-    } else {
-      ++iter;
+  const auto removed = std::erase_if(auto_blocked_, [now](const auto& e) {
+    const auto expired = e.second.expiration != 0 && e.second.expiration < now;
+    if (expired) {
+      LOG(INFO) << "Removing Entry from autoblock list: " << e.first;
     }
-  }
+    return expired;
+  });
+  modified = modified || removed > 0;
   if (modified) {
     save_locked();
   }
@@ -136,7 +160,7 @@ AutoBlocker::~AutoBlocker() = default;
 
 void AutoBlocker::escalate_block(const std::string& ip) {
   std::lock_guard lock(mu_);
-  escalate_block_locked(ip);
+  escalate_block_locked(IpBlockKey(ip));
 }
 
 void AutoBlocker::escalate_block_locked(const std::string& ip) {
@@ -168,12 +192,13 @@ void AutoBlocker::escalate_block_locked(const std::string& ip) {
   save_locked();
 }
 
-bool AutoBlocker::Connection(const std::string& ip) {
-  VLOG(1) << "AutoBlocker::Connection: Checking status for: " << ip;
+bool AutoBlocker::Connection(const std::string& address) {
+  VLOG(1) << "AutoBlocker::Connection: Checking status for: " << address;
   if (!b_.auto_blocklist) {
     return true;
   }
 
+  const auto ip = IpBlockKey(address);
   const auto now = clock_.Now();
 
   //
@@ -186,7 +211,7 @@ bool AutoBlocker::Connection(const std::string& ip) {
     LOG(INFO) << "Still in auto-block for ip: " << ip;
     return false;
   }
-  if (b_.use_badip_txt && bip_ && bip_->IsBlocked(ip)) {
+  if (b_.use_badip_txt && bip_ && bip_->IsBlocked(address)) {
     // Blocked for good, so don't start counting it again (which would
     // start a new, short auto-block). When the sysop has turned
     // badip.txt off, it's not a block, so neither is this.
@@ -256,7 +281,7 @@ std::map<std::string, auto_blocked_entry_t> AutoBlocker::auto_blocked() const {
 
 bool AutoBlocker::blocked(const std::string& ip) const {
   std::lock_guard lock(mu_);
-  return blocked_locked(ip);
+  return blocked_locked(IpBlockKey(ip));
 }
 
 bool AutoBlocker::blocked_locked(const std::string& ip) const {

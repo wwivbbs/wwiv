@@ -24,6 +24,7 @@
 #include "wwivd/node_manager.h"
 #include "wwivd/sessions.h"
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -99,19 +100,21 @@ struct mailer_screens_t {
 
 /**
  * Shows the fake mailer prompt and counts down b.mailer_seconds. Returns
- * true if the caller pressed ESC twice in time, false on timeout or hangup.
+ * true if the caller pressed ESC twice in time, false on timeout or hangup, or
+ * once closing returns true.
  */
 bool RunMailerPrompt(core::SocketConnection& conn, const sdk::wwivd_blocking_t& b, bool ansi,
-                     const mailer_screens_t& screens);
+                     const mailer_screens_t& screens, const std::function<bool()>& closing = {});
 
 /**
  * Shows screen (the matrix_filename screen, if any), then the matrix logon
  * menu of bbses, and returns the one the caller picks. nullopt if they quit
- * or don't pick one in three tries.
+ * or don't pick one in three tries, or once closing returns true.
  */
 std::optional<sdk::wwivd_matrix_entry_t>
 RunMatrixMenu(core::SocketConnection& conn, const std::vector<sdk::wwivd_matrix_entry_t>& bbses,
-              bool ansi, const std::string& screen);
+              bool ansi, const std::string& screen,
+              const std::function<bool()>& closing = {});
 
 class ConnectionHandler {
 public:
@@ -134,6 +137,9 @@ public:
 
 private:
   MailerModeResult DoMailerMode();
+  [[nodiscard]] bool shutting_down() const;
+  /** Tells the caller and returns true if wwivd is shutting down. */
+  bool RefuseIfShuttingDown(core::SocketConnection& conn, const std::string& peer);
   BlockedConnectionResult CheckForBlockedConnection();
   /** Returns the BBS the caller picked, or nullopt if they quit or timed out. */
   std::optional<wwiv::sdk::wwivd_matrix_entry_t> DoMatrixLogon(const wwiv::sdk::wwivd_config_t& c);

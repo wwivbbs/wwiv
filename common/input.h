@@ -306,6 +306,9 @@ public:
     }
   }
 
+  /** Is the caller typing a line that has text in it now? */
+  [[nodiscard]] bool has_typed() const noexcept { return has_typed_; }
+
   // Used for macros.  TODO: Make this private
   int charbufferpointer_{0};
   char charbuffer[255]{};
@@ -353,6 +356,8 @@ private:
   std::deque<unsigned char> pushed_back_input_;
   // Non-zero while bgetch_event() is reading keys.
   int mouse_filter_depth_{0};
+
+  bool has_typed_{false};
 
   std::chrono::duration<double> non_sysop_key_timeout_ = std::chrono::minutes(3);
   std::chrono::duration<double> default_key_timeout_ = std::chrono::minutes(3);

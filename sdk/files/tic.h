@@ -21,6 +21,7 @@
 #include "core/datetime.h"
 #include "sdk/fido/fido_address.h"
 #include "sdk/files/dirs.h"
+#include "sdk/files/file_record.h"
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -31,6 +32,8 @@ class Network;
 }
 
 namespace wwiv::sdk::files {
+
+class FileArea;
 
 class Tic {
 public:
@@ -86,6 +89,24 @@ private:
 
 std::optional<directory_t> FindFileAreaForTic(const files::Dirs& dirs, const Tic& tic,
                                               const sdk::net::Network& net);
+
+// True if name is a plain file name: not empty, not "." or "..", and without
+// any path separator, "..", drive letter, or control character. TIC files come
+// from other systems, so their File name must not be able to reach outside the
+// directory that holds them.
+bool IsValidTicFileName(const std::string& name);
+
+// The line that networkt adds to the extended description of a file whose name
+// was cut to 8.3, so that a later TIC can tell which file it is. Empty if the
+// name fits in 8.3.
+std::string TicOriginalNameLine(const std::string& name);
+
+// The 8.3 name to use in area for the TIC file called name. When a longer name
+// is cut to one that another file already has, this is a numbered one, such as
+// FSXNET~1.ZIP. A file that was received before under the same name keeps its
+// 8.3 name, so the new one replaces it. Returns nullopt if every name is taken.
+std::optional<FileName> FindFileNameForTic(FileArea& area, const std::filesystem::path& dir,
+                                           const std::string& name);
 
 } 
 

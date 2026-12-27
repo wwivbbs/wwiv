@@ -63,6 +63,35 @@ void qscan_bitset::flip(size_t n) {
   q_[n / 32] ^= (1L << (n % 32));
 }
 
+void qscan_bitset::insert(size_t n, bool value) {
+  if (n >= max_size_) {
+    throw std::out_of_range("qscan_bitset::insert out of range");
+  }
+  const auto word = n / 32;
+  for (auto i = (max_size_ - 1) / 32; i > word; i--) {
+    q_[i] = (q_[i] << 1) | (q_[i - 1] >> 31);
+  }
+  const auto bit = uint32_t{1} << (n % 32);
+  // The bits before n stay where they are.
+  const auto before = q_[word] & (bit - 1);
+  const auto after = (q_[word] & ~(bit - 1)) << 1;
+  q_[word] = before | after | (value ? bit : 0);
+}
+
+void qscan_bitset::erase(size_t n) {
+  if (n >= max_size_) {
+    throw std::out_of_range("qscan_bitset::erase out of range");
+  }
+  const auto word = n / 32;
+  const auto last = (max_size_ - 1) / 32;
+  const auto next_bit = [&](size_t i) { return i < last ? q_[i + 1] << 31 : 0; };
+  const auto before_mask = (uint32_t{1} << (n % 32)) - 1;
+  q_[word] = (q_[word] & before_mask) | ((q_[word] >> 1) & ~before_mask) | next_bit(word);
+  for (auto i = word + 1; i <= last; i++) {
+    q_[i] = (q_[i] >> 1) | next_bit(i);
+  }
+}
+
 size_t qscan_bitset::size() const noexcept { return max_size_; }
 
 // ReSharper restore CppMemberFunctionMayBeConst

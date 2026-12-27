@@ -140,6 +140,10 @@ public:
   ~Nodelist() = default;
 
   [[nodiscard]] bool initialized() const { return initialized_; }
+  /** Base filename of the loaded nodelist, or empty if constructed from lines. */
+  [[nodiscard]] const std::string& filename() const { return filename_; }
+  /** First general-interest (;A) comment, without the comment prefix. */
+  [[nodiscard]] const std::string& header() const { return header_; }
   explicit operator bool() const { return initialized_; }
 
   [[nodiscard]] const NodelistEntry& entry(const FidoAddress& a) const;
@@ -156,14 +160,19 @@ public:
   static std::string FindLatestNodelist(const std::filesystem::path& dir, const std::string& base);
 
 private:
+  friend class NodelistReloadTest;
+
   bool Load(const std::filesystem::path& path);
   bool Load(const std::vector<std::string>& lines);
 
   bool AddEntry(uint16_t zone, uint16_t net, NodelistEntry& e);
+  bool AddEntry(uint16_t zone, uint16_t net, uint16_t node, NodelistEntry& e);
   bool HandleLine(const std::string& line, uint16_t& zone, uint16_t& region, uint16_t& net, uint16_t& hub );
   
   std::map<FidoAddress, NodelistEntry> entries_;
   std::string domain_;
+  std::string filename_;
+  std::string header_;
   bool initialized_{false};
 };
 

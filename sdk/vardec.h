@@ -567,7 +567,8 @@ struct messagerec {
 struct source_verified_message_t {
   // network number for the message
   uint8_t net_number;
-  // Type for a verified message. (same as minor type)
+  // Type for a verified message: net_header_rec.method, which is 1 for the NC and 256 + the group
+  // number for a GC.
   uint16_t source_verified_type;
 };
 
@@ -797,6 +798,7 @@ struct usersubrec {
 #define sysstatus_auto_quote 0x00020000
 #define sysstatus_24hr_clock 0x00040000
 #define sysstatus_msg_priority 0x00080000
+#define sysstatus_chat_line_mode 0x00200000
 
 // slrec.ability
 #define ability_post_anony 0x0001
