@@ -39,7 +39,7 @@ The rule used to be to pass `Context&`. That suits `fsed`, which also runs outsi
 
 ### 1. `bbs/` duplicates the data layer that `sdk/` already provides
 
-- [x] **Posts:** `sdk/msgapi/sub_file.h` reads and writes the `.sub` files. `subacc.cpp` and `WWIVMessageArea` both use it, so `subacc.cpp` keeps only the current sub and post. (#PRNUM)
+- [x] **Posts:** `sdk/msgapi/sub_file.h` reads and writes the `.sub` files. `subacc.cpp` and `WWIVMessageArea` both use it, so `subacc.cpp` keeps only the current sub and post. (#1951)
 - [x] **Message text storage:** `message_file.cpp` uses `Type2Text`, so its static `gat` is gone. `Type2Text` no longer adds sections to the file to look for text that isn't there, which made the file 2 TB long for text that couldn't be saved (a `stored_as` of 0xffffffff). `delete_message` tells the other nodes that the posts changed itself, because `remove_link` only does when there was text to free. (#1944)
 - [x] **Email:** nothing in `bbs/` reads or writes the mail records in `email.dat` itself any more. `misccmd.cpp` and `sysopf.cpp` use `MailList`, the cleanup at logoff uses `WWIVEmail::RemoveDeletedRecords`, and `delmail` and `OpenEmailFile` are gone. (#1943)
 - [x] `readmail.cpp` and `qwk_email.cpp` use `WWIVEmail` through a new `MailList`, which finds mail again when another node moved it. (#1931)
