@@ -106,6 +106,27 @@ TEST_F(ExecExternalTest, ProgramReadingConnectionGetsNoPendingInput) {
   close(sv[1]);
 }
 
+// QWK archiving and reply extraction pass EFLAG_NO_DROPFILE so the door
+// dropfiles are not written into the directory that gets packed or unpacked.
+TEST_F(ExecExternalTest, NoDropFile_SkipsDoorDropFiles) {
+  const auto temp = helper.files().DirName("temp");
+  const auto dropfiles = {"chain.txt",    "door.sys",     "door32.sys",
+                          "callinfo.bbs", "dorinfo1.def", "pcboard.sys"};
+
+  wwiv::bbs::CommandLine normal("true");
+  EXPECT_EQ(0, ExecuteExternalProgram(normal, EFLAG_NOHUP));
+  for (const auto* name : dropfiles) {
+    EXPECT_TRUE(File::Exists(FilePath(temp, name))) << name;
+    File::Remove(FilePath(temp, name));
+  }
+
+  wwiv::bbs::CommandLine skipped("true");
+  EXPECT_EQ(0, ExecuteExternalProgram(skipped, EFLAG_NOHUP | EFLAG_NO_DROPFILE));
+  for (const auto* name : dropfiles) {
+    EXPECT_FALSE(File::Exists(FilePath(temp, name))) << name;
+  }
+}
+
 // #1735: socket doors (Listen Socket Port) when the caller hangs up.
 class ExecExternalSocketDoorTest : public ExecExternalTest {
 protected:
