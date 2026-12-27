@@ -114,6 +114,8 @@ private:
   // The message's text, after the FidoAddr or RE:/BY: lines it needs.
   [[nodiscard]] std::string TextWithAddedLines(const Message& message,
                                                const MessageAreaOptions& options) const;
+  // False if the sub is locked only to read. Check this before changing the text.
+  [[nodiscard]] bool can_change() const;
   int DeleteExcess();
   // Is one of the last few posts waiting for network validation?
   [[nodiscard]] bool HasPendingNetworkPost() const;
@@ -130,6 +132,7 @@ private:
   const std::filesystem::path sub_filename_;
   // The sub's file while it's locked.
   std::unique_ptr<SubFile> locked_file_;
+  LockType lock_type_{LockType::shared};
   const std::vector<net::Network> net_networks_;
   MessageAreaLastRead last_read_;
 };

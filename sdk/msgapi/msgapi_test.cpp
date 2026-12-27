@@ -695,10 +695,22 @@ TEST_F(MessageAreaLockTest, Shared) {
   const auto h = area->ReadMessageHeader(1);
   ASSERT_TRUE(h);
   EXPECT_FALSE(area->WriteMessageHeader(2, *h));
+  // The text must survive too.
+  EXPECT_FALSE(area->DeleteMessage(1));
+  auto four = CreateMessage(*area, 1, "Other", "4", "Other\r\n");
+  EXPECT_FALSE(area->AddMessage(four, {}));
+  area->Unlock();
+  EXPECT_TRUE(area->AddMessage(four, {}));
+  const auto one = area->ReadMessage(1);
+  ASSERT_TRUE(one);
+  EXPECT_EQ("From", one->header().from());
+  EXPECT_EQ("1234", Titles());
+
   // Locking it again changes the lock.
+  ASSERT_TRUE(area->Lock(MessageArea::LockType::shared));
   ASSERT_TRUE(area->Lock(MessageArea::LockType::exclusive));
   EXPECT_TRUE(area->WriteMessageHeader(2, *h));
-  EXPECT_EQ("113", Titles());
+  EXPECT_EQ("1134", Titles());
 }
 
 TEST_F(MessageAreaLockTest, WriteMessageHeader_NoSuchMessage) {

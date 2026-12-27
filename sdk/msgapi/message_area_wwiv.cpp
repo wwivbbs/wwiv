@@ -97,7 +97,12 @@ bool WWIVMessageArea::Lock(LockType type) {
     return false;
   }
   locked_file_ = std::move(file);
+  lock_type_ = type;
   return true;
+}
+
+bool WWIVMessageArea::can_change() const {
+  return !locked_file_ || lock_type_ == LockType::exclusive;
 }
 
 void WWIVMessageArea::Unlock() { locked_file_.reset(); }
@@ -212,12 +217,20 @@ std::optional<wwiv_parsed_text_fieds> WWIVMessageArea::ParseMessageText(const po
   return {r};
 }
 
+static std::optional<postrec> ReadPost(SubFile& sub, int message_number) {
+  // Records after the last post are left from deleted ones.
+  return message_number <= sub.number_of_posts() ? sub.read(message_number) : std::nullopt;
+}
+
 std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
-  const auto h = ReadMessageHeader(message_number);
-  if (!h) {
+  // Keep the sub open while reading the text, so that another node can't delete the post and
+  // reuse its space.
+  const OpenSubFile sub(*this, SubFile::Access::read);
+  const auto post = ReadPost(*sub, message_number);
+  if (!post) {
     return std::nullopt;
   }
-  const auto& header = h->data();
+  const auto& header = *post;
   if (header.msg.storage_type != 2) {
     // We only support type-2 on the WWIV API.
     return std::nullopt;
@@ -233,12 +246,8 @@ std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
 }
 
 std::optional<MessageHeader> WWIVMessageArea::ReadMessageHeader(int message_number) {
-  // One open of the sub file for both the count and the header.
   const OpenSubFile sub(*this, SubFile::Access::read);
-  if (message_number > sub->number_of_posts()) {
-    return std::nullopt;
-  }
-  const auto post = sub->read(message_number);
+  const auto post = ReadPost(*sub, message_number);
   if (!post) {
     return std::nullopt;
   }
@@ -403,7 +412,11 @@ bool WWIVMessageArea::has_network_post_limit() const {
 }
 
 bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& options) {
-  // Check this first, so that nothing is changed for a post that's refused.
+  // Check these first, so that nothing is changed for a post that's refused.
+  if (!can_change()) {
+    LOG(ERROR) << "Can't add a post to " << sub_.filename << ": it's locked only to read.";
+    return false;
+  }
   if (options.send_post_to_network && has_network_post_limit()) {
     if (const auto length = network_post_length(message, options);
         length > kMaxNetworkPostLength) {
@@ -503,11 +516,11 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
 }
 
 bool WWIVMessageArea::DeleteMessage(int message_number) {
-  const OpenSubFile sub(*this, SubFile::Access::write);
-  if (message_number > sub->number_of_posts()) {
+  if (!can_change()) {
     return false;
   }
-  const auto post = sub->read(message_number);
+  const OpenSubFile sub(*this, SubFile::Access::write);
+  const auto post = ReadPost(*sub, message_number);
   if (!post) {
     return false;
   }

@@ -93,7 +93,7 @@ struct MessageAreaOptions {
 class MessageArea {
 public:
   enum class LockType {
-    // To read. Changes made under this lock fail.
+    // To read. Changes made under this lock fail. Other nodes may still have to wait to read.
     shared,
     // To read and change. Nobody else can change the area meanwhile.
     exclusive
