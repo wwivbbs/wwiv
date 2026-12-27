@@ -74,6 +74,10 @@ void kill_old_email() {
     const auto num = newest_first ? mail.size() - 1 - i : i;
     mailrec m{};
     if (!mail.read(num, m)) {
+      if (mail.open_failed()) {
+        bout.outstr("\r\n|#6Unable to open the mail.\r\n");
+        return;
+      }
       continue;
     }
     const auto to =
@@ -106,6 +110,22 @@ void kill_old_email() {
       if (a()->sess().hangup()) {
         return;
       }
+      std::optional<Type2MessageData> msg;
+      if (ch == 'R' || ch == 'D') {
+        // Another node may have deleted the mail, and its text may be someone else's mail now.
+        if (!mail.read(num, m, [&] {
+              if (ch == 'R') {
+                msg = read_type2_message(&m.msg, m.anony & 0x0f, false, "email", 0, 0);
+              }
+            })) {
+          if (mail.open_failed()) {
+            bout.outstr("\r\n|#6Unable to open the mail.\r\n");
+            return;
+          }
+          bout.outstr("\r\nMail got deleted.\r\n\n");
+          break;
+        }
+      }
       switch (ch) {
       case 'Q':
         return;
@@ -114,7 +134,9 @@ void kill_old_email() {
         break;
       case 'D':
         done = true;
-        if (!delete_mail(mail, num, m, false)) {
+        // It may have been attached since.
+        file = (m.status & status_file) ? attachments.find(m.daten) : std::nullopt;
+        if (!delete_mail(mail, num, false)) {
           break;
         }
         bout.nl();
@@ -128,13 +150,12 @@ void kill_old_email() {
         break;
       case 'R':
         bout.nl(2);
-        if (auto o = read_type2_message(&m.msg, m.anony & 0x0f, false, "email", 0, 0)) {
-          auto& msg = o.value();
-          msg.title = m.title;
-          msg.message_area = "Personal E-Mail";
+        if (msg) {
+          msg->title = m.title;
+          msg->message_area = "Personal E-Mail";
           auto next = false;
           auto fake_msgno = -1;
-          display_type2_message(fake_msgno, msg, &next);
+          display_type2_message(fake_msgno, msg.value(), &next);
         }
         break;
       }

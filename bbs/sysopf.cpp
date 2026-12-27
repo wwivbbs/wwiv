@@ -62,6 +62,7 @@
 #include "sdk/usermanager.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 using wwiv::core::IniFile;
@@ -702,16 +703,29 @@ void mailr() {
   const EmailAttachments attachments(a()->config()->datadir());
   for (auto num = mail.size() - 1; num >= 0; num--) {
     mailrec m{};
-    if (!mail.read(num, m)) {
-      continue;
-    }
     auto c = ' ';
     do {
+      // Each time, because another node may have deleted the mail since it was shown, and its text
+      // may be someone else's mail now.
+      std::optional<Type2MessageData> msg;
+      if (!mail.read(num, m, [&] {
+            // Where it's from is looked up in the current network.
+            set_net_num(network_number_from(&m));
+            msg = read_type2_message(&m.msg, m.anony & 0x0f, true, "email", m.fromsys, m.fromuser);
+          })) {
+        if (mail.open_failed()) {
+          bout.outstr("\r\n|#6Unable to open the mail.\r\n");
+          return;
+        }
+        if (c == 'R') {
+          bout.outstr("\r\nMail got deleted.\r\n\n");
+        }
+        break;
+      }
       bout.outstr("|#9  To|#7: ");
       bout.ansic(a()->GetMessageColor());
       bout.pl(m.tosys == 0 ? a()->names()->UserName(m.touser)
                            : fmt::format("#{} @{}", m.touser, m.tosys));
-      set_net_num(network_number_from(&m));
       bout.outstr("|#9Subj|#7: ");
       bout.ansic(a()->GetMessageColor());
       bout.pl(m.title);
@@ -724,8 +738,7 @@ void mailr() {
       }
       bool next{false};
       int fake_msgno = -1;
-      if (auto msg =
-              read_type2_message(&m.msg, m.anony & 0x0f, true, "email", m.fromsys, m.fromuser)) {
+      if (msg) {
         display_type2_message(fake_msgno, msg.value(), &next);
       }
       bout.outstr("|#2R,D,Q,<space>  : ");
@@ -734,7 +747,7 @@ void mailr() {
         return;
       }
       if (c == 'D') {
-        delete_mail(mail, num, m, false);
+        delete_mail(mail, num, false);
       }
       bout.nl(2);
     } while (c == 'R');

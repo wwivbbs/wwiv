@@ -891,6 +891,19 @@ void logon() {
   CleanUserInfo();
 }
 
+// The mail waiting for a user, up to the most that readmail lists.
+static int count_mail_to(msgapi::WWIVEmail& email, int user_number) {
+  auto count = 0;
+  const auto num_records = email.number_of_email_records();
+  for (auto i = 0; i < num_records && count < MAXMAIL; i++) {
+    mailrec m{};
+    if (email.read_email_header(i, m) && m.tosys == 0 && m.touser == user_number) {
+      ++count;
+    }
+  }
+  return count;
+}
+
 void logoff() {
   VLOG(1) << "logoff()";
 
@@ -944,13 +957,6 @@ void logoff() {
   const auto min_used = std::chrono::duration_cast<std::chrono::minutes>(used_this_session);
   sysoplog(false, fmt::format("Read: {}   Time on: {} minutes.", a()->GetNumMessagesReadThisLogon(),
                               min_used.count()));
-  if (MailList mail; mail.Load(a()->sess().user_num())) {
-    a()->user()->email_waiting(mail.size());
-  }
-  if (const auto email = OpenEmailApi(); email && email->RemoveDeletedRecords()) {
-    a()->status_manager()->Run(
-        [](Status& s) { s.increment_filechanged(Status::file_change_email); });
-  }
   // Always check smw.dat, not only when short messages were read at logon:
   // network2 or another node may have left a short message for this user while
   // this session was online, and the final user write below would otherwise
@@ -981,7 +987,19 @@ void logoff() {
       smwFile.set_length(w * sizeof(shortmsgrec));
     }
   }
+  // Keep the mail open until the user is saved. Mail that another node adds after it's counted
+  // would otherwise have its update of the user's mail waiting overwritten.
+  auto email = OpenEmailApi();
+  const auto mail_changed = email && email->RemoveDeletedRecords();
+  if (email) {
+    a()->user()->email_waiting(count_mail_to(*email, a()->sess().user_num()));
+  }
   a()->WriteCurrentUser();
+  email.reset();
+  if (mail_changed) {
+    a()->status_manager()->Run(
+        [](Status& s) { s.increment_filechanged(Status::file_change_email); });
+  }
   write_qscn(a()->sess().user_num(), a()->sess().qsc, false);
 }
 

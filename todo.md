@@ -109,6 +109,8 @@ Conventions: `- [ ]` is open and `- [x]` is done. When you finish an item, check
 
 ## Done
 
+- [x] The sysop's mail reader and "Kill mail you sent" could show someone else's mail if another node deleted the mail at the prompt, left a file behind if it was attached at the prompt, and skipped each mail after a long wait if the mail couldn't be opened. (#1943)
+- [x] Mail that came in while the user logged off could be left out of their mail waiting, so they weren't told about it at the next logon. `logoff` keeps the mail open from the count until the user is saved. (#1943)
 - [x] Deleting mail in the sysop's mail reader never ended if the mail's attached file wasn't in `attach.dat`, and the reader showed the oldest mail again and again instead of ending after it. (#1943)
 - [x] "Kill mail you sent" showed the user's own name as the recipient, and the wrong user number for mail to a network. (#1943)
 - [x] QWK downloads with the option to delete mail also deleted mail that wasn't in the packet: mail that came in during the download, all of it if the user leaves mail out of packets, and multi-mail, which was never put in. (#1931)

@@ -21,6 +21,7 @@
 #include "sdk/vardec.h"
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace wwiv::sdk::msgapi {
@@ -46,13 +47,19 @@ public:
 
   // Reads the mail at index num. Returns false, and leaves m alone, if it isn't there any more or
   // can't be opened. The other calls then leave it alone too.
-  [[nodiscard]] bool read(int num, mailrec& m);
+  // If it's there, while_open is called before the mail file is closed. Read the text there, since
+  // other nodes can't delete the mail and reuse the space of its text until then.
+  [[nodiscard]] bool read(int num, mailrec& m, const std::function<void()>& while_open = {});
+  // True if the last read failed because the mail can't be opened, so the mail may still be there.
+  // Opening it can take a while to fail, so don't go on to the next mail.
+  [[nodiscard]] bool open_failed() const noexcept { return open_failed_; }
   // Adds these bits, such as status_seen, to the status of the mail.
   bool add_status(int num, uint8_t status);
   // Leaves the mail alone from now on, as if it were gone.
   void drop(int num);
-  // Deletes the mail, but not its attached file.
-  bool Delete(int num);
+  // Deletes the mail, but not its attached file. Returns the header as it was when it was deleted,
+  // or nothing if it wasn't.
+  std::optional<mailrec> Delete(int num);
 
 private:
   struct entry_t {
@@ -63,10 +70,11 @@ private:
   // Updates the entry from the file. Returns false if the mail is gone.
   static bool find(wwiv::sdk::msgapi::WWIVEmail& email, entry_t& e);
   std::vector<entry_t> mail_;
+  bool open_failed_{false};
 };
 
 // Deletes the mail and its attached file, or tells the user that it can't.
-bool delete_mail(MailList& mail, int num, const mailrec& m, bool ask_about_file);
+bool delete_mail(MailList& mail, int num, bool ask_about_file);
 void readmail(bool newmail_only);
 int check_new_mail(int user_number);
 

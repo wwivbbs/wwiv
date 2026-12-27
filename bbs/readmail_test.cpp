@@ -19,6 +19,7 @@
 #include "bbs/readmail.h"
 
 #include "bbs/bbs.h"
+#include "bbs/email.h"
 #include "bbs/email_fixture.h"
 #include "bbs/lilo.h"
 #include "bbs/message_file.h"
@@ -34,6 +35,7 @@
 #include "core/textfile.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/email_wwiv.h"
 #include "sdk/names.h"
 #include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
@@ -512,6 +514,33 @@ protected:
       AddRecord(m);
     }
   }
+  // Deletes the first mail, and adds mail between other users whose text takes its place.
+  static void ReplaceMail() {
+    const auto old = mail().at(0);
+    ASSERT_TRUE(OpenEmailApi()->DeleteMessage(0));
+    const auto m = NewMail("private", 2, 3, 0);
+    ASSERT_EQ(old.msg.stored_as, m.msg.stored_as);
+    AddRecord(m);
+  }
+  // The sender attaches a file to the first mail.
+  static void AttachFile() {
+    auto m = mail().at(0);
+    AddAttachment(m, "file.txt");
+    ASSERT_TRUE(OpenEmailApi()->set_has_attachment(0, m, true));
+  }
+  // Keeps the mail from being opened, without the wait for another node to close it.
+  static void BreakMail() {
+    const auto fn = FilePath(a()->config()->msgsdir(), EMAIL_DAT);
+    File::Remove(fn);
+    ASSERT_TRUE(std::filesystem::create_directories(fn));
+  }
+  static int Count(const std::string& s, const std::string& what) {
+    auto count = 0;
+    for (auto pos = s.find(what); pos != std::string::npos; pos = s.find(what, pos + 1)) {
+      ++count;
+    }
+    return count;
+  }
 };
 
 TEST_F(MailListTest, Moved) {
@@ -683,6 +712,18 @@ TEST_F(MailrTest, Browse) {
   EXPECT_FALSE(seen(mail()[0]));
 }
 
+// Where it's from depends on the network it came in on, not the one that was current before.
+TEST_F(MailrTest, UsesNetworkOfMail) {
+  const auto dir = a()->nets()[0].dir;
+  ASSERT_TRUE(a()->nets().insert(1, Network(network_type_t::internet, "NetB", dir, 1)));
+  a()->set_net_num(0);
+  auto m = NewMail("from the internet", 1, 2, 2);
+  m.network.network_msg.net_number = 1;
+  AddRecord(m);
+  const auto out = Mailr(" ");
+  EXPECT_TRUE(out.contains("Internet Mail and Newsgroups")) << out;
+}
+
 TEST_F(MailrTest, Quit) {
   AddMail("first", 2);
   AddMail("second", 2);
@@ -713,6 +754,32 @@ TEST_F(MailrTest, Delete_AttachmentNotListed) {
   EXPECT_TRUE(Mailr("D").contains("Unknown or Missing"));
   EXPECT_TRUE(titles(1).empty());
   EXPECT_TRUE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "other.txt")));
+}
+
+TEST_F(MailrTest, ReadAgain_Replaced) {
+  AddMail("mine", 2);
+  BeforeKey('R', ReplaceMail);
+  const auto out = Mailr("R");
+  EXPECT_TRUE(out.contains("Mail got deleted")) << out;
+  EXPECT_FALSE(out.contains("Text of private")) << out;
+}
+
+TEST_F(MailrTest, Delete_AttachedWhileReading) {
+  AddMail("mine", 2);
+  BeforeKey('D', AttachFile);
+  Mailr("D");
+  EXPECT_TRUE(titles(1).empty());
+  EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "file.txt")));
+  EXPECT_EQ(0, attachments().at(0).id);
+}
+
+TEST_F(MailrTest, CantOpen_Stops) {
+  AddMail("first", 2);
+  AddMail("second", 2);
+  AddMail("third", 2);
+  BeforeKey(' ', BreakMail);
+  const auto out = Mailr(" ");
+  EXPECT_EQ(1, Count(out, "Unable to open the mail")) << out;
 }
 
 // Deletes mail that the user sent.
@@ -759,6 +826,39 @@ TEST_F(KillOldEmailTest, Delete_RemovesAttachment) {
   AddAttachment(m, "file.txt");
   EXPECT_TRUE(Kill("YDQ").contains("Mail and file deleted"));
   EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "file.txt")));
+}
+
+TEST_F(KillOldEmailTest, Read_Replaced) {
+  BeforeKey('R', ReplaceMail);
+  const auto out = Kill("NRQ");
+  EXPECT_TRUE(out.contains("Mail got deleted")) << out;
+  EXPECT_FALSE(out.contains("Text of private")) << out;
+  // It goes on to the next one.
+  EXPECT_TRUE(out.contains("second")) << out;
+}
+
+TEST_F(KillOldEmailTest, Delete_AttachedWhileReading) {
+  BeforeKey('D', AttachFile);
+  EXPECT_TRUE(Kill("NDQ").contains("Mail and file deleted"));
+  EXPECT_FALSE(File::Exists(FilePath(a()->GetAttachmentDirectory(), "file.txt")));
+  EXPECT_EQ(0, attachments().at(0).id);
+}
+
+TEST_F(KillOldEmailTest, CantOpen_Stops) {
+  BeforeKey('R', BreakMail);
+  const auto out = Kill("NR");
+  EXPECT_EQ(1, Count(out, "Unable to open the mail")) << out;
+  EXPECT_FALSE(out.contains("second")) << out;
+}
+
+// Going on to the next mail, instead of doing something with this one.
+TEST_F(KillOldEmailTest, CantOpenNext_Stops) {
+  // The question about the order takes Y.
+  AddRecord(NewMail("third", 2, 1, 0));
+  BeforeKey('N', BreakMail);
+  const auto out = Kill("YN");
+  EXPECT_EQ(1, Count(out, "Unable to open the mail")) << out;
+  EXPECT_TRUE(out.contains("third")) << out;
 }
 
 TEST_F(KillOldEmailTest, Recipients) {
