@@ -270,8 +270,8 @@ std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
     // TODO: throw exception
     return std::nullopt;
   }
-  if (const auto num_messages = CountMessages(sub); message_number > num_messages) {
-    message_number = num_messages;
+  if (message_number > CountMessages(sub)) {
+    return std::nullopt;
   }
   postrec header{};
   sub.Read(message_number, &header);
@@ -522,15 +522,8 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
   ss << header.from() << crlf;
   ss << daten_to_wwivnet_time(header.daten()) << crlf;
   ss << message.text().string();
-  auto text = ss.str();
 
-  // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
-  // does not, and removes it on read.
-  if (text.back() != CZ) {
-    text.push_back(CZ);
-  }
-
-  auto msg = savefile(text);
+  auto msg = savefile(ss.str());
   if (!msg) {
     LOG(ERROR) << "Failed to save message text.";
     return false;
@@ -689,7 +682,7 @@ bool WWIVMessageArea::ResyncMessageImpl(int& message_number, const Message& mess
     if (!pp1) {
       continue;
     }
-    if (p.qscan >= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
+    if (p.qscan <= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
       message_number = i;
       return true;
     }
@@ -718,7 +711,10 @@ bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_
     return false;
   }
 
-  for (const auto& h : headers) {
+  // Records after the last post are left from deleted ones.
+  const auto num_messages = CountMessages(sub);
+  for (auto i = 1; i <= num_messages && i < stl::size_int(headers); i++) {
+    const auto& h = headers[i];
     if (h.status & status_delete) {
       continue;
     }

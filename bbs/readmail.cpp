@@ -64,6 +64,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -78,15 +79,25 @@ using namespace wwiv::strings;
 // Implementation
 
 bool MailList::Load(int user_number) {
+  if (!Load([=](const mailrec& m) { return m.tosys == 0 && m.touser == user_number; })) {
+    return false;
+  }
+  if (size() > MAXMAIL) {
+    mail_.resize(MAXMAIL);
+  }
+  return true;
+}
+
+bool MailList::Load(const std::function<bool(const mailrec&)>& matches) {
   mail_.clear();
   const auto email = OpenEmailApi();
   if (!email) {
     return false;
   }
   const auto num_records = email->number_of_email_records();
-  for (auto i = 0; i < num_records && size() < MAXMAIL; i++) {
+  for (auto i = 0; i < num_records; i++) {
     mailrec m{};
-    if (email->read_email_header(i, m) && m.tosys == 0 && m.touser == user_number) {
+    if (email->read_email_header(i, m) && matches(m)) {
       mail_.push_back({i, m});
     }
   }
@@ -108,13 +119,15 @@ bool MailList::find(WWIVEmail& email, entry_t& e) {
   return false;
 }
 
-bool MailList::read(int num, mailrec& m) {
+bool MailList::read(int num, mailrec& m, const std::function<void()>& while_open) {
+  open_failed_ = false;
   auto& e = at(mail_, num);
   if (e.recno < 0) {
     return false;
   }
   const auto email = OpenEmailApi();
   if (!email) {
+    open_failed_ = true;
     // So that mail nobody could read isn't deleted later.
     drop(num);
     return false;
@@ -123,6 +136,9 @@ bool MailList::read(int num, mailrec& m) {
     return false;
   }
   m = e.m;
+  if (while_open) {
+    while_open();
+  }
   return true;
 }
 
@@ -137,21 +153,24 @@ bool MailList::add_status(int num, uint8_t status) {
 
 void MailList::drop(int num) { at(mail_, num).recno = -1; }
 
-bool MailList::Delete(int num) {
+std::optional<mailrec> MailList::Delete(int num) {
   auto& e = at(mail_, num);
   if (e.recno < 0) {
-    return false;
+    return std::nullopt;
   }
   const auto email = OpenEmailApi();
   if (!email || !find(*email, e) || !email->DeleteMessage(e.recno)) {
-    return false;
+    return std::nullopt;
   }
   e.recno = -1;
   // DeleteMessage only updates the user's record on disk.
-  if (e.m.touser == a()->sess().user_num() && a()->user()->email_waiting() > 0) {
+  // At the WFC, the current user is the sysop, but user_num may be 0.
+  const auto is_current =
+      e.m.touser == a()->sess().user_num() || (!a()->sess().IsUserOnline() && e.m.touser == 1);
+  if (e.m.tosys == 0 && is_current && a()->user()->email_waiting() > 0) {
     a()->user()->email_waiting(a()->user()->email_waiting() - 1);
   }
-  return true;
+  return e.m;
 }
 
 static void delete_attachment(daten_t daten, bool ask) {
@@ -171,14 +190,15 @@ static void delete_attachment(daten_t daten, bool ask) {
   File::Remove(FilePath(a()->GetAttachmentDirectory(), fsr->filename));
 }
 
-// Deletes the mail and its attached file.
-static bool delete_mail(MailList& mail, int num, const mailrec& m, bool ask_about_file) {
-  if (!mail.Delete(num)) {
+bool delete_mail(MailList& mail, int num, bool ask_about_file) {
+  const auto deleted = mail.Delete(num);
+  if (!deleted) {
     bout.outstr("\r\n|#6Unable to delete the mail.\r\n");
     return false;
   }
-  if (m.status & status_file) {
-    delete_attachment(m.daten, ask_about_file);
+  // The sender may have attached the file after the user started to look at the mail.
+  if (deleted->status & status_file) {
+    delete_attachment(deleted->daten, ask_about_file);
   }
   return true;
 }
@@ -206,7 +226,7 @@ static void purgemail(MailList& mail, int& curmail, const mailrec& m1, const slr
     auto gone = !mail.read(i, m);
     if (!gone && m.fromuser == m1.fromuser && m.fromsys == m1.fromsys) {
       bout.print("Deleting mail msg #{}\r\n", i + 1);
-      gone = delete_mail(mail, i, m, false);
+      gone = delete_mail(mail, i, false);
     }
     if (gone && curmail == i) {
       ++curmail;
@@ -421,7 +441,7 @@ static bool forward_mail(MailList& mail, int curmail, mailrec& m, int nn) {
     return false;
   }
   if (delete_original) {
-    delete_mail(mail, curmail, m, true);
+    delete_mail(mail, curmail, true);
   }
   if (!(m.status & status_source_verified) && nn != 255) {
     set_net_num(nn);
@@ -714,7 +734,7 @@ void readmail(bool newmail_only) {
               if (!(m.status & status_source_verified)) {
                 ssm(m.fromuser, m.fromsys, &net) << read_your_mail_message(m);
               }
-              delete_mail(mail, curmail, m, false);
+              delete_mail(mail, curmail, false);
               ++curmail;
               if (curmail >= mw) {
                 done = true;
@@ -878,7 +898,7 @@ void readmail(bool newmail_only) {
         if (!okmail) {
           break;
         }
-        delete_mail(mail, curmail, m, false);
+        delete_mail(mail, curmail, false);
         ++curmail;
         if (curmail >= mw) {
           done = true;
@@ -968,7 +988,7 @@ void readmail(bool newmail_only) {
             if (!(m.status & status_source_verified)) {
               ssm(m.fromuser, m.fromsys, &net) << read_your_mail_message(m);
             }
-            delete_mail(mail, curmail, m, true);
+            delete_mail(mail, curmail, true);
             ++curmail;
             if (curmail >= mw) {
               done = true;

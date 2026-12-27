@@ -61,7 +61,6 @@
 #include <vector>
 
 static constexpr int NUM_ATTEMPTS_TO_OPEN_EMAIL = 5;
-static constexpr int DELAY_BETWEEN_EMAIL_ATTEMPTS = 9;
 
 using std::chrono::seconds;
 using namespace wwiv::common;
@@ -158,42 +157,18 @@ bool ForwardMessage(uint16_t *pUserNumber, uint16_t *pSystemNumber) {
   return true;
 }
 
-std::unique_ptr<File> OpenEmailFile(bool bAllowWrite) {
-  const auto fn = FilePath(a()->config()->datadir(), EMAIL_DAT);
-
-  if (!File::Exists(fn)) {
-    // If it does not exist, try to create it via the open call (sf bug 1215434)
-    auto file = std::make_unique<File>(fn);
-    if (!file->Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
-      LOG(ERROR) << "Unable to create email file: " << fn;
-    }
-    return file;
-  }
-
-  auto file = std::make_unique<File>(fn);
-  for (auto num = 0; num < NUM_ATTEMPTS_TO_OPEN_EMAIL; num++) {
-    if (file->Open(bAllowWrite ? File::modeBinary | File::modeCreateFile | File::modeReadWrite
-                                  : File::modeBinary | File::modeReadOnly)) {
-      return file;
-    }
-    sleep_for(seconds(DELAY_BETWEEN_EMAIL_ATTEMPTS));
-  }
-  if (!file->IsOpen()) {
-    LOG(ERROR) << "Unable to open email file: " << fn;
-  }
-  return file;
-}
-
 std::unique_ptr<msgapi::WWIVEmail> OpenEmailApi(std::chrono::milliseconds retry_delay) {
   const auto data_fn = FilePath(a()->config()->datadir(), EMAIL_DAT);
   const auto text_fn = FilePath(a()->config()->msgsdir(), EMAIL_DAT);
   if (!File::Exists(data_fn)) {
     // Creates it. If that fails, there's nothing to wait for.
-    if (const auto file = OpenEmailFile(true); !file->IsOpen()) {
+    if (File file(data_fn);
+        !file.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
+      LOG(ERROR) << "Unable to create the mail file: " << data_fn;
       return {};
     }
   }
-  // Another node may have the file open for a while, so wait for it like OpenEmailFile does.
+  // Another node may have the file open for a while, so wait for it.
   // OpenEmail opens the files more than once, and another node can get in between, so only what it
   // returns says whether the mail is open.
   for (auto num = 0; num < NUM_ATTEMPTS_TO_OPEN_EMAIL; num++) {
@@ -758,51 +733,6 @@ void imail(const std::string& title, uint16_t user_number, uint16_t system_numbe
   if (doit) {
     email(title, user_number, system_number, false, 0);
   }
-}
-
-void delmail(File& f, size_t loc) {
-  mailrec m{};
-  User user;
-
-  f.Seek(loc * sizeof(mailrec), File::Whence::begin);
-  f.Read(&m, sizeof(mailrec));
-
-  if (m.touser == 0 && m.tosys == 0) {
-    return;
-  }
-
-  // Multi-mail and carbon copies share one copy of the text, and carbon copies aren't
-  // marked as sharing it. So free the text only when no other mail uses it.
-  auto shared = false;
-  const auto num_records = f.length() / sizeof(mailrec);
-  for (size_t i = 0; i < num_records && !shared; i++) {
-    if (i == loc) {
-      continue;
-    }
-    mailrec m1{};
-    f.Seek(i * sizeof(mailrec), File::Whence::begin);
-    f.Read(&m1, sizeof(mailrec));
-    shared = m.msg.stored_as == m1.msg.stored_as && m.msg.storage_type == m1.msg.storage_type &&
-             m1.daten != 0xffffffff;
-  }
-  if (!shared) {
-    remove_link(&m.msg, "email");
-  }
-
-  if (m.tosys == 0) {
-    a()->users()->readuser(&user, m.touser);
-    if (user.email_waiting()) {
-      user.email_waiting(user.email_waiting() - 1);
-      a()->users()->writeuser(&user, m.touser);
-    }
-  }
-  f.Seek(loc * sizeof(mailrec), File::Whence::begin);
-  m.touser = 0;
-  m.tosys = 0;
-  m.daten = 0xffffffff;
-  m.msg.storage_type = 0;
-  m.msg.stored_as = 0xffffffff;
-  f.Write(&m, sizeof(mailrec));
 }
 
 std::string fixup_user_entered_email(const std::string& user_input) {
