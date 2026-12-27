@@ -53,7 +53,10 @@ Includes are rooted at the repo root (`#include "core/strings.h"`). Libraries, r
 
 See `todo-claude.md` and `todo-c-isms.md`. When touching `bbs/`:
 
-- Pass `Context&` (and an output/input interface) to new/refactored functions instead of calling `a()`, `bout`, or `bin`—incrementally, file by file.
+- Call `a()` only in top-level code, such as menu commands. Pass new/refactored functions below that what they use (`const Config&`, `User&`, `const Network&`, …) and an output/input interface, instead of having them call `a()`, `bout`, or `bin`—incrementally, file by file.
+  - Pass `Context&` to code that also runs outside the BBS (`common/`, `fsed/`). Don't add to `Context` just to avoid `a()`; it would become a second `Application`.
+  - Prefer an argument to changing the "current" net, sub or dir on `a()`. If you must change one, restore it with `finally()` (`core/scope_exit.h`), so that an early return can't skip that.
+  - For a feature that keeps state, use a small class that takes `Application&`, `Output&` and `Input&` once, like `ChatRoom` in `chat.cpp`.
 - Don't extend `bbs/` copies of `sdk/` data-layer code (`message_file.cpp`/`subacc.cpp` vs `sdk/msgapi/type2_text`; `readmail.cpp`/`email.cpp`/`attach.cpp`/`multmail.cpp` vs `sdk/msgapi/email_wwiv`). Migrate callers onto `sdk/msgapi`, and keep raw `Read(&rec, sizeof rec)` of `vardec.h` structs inside `sdk/`.
 - When changing how `sdk/msgapi` (or the BBS's reader) reads message text, keep `bbs/msgapi_legacy_compare_test.cpp` passing, and if you have a real BBS, run `_build/<preset>/bbs/msgcompare <bbsdir>`. It reads every post with both the BBS's reader and `sdk/msgapi` and reports where they differ. It works on a copy, so `<bbsdir>` is never modified.
 - Add characterization tests before refactoring a `bbs/` module.

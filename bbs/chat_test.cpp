@@ -16,33 +16,22 @@
 /*    language governing permissions and limitations under the License.   */
 /*                                                                        */
 /**************************************************************************/
-#include "bbs/bbs_helper.h"
 #include "bbs/chat.h"
-#include "bbs/chat_view.h"
+#include "bbs/chat_fixture.h"
 #include "bbs/instmsg.h"
-#include "common/common_events.h"
-#include "common/input.h"
 #include "common/output.h"
 #include "core/datetime.h"
-#include "core/eventbus.h"
 #include "core/file.h"
-#include "core/os.h"
 #include "core/strings.h"
 #include "core/textfile.h"
 #include "fmt/format.h"
 #include "sdk/chat_line.h"
-#include "sdk/filenames.h"
-#include "sdk/instance.h"
 #include "sdk/instance_message.h"
 #include "sdk/irc_bridge.h"
-#include "sdk/names.h"
 #include "sdk/user.h"
-#include "sdk/usermanager.h"
 
 #include "gtest/gtest.h"
 #include <chrono>
-#include <filesystem>
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -50,210 +39,6 @@ using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::sdk;
 using namespace wwiv::strings;
-
-// Drives chat_room() with typed lines, and checks what the caller sees and
-// what the other nodes are sent.  This BBS session is node 42.
-class ChatRoomTest : public ::testing::Test {
-protected:
-  void SetUp() override {
-    helper.SetUp();
-    a()->config()->max_users(100);
-    helper.config().raw_config().userreclen = sizeof(userrec);
-    a()->config()->scratch_format("scratch%n");
-    a()->init_status_and_instances_for_test();
-    a()->init_users_for_test();
-    helper.user()->set_name("ALICE");
-    helper.user()->sl(50);
-    helper.user()->gender('F');
-    helper.user()->birthday_mdy(1, 2, 1980);
-    helper.sess().effective_sl(50);
-
-    // User numbers differ from node numbers on purpose.
-    AddUser(11, "BOB JONES");
-    AddUser(12, "BOB SMITH");
-    AddUser(13, "CAROL");
-    AddUser(14, "DAVE");
-    AddNode(1, 11, INST_LOC_CH1);
-    AddNode(2, 12, INST_LOC_CH1);
-    AddNode(3, 13, INST_LOC_CH2);
-    AddNode(4, 14, INST_LOC_MAIN);
-  }
-
-  void AddUser(int num, const std::string& name) {
-    User u;
-    u.set_name(name);
-    ASSERT_TRUE(a()->users()->writeuser(u, num));
-    a()->names()->Add(name, num);
-  }
-
-  void AddNode(int node, int user, int loc, int flags = INST_FLAGS_ONLINE) {
-    instancerec ir{};
-    ir.number = static_cast<int16_t>(node);
-    ir.user = static_cast<int16_t>(user);
-    ir.loc = static_cast<uint16_t>(loc);
-    ir.flags = static_cast<uint16_t>(flags);
-    ASSERT_TRUE(a()->instances().upsert(node, ir));
-    std::filesystem::create_directories(a()->config()->scratch_dir(node));
-  }
-
-  // Lets this node get messages.
-  void Listen() {
-    const auto scratch = a()->config()->scratch_dir(42);
-    std::filesystem::create_directories(scratch);
-    helper.sess().dirs(Dirs(scratch, scratch, scratch, scratch, scratch));
-    helper.sess().SetUserOnline(true);
-    helper.sess().SetLogonTime();
-    helper.user()->add_extratime(std::chrono::hours(1));
-  }
-
-  // Runs steps in chat, one each time that it waits for a key. They can
-  // type more, or do what happens while the caller is typing.
-  std::string ChatWithSteps(std::vector<std::function<void()>> steps) {
-    // The bus can't remove a handler, so this one stays, but does nothing.
-    static std::function<void()> on_idle;
-    static const auto added = [] {
-      bus().add_handler<GiveupTimeslices>([] {
-        if (on_idle) {
-          on_idle();
-        }
-      });
-      return true;
-    }();
-    EXPECT_TRUE(added);
-    helper.user()->set_flag(User::flag_ansi);
-    Listen();
-    WriteIni();
-    size_t next = 0;
-    on_idle = [&] {
-      if (next < steps.size()) {
-        steps[next++]();
-      }
-    };
-    steps.push_back([this] { Type("x\r"); });
-    chat_room();
-    on_idle = {};
-    bout.flush();
-    return stripcolors(helper.io()->captured());
-  }
-
-  void Type(const std::string& keys) { helper.io()->push_local_keys(keys); }
-
-  static void GetWhisper(int from_node, int from_user, const std::string& from) {
-    ASSERT_TRUE(send_chat_line_to_node(
-        *a()->config(), 42,
-        {chat_line_type_t::whisper, daten_t_now(), from, chat_source_t::local, "psst"}, from_user,
-        from_node));
-    GetMessages();
-  }
-
-  static void GetMessages() {
-    const auto saved = setiia(std::chrono::milliseconds(1));
-    // It does nothing if it's less than that since the last time.
-    wwiv::os::sleep_for(std::chrono::milliseconds(5));
-    process_inst_msgs();
-    setiia(saved);
-  }
-
-  void WriteIni() {
-    std::string ini = "[CHAT]\r\nCHATOP_SL = 255\r\nCH_PROMPT = 0\r\n";
-    for (auto c = 1; c <= 10; c++) {
-      ini += StrCat("CH", c, "A = Channel ", c, "\r\n");
-      ini += StrCat("CH", c, "B = ", c == 9 ? 100 : 10, "\r\n");
-      ini += StrCat("CH", c, "C = ", c == 8 ? "B" : "0", "\r\n");
-      ini += StrCat("CH", c, "D = ", c == 7 ? "M" : "A", "\r\n");
-      ini += StrCat("CH", c, "E = ", c == 6 ? 100 : 0, "\r\n");
-      ini += StrCat("CH", c, "F = ", c == 5 ? 20 : 127, "\r\n");
-    }
-    ini += actions_;
-    ini += irc_;
-    TextFile f(FilePath(a()->bbspath(), CHAT_INI), "wb");
-    f.Write(ini);
-  }
-
-  // Types each of lines followed by ENTER, then leaves the chatroom.
-  // Returns what the caller saw.
-  std::string Chat(const std::vector<std::string>& lines) {
-    WriteIni();
-    std::string keys;
-    for (const auto& line : lines) {
-      keys += StrCat(line, "\r");
-    }
-    helper.io()->push_local_keys(StrCat(keys, "x\r"));
-    chat_room();
-    bout.flush();
-    return stripcolors(helper.io()->captured());
-  }
-
-  // The lines sent to node since the last call, without the ones for entering
-  // and leaving.
-  std::vector<std::string> Sent(int node) {
-    std::vector<std::string> r;
-    for (const auto& m : read_all_instance_messages(*a()->config(), node)) {
-      if (m.message_type != instance_message_type_t::chat) {
-        r.push_back(m.message);
-        continue;
-      }
-      const auto line = chat_line_from_json(m.message).value();
-      EXPECT_EQ("Alice", line.from);
-      EXPECT_EQ(42, m.from_instance);
-      switch (line.type) {
-      case chat_line_type_t::message:
-        r.push_back(StrCat("<", line.from, "> ", line.text));
-        break;
-      case chat_line_type_t::whisper:
-        r.push_back(StrCat("[", line.from, "] ", line.text));
-        break;
-      default:
-        if (line.text != "Alice joined" && line.text != "Alice left") {
-          r.push_back(StrCat("* ", line.text));
-        }
-      }
-    }
-    return r;
-  }
-
-  static bool Has(const std::string& out, const std::string& text) {
-    return out.find(text) != std::string::npos;
-  }
-
-  // Links channel to IRC, with the bridge connected.
-  void LinkToIrc(int channel) {
-    irc_ = StrCat("[IRC]\r\nENABLED = Y\r\nCHAT_CHANNEL = ", channel,
-                  "\r\nCHANNEL = #wwiv\r\n");
-    ASSERT_TRUE(save_irc_bridge_status(*a()->config(), {true, daten_t_now(), {"rob", "a|@N"}}));
-  }
-
-  // What was left for the bridge since the last call.
-  static std::vector<std::string> SentToIrc() {
-    std::vector<std::string> out;
-    for (const auto& line : read_lines_for_irc(*a()->config())) {
-      out.push_back(line.prefix + line.text);
-    }
-    return out;
-  }
-
-  static std::filesystem::path LockFile(int channel) {
-    return FilePath(a()->bbspath(), StrCat("CHANNEL.", channel));
-  }
-
-  static void Lock(int channel) {
-    TextFile f(LockFile(channel), "wt");
-    f.Write("CAROL");
-  }
-
-  typedef std::vector<std::string> Lines;
-
-  // Sorted by word, as in the chat.ini WWIV ships.
-  std::string actions_{"NUM_ACTIONS = 3\r\n"
-                       "1A = 1\r\n1B = HUG\r\n1C = You hug.\r\n"
-                       "1D = %s hugs you.\r\n1E = %s hugs %s.\r\n"
-                       "2A = 0\r\n2B = SMILE\r\n2C = You smile.\r\n"
-                       "2D = %s smiles at you.\r\n2E = %s smiles at %s.\r\n2F = %s smiles.\r\n"
-                       "3A = 0\r\n3B = WAVE\r\n3C = You wave.\r\n"
-                       "3D = %s waves at you.\r\n3E = %s waves at %s.\r\n3F = %s waves.\r\n"};
-  std::string irc_;
-  BbsHelper helper;
-};
 
 TEST_F(ChatRoomTest, NoIniFile) {
   // For the pause.
@@ -295,6 +80,15 @@ TEST_F(ChatRoomTest, ArrivingAndLeaving_AreAnnounced) {
   EXPECT_EQ("Alice left", chat_line_from_json(m[1].message)->text);
 }
 
+// Others see what was typed, so only colors work in it.
+TEST_F(ChatRoomTest, Talk_CodesAreJustText) {
+  const auto out = Chat({"a|[2Jb", "c|[1;1Hd", "e|@Nf", "end|@"});
+  EXPECT_TRUE(Has(out, "<Alice> a|[2Jb\r\n")) << out;
+  EXPECT_TRUE(Has(out, "<Alice> c|[1;1Hd\r\n")) << out;
+  EXPECT_TRUE(Has(out, "<Alice> e|@Nf\r\n")) << out;
+  EXPECT_TRUE(Has(out, "<Alice> end|@\r\n")) << out;
+}
+
 TEST_F(ChatRoomTest, UnknownCommand_SendsNothing) {
   const auto out = Chat({"/jion 2", "/bob jones psst", "/"});
   EXPECT_TRUE(Has(out, "There is no command /jion.")) << out;
@@ -305,6 +99,12 @@ TEST_F(ChatRoomTest, UnknownCommand_SendsNothing) {
 TEST_F(ChatRoomTest, Quit) {
   Chat({"/quit", "hello"});
   EXPECT_TRUE(Sent(1).empty());
+}
+
+// Only what starts with a / is a command. This used to leave.
+TEST_F(ChatRoomTest, X_IsJustText) {
+  Chat({"x", "hello"});
+  EXPECT_EQ((Lines{"<Alice> x", "<Alice> hello"}), Sent(1));
 }
 
 TEST_F(ChatRoomTest, Action_NoRecipient) {
@@ -487,8 +287,64 @@ TEST_F(ChatRoomTest, Join_NoSuchChannel) {
   EXPECT_EQ(Lines{"<Alice> hi"}, Sent(1));
 }
 
+TEST_F(ChatRoomTest, Join_ByShortName) {
+  actions_ += "CH2H = lounge\r\nCH3H = #music\r\n";
+  AddNode(5, 14, INST_LOC_CH3);
+  const auto out = Chat({"/join LOUNGE", "one", "/join #mus", "two", "/list"});
+  EXPECT_TRUE(Has(out, "You are in #lounge, Channel 2 with")) << out;
+  EXPECT_TRUE(Has(out, "3 - #music, Channel 3")) << out;
+  EXPECT_EQ(Lines{"<Alice> one"}, Sent(3));
+  EXPECT_EQ(Lines{"<Alice> two"}, Sent(5));
+}
+
+TEST_F(ChatRoomTest, Join_ShortNameBeforeName) {
+  actions_ += "CH2H = other\r\nCH3H = Channel\r\nCH11A = other\r\n";
+  EXPECT_TRUE(Has(Chat({"/join other"}), "You are in #other, Channel 2"));
+  EXPECT_TRUE(Has(Chat({"/join channel"}), "You are in #Channel, Channel 3"));
+}
+
+// A # in the full name, with no short name.
+TEST_F(ChatRoomTest, Join_ByNameWithHash) {
+  actions_ += "CH11A = #music\r\n";
+  for (const auto* name : {"#music", "music", "#mus", "mus"}) {
+    const auto out = Chat({StrCat("/join ", name)});
+    EXPECT_TRUE(Has(out, "You are in #music")) << name << ": " << out;
+  }
+}
+
+TEST_F(ChatRoomTest, InvalidShortNames) {
+  actions_ += "CH2H = two words\r\nCH3H = 4\r\nCH4H = a|b\r\n";
+  const auto out = Chat({"/list"});
+  EXPECT_TRUE(Has(out, "2 - Channel 2")) << out;
+  EXPECT_TRUE(Has(out, "3 - Channel 3")) << out;
+  EXPECT_TRUE(Has(out, "4 - Channel 4")) << out;
+}
+
+TEST_F(ChatRoomTest, MoreThanTenChannels) {
+  // Only the name is needed. 11 and 99 don't exist.
+  actions_ += "CH12A = Twelve\r\nCH100H = last\r\nCH101A = Too many\r\n";
+  AddNode(5, 14, INST_LOC_CH1 + 11);
+  AddNode(6, 14, INST_LOC_CH1 + 99);
+  const auto out =
+      Chat({"/list", "/join 12", "a", "/lock", "/join last", "b", "/join 11", "/join 101"});
+  EXPECT_TRUE(Has(out, "12 - Twelve")) << out;
+  EXPECT_TRUE(Has(out, "100 - #last")) << out;
+  EXPECT_FALSE(Has(out, "11 - ")) << out;
+  EXPECT_TRUE(Has(out, "There is no channel 11.")) << out;
+  EXPECT_TRUE(Has(out, "There is no channel 101.")) << out;
+  EXPECT_TRUE(File::Exists(LockFile(12)));
+  EXPECT_EQ((Lines{"<Alice> a", "* Alice secured the channel"}), Sent(5));
+  EXPECT_EQ(Lines{"<Alice> b"}, Sent(6));
+}
+
 TEST_F(ChatRoomTest, Join_AsksForAChannel) {
   Chat({"/join", "2", "hi"});
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
+}
+
+TEST_F(ChatRoomTest, Join_AsksAgain) {
+  // None of the first ones is a channel.
+  Chat({"/join", "", "nope", "0", "channel 2", "hi"});
   EXPECT_EQ(Lines{"<Alice> hi"}, Sent(3));
 }
 
@@ -709,6 +565,39 @@ TEST_F(ChatRoomTest, History_DoesNotPause) {
   EXPECT_TRUE(Has(out, "<Alice> first words")) << out;
 }
 
+// Only the list does, so what's typed after it isn't taken by a pause.
+TEST_F(ChatRoomTest, List_Pauses) {
+  helper.user()->set_flag(User::flag_ansi | User::pauseOnPage);
+  helper.sess().num_screen_lines(10);
+  // Y goes on to the next screen, C to the end, and Q stops.
+  const auto yes = Chat({"/list", "Y/me waves"});
+  EXPECT_TRUE(Has(yes, "More?")) << yes;
+  EXPECT_TRUE(Has(yes, "10 - ")) << yes;
+  EXPECT_EQ(Lines{"* Alice waves"}, Sent(1));
+
+  const auto all = Chat({"/list", "Cone", "two", "three", "four", "five", "six"});
+  EXPECT_EQ(all.find("More?"), all.rfind("More?")) << all;
+  EXPECT_TRUE(Has(all, "10 - ")) << all;
+  EXPECT_EQ((Lines{"<Alice> one", "<Alice> two", "<Alice> three", "<Alice> four", "<Alice> five",
+                   "<Alice> six"}),
+            Sent(1));
+  EXPECT_TRUE(helper.user()->pause());
+
+  // Q only stops it if nothing was typed after it.
+  const auto quit = ChatWithSteps({[this] { Type("/list\rQ"); }});
+  EXPECT_TRUE(Has(quit, "More?")) << quit;
+  EXPECT_FALSE(Has(quit, "10 - ")) << quit;
+  EXPECT_TRUE(helper.user()->pause());
+}
+
+TEST_F(ChatRoomTest, List_NoPauseIfTurnedOff) {
+  helper.user()->clear_flag(User::pauseOnPage);
+  helper.sess().num_screen_lines(10);
+  const auto out = Chat({"/list", "hi"});
+  EXPECT_FALSE(Has(out, "More?")) << out;
+  EXPECT_EQ(Lines{"<Alice> hi"}, Sent(1));
+}
+
 // It was sent after Alice entered, but before the history was read.
 TEST_F(ChatRoomTest, History_LineIsNotShownTwice) {
   Listen();
@@ -731,26 +620,6 @@ TEST_F(ChatRoomTest, Messages_FromOutsideOfChat) {
   EXPECT_TRUE(Has(out, "Dave #14 (4)> yo")) << out;
   EXPECT_TRUE(Has(out, "[SYSTEM ANNOUNCEMENT] bye")) << out;
 }
-
-TEST(ChatViewTest, Format) {
-  User u{};
-  u.set_flag(User::twentyFourHourClock);
-  chat_line_t line{chat_line_type_t::message, daten_t_now(), "Rob", chat_source_t::local, "hi"};
-  const auto show = [&] { return stripcolors(format_chat_line(line, u)).substr(6); };
-  EXPECT_EQ("<Rob> hi", show());
-  line.type = chat_line_type_t::whisper;
-  EXPECT_EQ("[from Rob] hi", show());
-  line.source = chat_source_t::irc;
-  line.type = chat_line_type_t::message;
-  EXPECT_EQ("<Rob@irc> hi", show());
-  line.type = chat_line_type_t::action;
-  line.text = "Rob waves";
-  EXPECT_EQ("* Rob@irc waves", show());
-  line.text = "There goes Rob";
-  EXPECT_EQ("* There goes Rob", show());
-}
-
-// Channels linked to IRC.
 
 TEST_F(ChatRoomTest, Irc_NotLinked) {
   const auto out = Chat({"hello"});

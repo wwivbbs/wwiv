@@ -107,15 +107,26 @@ public:
    * was deleted, this changes nothing and returns false. Otherwise m is updated.
    */
   [[nodiscard]] bool set_has_attachment(int email_number, mailrec& m, bool attached);
+  /**
+   * Adds these bits, such as status_seen, to the status of this email. Like set_has_attachment,
+   * this changes nothing and returns false if the record holds other mail now.
+   */
+  [[nodiscard]] bool add_status(int email_number, mailrec& m, uint8_t status);
   /** Deletes an email by number */
   bool DeleteMessage(int email_number);
+  /**
+   * Removes the records of deleted mail from the file, so the numbers of the other mail change.
+   * Returns false if the file couldn't be changed.
+   */
+  bool RemoveDeletedRecords();
   /** Delete all email to a specified user */
   bool DeleteAllMailToOrFrom(int user_number);
 
 private:
   // Fills in everything but the location of the text.
   [[nodiscard]] mailrec create_mailrec(const EmailData& data) const;
-  [[nodiscard]] std::optional<messagerec> save_text(std::string text);
+  // Adds and then removes bits of the status.
+  bool change_status(int email_number, mailrec& m, uint8_t add, uint8_t remove);
   const Config& config_;
   const std::filesystem::path data_filename_;
   core::DataFile<mailrec> mail_file_;

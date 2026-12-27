@@ -108,14 +108,15 @@ public:
   }
 
   // A post from kSender on the first network.
-  static NetPacket Post(const std::string& title, const std::string& subtype = "TEST") {
+  static NetPacket Post(const std::string& title, const std::string& subtype = "TEST",
+                        const std::string& text = "Hello\r\n") {
     static daten_t daten = 915192000;
     ParsedNetPacketText ppt(main_type_new_post);
     ppt.set_subtype(subtype);
     ppt.set_title(title);
     ppt.set_sender("JOE #1 @5");
     ppt.set_date(daten);
-    ppt.set_text("Hello\r\n");
+    ppt.set_text(text);
     net_header_rec nh{};
     nh.tosys = 1;
     nh.touser = 0;
@@ -217,6 +218,21 @@ TEST_F(Network2PostTest, Hosted_Duplicate_NotSentAgain) {
   EXPECT_EQ(1u, sent(0).size());
 }
 
+// Everyone on FTN is user 0, so two posts with the same title and date can be
+// different ones.
+TEST_F(Network2PostTest, UserZero_SameTitleAndDate_BothPosted) {
+  AddSub(0, 0);
+  auto one = Post("New files", "TEST", "Part 1\r\n");
+  one.nh.fromuser = 0;
+  auto two = Post("New files", "TEST", "Part 2\r\n");
+  two.nh.fromuser = 0;
+  two.nh.daten = one.nh.daten;
+  ASSERT_TRUE(handle_new_post(*context_, one));
+  ASSERT_TRUE(handle_new_post(*context_, two));
+
+  EXPECT_EQ(2, posts());
+}
+
 // A subscriber on one network has nobody to send a post on to.
 TEST_F(Network2PostTest, Subscriber_NotSent) {
   AddSub(0, 2);
@@ -280,6 +296,25 @@ TEST_F(Network2PostTest, Gated_SentOnOtherNetwork) {
   const auto out = sent(1);
   ASSERT_EQ(1u, out.size());
   EXPECT_EQ(kOtherNetNode, out.front().nh.fromsys);
+  EXPECT_EQ((std::vector<uint16_t>{20, 21}), out.front().list);
+}
+
+// A post too long for WWIVnet, as one gated from FTN can be, is stored whole
+// and sent on cut to the longest packet net38 handles. See #1802.
+TEST_F(Network2PostTest, Gated_TooLong_Truncated) {
+  AddSub(0, 2, 0);
+  WriteSubscribers(nets_.at(1), {20, 21});
+  auto p = Post("Title", "TEST", std::string(40000, 'x'));
+  ASSERT_TRUE(handle_new_post(*context_, p));
+
+  auto area = context_->api(2).Open(sub_, -1);
+  const auto m = area->ReadMessage(1);
+  ASSERT_TRUE(m);
+  EXPECT_GE(m->text().string().size(), 40000u);
+  const auto out = sent(1);
+  ASSERT_EQ(1u, out.size());
+  EXPECT_EQ(kMaxNetworkPacketLength, +out.front().nh.length);
+  EXPECT_EQ(kMaxNetworkPacketLength, out.front().text().size());
   EXPECT_EQ((std::vector<uint16_t>{20, 21}), out.front().list);
 }
 

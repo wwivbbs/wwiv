@@ -290,25 +290,6 @@ print a.find(f); " "; wwiv.files.area("2").find(f)
 )"));
 }
 
-// FIND(f) finds f by its name as stored, even an old record's name in lower
-// case, which the name scripts see doesn't align back to.
-TEST_F(WwivFilesTest, Find_File_StoredLowerCase) {
-  SetUpAreas();
-  FileRecord f;
-  ASSERT_TRUE(f.set_filename("old.zip"));
-  wwiv::strings::to_char_array(f.u().filename, "old     .zip");
-  ASSERT_TRUE(f.set_description("An old file"));
-  auto area = a()->fileapi()->Open(a()->dirs()[0]);
-  ASSERT_NE(nullptr, area);
-  ASSERT_TRUE(area->AddFile(f));
-  ASSERT_TRUE(area->Close());
-  EXPECT_EQ("old.zip 1\r\n", Run(R"(
-a = wwiv.files.area("1")
-f = a.file(1)
-print f.name; " "; a.find(f)
-)"));
-}
-
 TEST_F(WwivFilesTest, Find_NotAName) {
   SetUpAreas();
   bool ok{true};

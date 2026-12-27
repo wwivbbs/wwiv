@@ -43,7 +43,7 @@ namespace wwiv::sdk {
 /** The [IRC] section of chat.ini. */
 struct irc_bridge_config_t {
   bool enabled{false};
-  /** The chat channel to link, from 1 to 10. */
+  /** The chat channel to link, from 1 to MAX_CHAT_CHANNELS. */
   int chat_channel{0};
   /** The channel on IRC, like #wwiv. */
   std::string irc_channel;

@@ -27,7 +27,9 @@ class Output;
 
 class FullScreenView final {
 public:
-  FullScreenView(Output& output, Input& input, int numlines, int swidth, int slength);
+  /** The command line area is command_rows high, at the bottom of the screen. */
+  FullScreenView(Output& output, Input& input, int numlines, int swidth, int slength,
+                 int command_rows = 1);
   ~FullScreenView();
 
   /** Displays a timeout warning in the command line area */
@@ -48,6 +50,8 @@ public:
   [[nodiscard]] int message_height() const noexcept { return message_height_; }
   [[nodiscard]] int lines_start() const noexcept { return lines_start_; }
   [[nodiscard]] int lines_end() const noexcept { return lines_end_; }
+  /** The first row of the command line area. */
+  [[nodiscard]] int command_line() const noexcept { return command_line_; }
   [[nodiscard]] int num_header_lines() const noexcept { return num_header_lines_; }
   [[nodiscard]] int screen_width() const noexcept { return screen_width_; }
   [[nodiscard]] int screen_length() const noexcept { return screen_length_; }

@@ -100,7 +100,10 @@ void valscan() {
             continue;
           case 'V': {
             open_sub(true);
-            resynch(&i, nullptr);
+            if (!resynch(&i, nullptr)) {
+              close_sub();
+              break;
+            }
             postrec *p1 = get_post(i);
             p1->status &= ~status_pending_net;
             write_post(i, p1);
@@ -115,7 +118,9 @@ void valscan() {
                 a()->current_sub().anony & anony_val_net &&
                 !a()->current_sub().nets.empty()) {
               wwiv::bbs::OpenSub opened_sub(true);
-              resynch(&i, nullptr);
+              if (!resynch(&i, nullptr)) {
+                break;
+              }
               postrec *p1 = get_post(i);
               p1->status &= ~status_pending_net;
               write_post(i, p1);
@@ -127,7 +132,10 @@ void valscan() {
             if (lcs()) {
               if (i > 0) {
                 open_sub(true);
-                resynch(&i, nullptr);
+                if (!resynch(&i, nullptr)) {
+                  close_sub();
+                  break;
+                }
                 postrec p2 = *get_post(i);
                 delete_message(i);
                 close_sub();
