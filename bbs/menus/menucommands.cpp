@@ -412,6 +412,12 @@ Runs a WWIVbasic Script
                                          a()->WriteCurrentUser();
             }));
 
+  m.emplace("user:fs_chat", MenuItem(R"(Toggles If multi-user chat uses the full screen)",
+                                     MENU_CAT_USER, [](MenuContext&) {
+                                       a()->user()->toggle_flag(User::chatLineMode);
+                                       a()->WriteCurrentUser();
+                                     }));
+
   m.emplace("user:nomsgs", MenuItem(R"(Toggles If the user doesn't want inter instance messages)", MENU_CAT_USER, [](MenuContext&) {
                                       a()->user()->toggle_flag(User::noMsgs);
                                       a()->WriteCurrentUser();

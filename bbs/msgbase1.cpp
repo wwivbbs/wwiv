@@ -36,6 +36,7 @@
 #include "common/input.h"
 #include "common/message_editor_data.h"
 #include "core/datetime.h"
+#include "core/scope_exit.h"
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
@@ -401,6 +402,7 @@ void qscan(uint16_t start_subnum, bool& nextsub) {
   if (const auto on_disk_last_post = WWIVReadLastRead(sub_number); !on_disk_last_post || on_disk_last_post > memory_last_read) {
     const auto old_subnum = a()->current_user_sub_num();
     a()->set_current_user_sub_num(start_subnum);
+    auto restore_sub = finally([=] { a()->set_current_user_sub_num(old_subnum); });
 
     if (!iscan(a()->current_user_sub_num())) {
       bout.outstr("\r\n|#6A file required is in use by another instance. Try again later.\r\n");
@@ -425,7 +427,6 @@ void qscan(uint16_t start_subnum, bool& nextsub) {
       a()->sess().qsc_p[a()->sess().GetCurrentReadMessageArea()] = status->qscanptr() - 1;
     }
 
-    a()->set_current_user_sub_num(old_subnum);
     bout.print("|#1< {} Q-Scan Done >", a()->current_sub().name);
     num_lines = 4;
   } else if (!a()->sess().forcescansub()) {

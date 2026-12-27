@@ -364,8 +364,8 @@ void tag_it() {
     i--;
     if (!s1.empty() && i >= 0 && i < size_int(a()->filelist)) {
       auto& f = a()->filelist[i];
-      if (a()->batch().contains_file(f.u.filename)) {
-        bout.print("|#6{} is already in the batch queue.\r\n", f.u.filename);
+      if (a()->batch().contains_file(f.file.filename())) {
+        bout.print("|#6{} is already in the batch queue.\r\n", f.file.aligned_filename());
         bad = true;
       }
       if (a()->batch().size() >= a()->max_batch) {
@@ -381,17 +381,17 @@ void tag_it() {
         bad = true;
       }
       if (!bad) {
-        auto s = FilePath(a()->dirs()[f.directory].path, FileName(f.u.filename));
+        auto s = FilePath(a()->dirs()[f.directory].path, f.file);
         if (f.dir_mask & mask_cdrom) {
-          auto s2 = FilePath(a()->dirs()[f.directory].path, FileName(f.u.filename));
-          s = FilePath(a()->sess().dirs().temp_directory(), FileName(f.u.filename));
+          auto s2 = FilePath(a()->dirs()[f.directory].path, f.file);
+          s = FilePath(a()->sess().dirs().temp_directory(), f.file);
           if (!File::Exists(s)) {
             File::Copy(s2, s);
           }
         }
         File fp(s);
         if (!fp.Open(File::modeBinary | File::modeReadOnly)) {
-          bout.print("|#6The file {} is not there.\r\n", FileName(f.u.filename).unaligned_filename());
+          bout.print("|#6The file {} is not there.\r\n", f.file.unaligned_filename());
           bad = true;
         } else {
           fs = static_cast<long>(fp.length());
@@ -401,14 +401,14 @@ void tag_it() {
       if (!bad) {
         const auto t = time_to_transfer(fs, a()->modem_speed_).count();
         if (nsl() <= a()->batch().dl_time_in_secs() + t) {
-          bout.print("|#6Not enough time left in queue for {}.\r\n", f.u.filename);
+          bout.print("|#6Not enough time left in queue for {}.\r\n", f.file.aligned_filename());
           bad = true;
         }
       }
       if (!bad) {
-        BatchEntry b(f.u.filename, f.directory, fs, true);
+        BatchEntry b(f.file.filename(), f.directory, fs, true);
         a()->batch().AddBatch(std::move(b));
-        bout.print("|#1{} added to batch queue.\r\n", f.u.filename);
+        bout.print("|#1{} added to batch queue.\r\n", f.file.aligned_filename());
       }
     } else {
       bout.print("|#6Bad file number {}\r\n", i + 1);
@@ -502,7 +502,7 @@ void tag_files(bool& need_title) {
         std::string keys = i2 < size_int(a()->udir) ? a()->udir[i2].keys : "??";
         const auto& dir = a()->dirs()[f.directory];
         bout.print("|#1Directory  : |#2#{}, {}\r\n", keys, dir.name);
-        printfileinfo(&f.u, dir);
+        printfileinfo(f.file, dir);
         bout.nl();
         bout.pausescr();
         relist();
@@ -535,10 +535,10 @@ void tag_files(bool& need_title) {
       int i = to_number<int>(s) - 1;
       if (!s.empty() && i >= 0 && i < size_int(a()->filelist)) {
         auto& f = a()->filelist[i];
-        auto s1 = FilePath(a()->dirs()[f.directory].path, FileName(f.u.filename));
+        auto s1 = FilePath(a()->dirs()[f.directory].path, f.file);
         if (a()->dirs()[f.directory].mask & mask_cdrom) {
-          auto s2 = FilePath(a()->dirs()[f.directory].path, FileName(f.u.filename));
-          s1 = FilePath(a()->sess().dirs().temp_directory(), FileName(f.u.filename));
+          auto s2 = FilePath(a()->dirs()[f.directory].path, f.file);
+          s1 = FilePath(a()->sess().dirs().temp_directory(), f.file);
           if (!File::Exists(s1)) {
             File::Copy(s2, s1);
           }
@@ -658,7 +658,7 @@ int try_to_download(const std::string& file_mask, int dn) {
     auto* area = a()->current_file_area();
     auto f = area->ReadFile(i);
 
-    if (!(f.u().mask & mask_no_ratio) && !ratio_ok()) {
+    if (!f.mask(mask_no_ratio) && !ratio_ok()) {
       return -2;
     }
 
@@ -910,8 +910,8 @@ void removefilesnotthere(int dn, int* autodel) {
     auto f = area->ReadFile(i);
     auto candidate_fn = FilePath(a()->dirs()[dn].path, f);
     if (!File::Exists(candidate_fn)) {
-      StringTrim(f.u().description);
-      candidate_fn = fmt::sprintf("|#2%s :|#1 %-40.40s", f.aligned_filename(), f.description());
+      candidate_fn = fmt::sprintf("|#2%s :|#1 %-40.40s", f.aligned_filename(),
+                                  StringTrim(f.description()));
       if (!*autodel) {
         bout.backline();
         bout.outstr(candidate_fn.string());

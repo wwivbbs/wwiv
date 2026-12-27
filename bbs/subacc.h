@@ -34,7 +34,10 @@ void delete_message(int mn);
 [[nodiscard]] bool delete_post(int* msgnum, const postrec& p);
 void write_post(int mn, postrec * pp);
 void add_post(postrec * pp);
-void resynch(int *msgnum, postrec * pp);
+// Sets msgnum to where post pp of the current sub is now, since another node may have added or
+// deleted posts. If pp is null, looks for the post that was last read, if that was msgnum.
+// Returns false if the post is gone, with msgnum set to the post before it, or 0.
+bool resynch(int* msgnum, const postrec* pp);
 
 namespace wwiv::bbs {
 

@@ -41,7 +41,6 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 constexpr char CD = 4;
-constexpr char CZ = 26;
 
 WWIVEmail::WWIVEmail(const Config& config, const std::filesystem::path& data_filename,
                      const std::filesystem::path& text_filename, int max_net_num)
@@ -121,25 +120,16 @@ mailrec WWIVEmail::create_mailrec(const EmailData& data) const {
   return m;
 }
 
-std::optional<messagerec> WWIVEmail::save_text(std::string text) {
-  // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
-  // does not, and removes it on read.
-  if (!text.ends_with(CZ)) {
-    text.push_back(CZ);
-  }
-  return savefile(text);
-}
-
 // Expects data.text is of the form:
 // SENDER_NAME<cr/lf>DATE_STRING<cr/lf>MESSAGE_TEXT.
 bool WWIVEmail::AddMessage(EmailData& data) {
   auto m = create_mailrec(data);
-  const auto msg = save_text(data.text);
+  const auto msg = savefile(data.text);
   if (!msg) {
     return false;
   }
   m.msg = msg.value();
-  if (!add_email(m)) {
+  if (!AddRecord(m)) {
     // Nothing uses the text.
     (void)remove_link(m.msg);
     return false;
@@ -156,7 +146,7 @@ std::vector<uint16_t> WWIVEmail::AddMultiMail(const EmailData& data,
   auto m = create_mailrec(data);
   m.tosys = 0;
   m.status |= status_multimail;
-  const auto msg = save_text(data.text);
+  const auto msg = savefile(data.text);
   if (!msg) {
     return {};
   }
@@ -165,7 +155,7 @@ std::vector<uint16_t> WWIVEmail::AddMultiMail(const EmailData& data,
   std::vector<uint16_t> added;
   for (const auto user_number : user_numbers) {
     m.touser = user_number;
-    if (add_email(m)) {
+    if (AddRecord(m)) {
       increment_email_counters(config_, user_number);
       added.push_back(user_number);
     }
@@ -254,21 +244,27 @@ bool WWIVEmail::reread_email_header(int email_number, mailrec& m) {
   return true;
 }
 
-bool WWIVEmail::set_has_attachment(int email_number, mailrec& m, bool attached) {
+bool WWIVEmail::change_status(int email_number, mailrec& m, uint8_t add, uint8_t remove) {
   auto current = m;
   if (!reread_email_header(email_number, current)) {
     return false;
   }
-  if (attached) {
-    current.status |= status_file;
-  } else {
-    current.status &= ~status_file;
-  }
+  current.status |= add;
+  current.status &= ~remove;
   if (!mail_file_.Write(email_number, &current)) {
     return false;
   }
   m = current;
   return true;
+}
+
+bool WWIVEmail::set_has_attachment(int email_number, mailrec& m, bool attached) {
+  return attached ? change_status(email_number, m, status_file, 0)
+                  : change_status(email_number, m, 0, status_file);
+}
+
+bool WWIVEmail::add_status(int email_number, mailrec& m, uint8_t status) {
+  return change_status(email_number, m, status, 0);
 }
 
 /** Deletes an email by number */
@@ -321,6 +317,25 @@ bool WWIVEmail::DeleteMessage(int email_number) {
   return mail_file_.Write(email_number, &m);
 }
 
+bool WWIVEmail::RemoveDeletedRecords() {
+  if (!open_) {
+    return false;
+  }
+  std::vector<mailrec> headers;
+  if (!mail_file_.Seek(0) || !mail_file_.ReadVector(headers)) {
+    return false;
+  }
+  if (std::erase_if(headers, [](const mailrec& m) { return m.tosys == 0 && m.touser == 0; }) == 0) {
+    return true;
+  }
+  if (!mail_file_.Seek(0) || !mail_file_.WriteVector(headers)) {
+    return false;
+  }
+  // Keep the file open, so that no other node can add mail before it's shortened.
+  return mail_file_.file().set_length(ssize(headers) *
+                                      static_cast<File::size_type>(sizeof(mailrec)));
+}
+
 bool WWIVEmail::DeleteAllMailToOrFrom(int user_number) {
   if (user_number <= 1) {
     // You can not take command.
@@ -343,7 +358,7 @@ bool WWIVEmail::DeleteAllMailToOrFrom(int user_number) {
 
 // Implementation Details
 
-bool WWIVEmail::add_email(const mailrec& m) {
+bool WWIVEmail::AddRecord(const mailrec& m) {
   if (!open_) {
     return false;
   }

@@ -743,6 +743,10 @@ user:extra_color
     Toggles Extra Colors
 
 
+user:fs_chat
+    Toggles If multi-user chat uses the full screen
+
+
 user:fs_reader
     Toggles If the full screen message reader is used
 
