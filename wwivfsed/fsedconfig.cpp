@@ -95,7 +95,7 @@ RemoteIO* FsedConfig::CreateRemoteIO(local::io::LocalIO* local_io) const {
   if (local_) {
     return new NullRemoteIO(local_io);
   }
-  return new RemoteSocketIO(socket_handle_, false);
+  return new RemoteSocketIO(socket_handle_, true, false);
 }
 
 std::filesystem::path FsedConfig::help_path() const { return help_path_; }
