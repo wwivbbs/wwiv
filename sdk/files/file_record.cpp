@@ -238,7 +238,9 @@ std::string FileRecord::aligned_filename() const {
 }
 
 std::string FileRecord::unaligned_filename() const {
-  return unalign(u_.filename);
+  // align() blanks a damaged record's name if it has path characters, so that
+  // paths made from it stay in their directory.
+  return unalign(align(u_.filename));
 }
 
 // The path for a filename from a file area record. On Windows the BBS sets

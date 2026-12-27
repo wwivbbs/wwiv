@@ -109,8 +109,8 @@ static int try_to_ul_wh(const std::string& orig_file_name) {
         done = true;
         break;
       }
-      int x = to_number<int>(temp);
-      if (a()->udir[x].subnum >= 0) {
+      const auto x = to_number<int>(temp);
+      if (x >= 0 && x < size_int(a()->udir) && a()->udir[x].subnum >= 0) {
         dliscan1(a()->udir[x].subnum);
         d = a()->dirs()[dn];
         if (d.mask & mask_no_uploads && !dcs()) {
