@@ -25,10 +25,13 @@
 #include "bbs/qwk/qwk_reply.h"
 #include "bbs/subacc.h"
 #include "common/message_editor_data.h"
+#include "core/datafile.h"
 #include "core/file.h"
 #include "core/stl.h"
 #include "core/strings.h"
+#include "core/textfile.h"
 #include "sdk/fido/fido_address.h"
+#include "sdk/filenames.h"
 #include "sdk/names.h"
 #include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
@@ -463,6 +466,27 @@ TEST_F(PostTest, Moved) {
   EXPECT_EQ("TA\0Hello\0``JOE`` #1@5.NetB"s + text.substr(text.find("\r\n")),
             packets.back().text());
   EXPECT_EQ(0, ssms());
+}
+
+// We host the sub. System 99 subscribes to it, but isn't in the network's list of systems.
+TEST_F(PostTest, Host_UnknownSubscriber) {
+  AddSubNet(0, "TA", 0);
+  const auto& dir = a()->nets()[0].dir;
+  {
+    TextFile subscribers(FilePath(dir, "nTA.net"), "wt");
+    subscribers.Write("3\n99\n");
+    DataFile<net_system_list_rec> systems(
+        FilePath(dir, BBSDATA_NET), File::modeBinary | File::modeCreateFile | File::modeReadWrite);
+    net_system_list_rec n{};
+    n.sysnum = 3;
+    n.forsys = 3;
+    ASSERT_TRUE(systems && systems.Write(0, &n));
+  }
+  MakeSub();
+  Post("Hello");
+  const auto packets = sent(0);
+  ASSERT_EQ(1u, packets.size());
+  EXPECT_EQ(std::vector<uint16_t>{3}, packets.front().list);
 }
 
 // The post is kept whole here, and cut short for the network.

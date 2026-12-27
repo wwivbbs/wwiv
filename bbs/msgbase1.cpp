@@ -171,7 +171,11 @@ bool add_post(const postrec& p, const std::string& text, const MessageAreaOption
   const auto author_end = text.find("\r\n");
   const auto date_end =
       author_end == std::string::npos ? author_end : text.find("\r\n", author_end + 2);
-  auto body = date_end == std::string::npos ? "" : text.substr(date_end + 2);
+  if (date_end == std::string::npos) {
+    LOG(ERROR) << "Post '" << p.title << "' has no author and date lines.";
+    return false;
+  }
+  auto body = text.substr(date_end + 2);
   while (body.ends_with('\x1a')) {
     body.pop_back();
   }

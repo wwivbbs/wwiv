@@ -178,6 +178,19 @@ TEST_F(MessageMoveTest, SaveFails_KeepsOriginal) {
   EXPECT_EQ(2, msg_num);
 }
 
+// A post whose text has no author and date lines can't be moved, but isn't lost either.
+TEST_F(MessageMoveTest, DamagedText_KeepsOriginal) {
+  auto p = *get_post(2);
+  ASSERT_TRUE(savefile("Text of two\r\nonly body", &p.msg, a()->current_sub().filename));
+  ASSERT_TRUE(open_sub(true));
+  write_post(2, &p);
+  close_sub();
+  auto msg_num = 2;
+  Move(msg_num, "2Y");
+  EXPECT_EQ((Strings{"one", "two", "three"}), Titles(0));
+  EXPECT_EQ(Strings{}, Titles(1));
+}
+
 // A move within a full sub must not delete another post to make room.
 TEST_F(MessageMoveTest, SameSub_Full) {
   auto msg_num = 2;
