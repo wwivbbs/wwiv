@@ -18,6 +18,7 @@
 #ifndef INCLUDED_COMMON_CONTEXT_H
 #define INCLUDED_COMMON_CONTEXT_H
 
+#include "common/terminal_caps.h"
 #include "core/wwivport.h"
 #include "sdk/config.h"
 #include "sdk/user.h"
@@ -282,6 +283,21 @@ public:
    */
   [[nodiscard]] int bps() const noexcept;
 
+  /** What the caller's terminal can do beyond ANSI, as found at logon. */
+  [[nodiscard]] const TerminalCaps& terminal_caps() const noexcept { return terminal_caps_; }
+  void terminal_caps(const TerminalCaps& caps) { terminal_caps_ = caps; }
+
+  /** True if Sixel images should be sent to this caller. */
+  [[nodiscard]] bool sixel_enabled() const noexcept { return terminal_caps_.sixel; }
+
+  /**
+   * Set after a .six display file paused, so that a pausescr() right after
+   * printfile() (with only blank lines between) doesn't pause a second time.
+   * Cleared by pausescr() and by any output other than CR and LF.
+   */
+  [[nodiscard]] bool sixel_pause_pending() const noexcept { return sixel_pause_pending_; }
+  void sixel_pause_pending(bool b) { sixel_pause_pending_ = b; }
+
   /**
    * The current user's menus set
    */
@@ -331,6 +347,8 @@ private:
 
   int file_bps_{0};
   int system_bps_{0};
+  TerminalCaps terminal_caps_{};
+  bool sixel_pause_pending_{false};
   std::unique_ptr<wwiv::sdk::menus::MenuSet56> current_menu_set_;
   int debug_wwivbasic_port_{0};
 };

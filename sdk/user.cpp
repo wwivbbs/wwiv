@@ -45,12 +45,16 @@ User::User() { ZeroUserData(); }
 User::User(const User& w) {
   memcpy(&data, &w.data, sizeof(userrec));
   user_number_ = w.user_number_;
+  session_screen_width_ = w.session_screen_width_;
+  session_screen_lines_ = w.session_screen_lines_;
 }
 
 User::User(User&& u) noexcept {
   memmove(&data, &u.data, sizeof(userrec));
   user_number_ = u.user_number_;
   u.user_number_ = -1;
+  session_screen_width_ = u.session_screen_width_;
+  session_screen_lines_ = u.session_screen_lines_;
 }
 
 User::User(const userrec& rhs, int user_number) {
@@ -64,6 +68,8 @@ User& User::operator=(const User& rhs) {
   }
   memcpy(&data, &rhs.data, sizeof(userrec));
   user_number_ = rhs.user_number_;
+  session_screen_width_ = rhs.session_screen_width_;
+  session_screen_lines_ = rhs.session_screen_lines_;
   return *this;
 }
 
@@ -74,6 +80,8 @@ User& User::operator=(User&& rhs) noexcept {
   memmove(&data, &rhs.data, sizeof(userrec));
   user_number_ = rhs.user_number_;
   rhs.user_number_ = -1;
+  session_screen_width_ = rhs.session_screen_width_;
+  session_screen_lines_ = rhs.session_screen_lines_;
   return *this;
 }
 

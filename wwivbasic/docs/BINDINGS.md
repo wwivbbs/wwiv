@@ -67,6 +67,8 @@ than the caller's data, so they're off until the sysop turns them on.
 | `CLS()` | Clears the screen |
 | `PAUSE()` | Shows the "pause" prompt and waits for a key |
 | `PRINTFILE(name)` | Shows the text file `name` from gfiles, as the BBS shows its menus and other text files |
+| `SHOWIMAGE(name)` | Shows the Sixel image `name` (a `.six` file, found as `PRINTFILE` finds files) if the caller's terminal can draw it; true if it was shown |
+| `SIXEL()` | True if the caller's terminal can draw Sixel images |
 | `GETS(n)` | Reads a line of at most `n` characters (254 at most) and returns it; `""` without `n` |
 | `GETKEY()` | Waits for a key and returns it, as a one-character string |
 | `YN(prompt...)` | Writes the prompt and asks Yes or No, defaulting to No; 1 for yes, 0 for no |

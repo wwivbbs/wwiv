@@ -39,6 +39,8 @@ using random_number_fn = std::function<int(int max_inclusive)>;
 struct display_file_request_t {
   bool ansi{false};
   bool color{false};
+  /** True if the caller's terminal can draw Sixel images. */
+  bool sixel{false};
   int cols{80};
   int lines{25};
   /**
@@ -64,7 +66,7 @@ struct display_file_name_t {
 
 /**
  * Parses filename as a display file name for base. Returns nothing if it is not one, or
- * if its extension is not ans, b&w or msg.
+ * if its extension is not six, ans, b&w or msg.
  */
 std::optional<display_file_name_t> ParseDisplayFileName(const std::string& base,
                                                         const std::string& filename,
@@ -72,7 +74,8 @@ std::optional<display_file_name_t> ParseDisplayFileName(const std::string& base,
 
 /**
  * Finds the display file to show for basename, searching dirs in order. In the first
- * directory holding a file of a type the caller can display, it picks the type (ans,
+ * directory holding a file of a type the caller can display, it picks the type (six, for
+ * Sixel callers with ANSI and color, then ans,
  * then b&w, then msg), then the size class that fits the screen with the largest width
  * and then height (or the smallest size class if none fit), then picks one version of
  * that size class using random.
@@ -91,10 +94,13 @@ std::filesystem::path ResolveDisplayFile(const std::vector<std::filesystem::path
  * Creates the fully qualified filename to display to user, adding the directory,
  * extension, and size and random variants as needed. config says how to read a bare
  * number in a file name. See ResolveDisplayFile.
+ *
+ * When sixel is true (the caller's terminal can draw Sixel images) and the user has ANSI
+ * and color, a .six file is tried before the .ans one.
  */
 std::filesystem::path CreateFullPathToPrint(const std::vector<std::filesystem::path>& dirs,
                                             const sdk::User& user, const sdk::Config& config,
-                                            const std::string& basename);
+                                            const std::string& basename, bool sixel = false);
 
 } // namespace wwiv::common
 
