@@ -294,18 +294,10 @@ std::string gate_msg_from_name(net_header_rec& nh, std::string nm, bool from_thi
   auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
 
   if (from_this_system) {
-    const auto at = nm.rfind('@');
-    if (at == std::string::npos) {
-      // A name from this system with no system number, like "SYSOP #1".
-      return StrCat(nm, "\r\n");
+    if (nm.contains('@')) {
+      nh.fromsys = to_sysnum;
     }
-    // Replace the system number after the last '@' with ours.
-    auto rest = at + 1;
-    while (rest < nm.size() && is_digit(nm[rest])) {
-      ++rest;
-    }
-    nh.fromsys = to_sysnum;
-    return StrCat(nm.substr(0, at + 1), std::to_string(to_sysnum), nm.substr(rest), "\r\n");
+    return StrCat(change_system_number(nm, to_sysnum), "\r\n");
   }
 
   std::string qn;

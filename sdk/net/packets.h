@@ -361,6 +361,9 @@ NetPacket create_packet_from_wwiv_message(const wwiv::sdk::msgapi::Message& m,
 // system Logger. On a WWIVnet type network, text past kMaxNetworkPacketLength is cut off.
 bool write_wwivnet_packet_or_log(const Network& net, char network_app_id, const NetPacket& p);
 
+// Changes the system number in the name of a user of this BBS, like "JOE #1 @5".
+std::string change_system_number(const std::string& name, uint16_t sysnum);
+
 enum class subscribers_send_to_t { hosted_and_gated_only, all_subscribers };
 bool send_post_to_subscribers(const std::vector<Network>& nets, int original_net_num,
                               const std::string& original_subtype, const subboard_t& sub,

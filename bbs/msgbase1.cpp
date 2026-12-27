@@ -28,7 +28,6 @@
 #include "bbs/message_file.h"
 #include "bbs/msgscan.h"
 #include "bbs/netsup.h"
-#include "bbs/shortmsg.h"
 #include "bbs/subacc.h"
 #include "bbs/sysoplog.h"
 #include "bbs/utility.h"
@@ -40,17 +39,18 @@
 #include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/printf.h"
-#include "sdk/names.h"
-#include "sdk/status.h"
-#include "sdk/subxtr.h"
-#include "sdk/user.h"
-#include "sdk/usermanager.h"
 #include "sdk/fido/fido_address.h"
+#include "sdk/msgapi/message_area.h"
 #include "sdk/msgapi/parsed_message.h"
+#include "sdk/names.h"
 #include "sdk/net/ftn_msgdupe.h"
 #include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
 #include "sdk/net/subscribers.h"
+#include "sdk/status.h"
+#include "sdk/subxtr.h"
+#include "sdk/user.h"
+#include "sdk/usermanager.h"
 #include <memory>
 #include <string>
 
@@ -164,6 +164,59 @@ static std::string net_type_to_string(const network_type_t& t) {
   return "Unknown";
 }
 
+bool add_new_post(const std::string& title, const std::string& text, uint8_t anony, bool is_reply) {
+  const auto& sub = a()->current_sub();
+  auto& user = *a()->user();
+
+  // The SDK adds its own author and date lines, and ends the text.
+  const auto author_end = text.find("\r\n");
+  const auto date_end =
+      author_end == std::string::npos ? author_end : text.find("\r\n", author_end + 2);
+  if (date_end == std::string::npos) {
+    LOG(ERROR) << "Post '" << title << "' has no author and date lines.";
+    return false;
+  }
+  auto body = text.substr(date_end + 2);
+  while (body.ends_with('\x1a')) {
+    body.pop_back();
+  }
+
+  Message m(a()->msgapi(sub.storage_type));
+  auto& h = m.header();
+  h.set_title(title);
+  h.set_from(text.substr(0, author_end));
+  h.set_from_system(0);
+  h.set_from_usernum(static_cast<uint16_t>(a()->sess().user_num()));
+  h.set_daten(daten_t_now());
+  h.set_anony(anony);
+  h.set_unvalidated(user.restrict_validate());
+  m.set_text(body);
+
+  MessageAreaOptions options;
+  // The text already has the lines that say who and what it's in reply to.
+  options.add_re_and_by_line = false;
+  options.send_post_to_network = !sub.nets.empty();
+  options.skip_network_validation = lcs() && !is_reply;
+  options.truncate_network_post = true;
+  if (!add_message(m, options)) {
+    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+    return false;
+  }
+
+  user.messages_posted(user.messages_posted() + 1);
+  user.posts_today(user.posts_today() + 1);
+  if (!sub.nets.empty()) {
+    user.posts_net(user.posts_net() + 1);
+  }
+  // AddMessage has already added one to today's messages.
+  a()->status_manager()->Run([](Status& s) {
+    s.IncrementNumLocalPosts();
+    s.increment_filechanged(Status::file_change_posts);
+  });
+  sysoplog(fmt::format("+ '{}' posted on {}", title, sub.name));
+  return true;
+}
+
 void post(const PostData& post_data) {
   if (!iscan(a()->current_user_sub_num())) {
     bout.outstr("\r\n|#6A file required is in use by another instance. Try again later.\r\n");
@@ -189,8 +242,6 @@ void post(const PostData& post_data) {
   }
 
   MessageEditorData data(a()->user()->name_and_number());
-  messagerec m{};
-  m.storage_type = static_cast<unsigned char>(a()->current_sub().storage_type);
   data.anonymous_flag = a()->subs().sub(a()->sess().GetCurrentReadMessageArea()).anony & 0x0f;
   if (data.anonymous_flag == 0 && a()->config()->sl(a()->sess().effective_sl()).ability & ability_post_anony) {
     data.anonymous_flag = anony_enable_anony;
@@ -229,7 +280,6 @@ void post(const PostData& post_data) {
   data.need_title = true;
 
   if (!inmsg(data)) {
-    m.stored_as = 0xffffffff;
     return;
   }
 
@@ -247,71 +297,10 @@ void post(const PostData& post_data) {
       }
     }
   }
-  if (!savefile(data.text, &m, data.aux)) {
-    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+  if (!add_new_post(data.title, data.text, static_cast<uint8_t>(data.anonymous_flag),
+                    !post_data.reply_to.title.empty())) {
     return;
   }
-
-  postrec p{};
-  memset(&p, 0, sizeof(postrec));
-  to_char_array(p.title, data.title);
-  p.anony = static_cast<unsigned char>(data.anonymous_flag);
-  p.msg = m;
-  p.ownersys = 0;
-  p.owneruser = static_cast<uint16_t>(a()->sess().user_num());
-  a()->status_manager()->Run([&](Status& s) { p.qscan = s.next_qscanptr(); });
-  p.daten = daten_t_now();
-  p.status = 0;
-  if (a()->user()->restrict_validate()) {
-    p.status |= status_unvalidated;
-  }
-
-  open_sub(true);
-
-  if (!a()->current_sub().nets.empty() && a()->current_sub().anony & anony_val_net &&
-      (!lcs() || !post_data.reply_to.title.empty())) {
-    p.status |= status_pending_net;
-    auto dm = true;
-    for (auto i = a()->GetNumMessagesInCurrentMessageArea();
-         i >= 1 && i > a()->GetNumMessagesInCurrentMessageArea() - 28; i--) {
-      if (get_post(i)->status & status_pending_net) {
-        dm = false;
-        break;
-      }
-    }
-    if (dm) {
-      // Only SSM if this is the one and only pending networking message.
-      ssm(1) << "Unvalidated net posts on " << a()->current_sub().name << ".";
-    }
-  }
-  if (a()->GetNumMessagesInCurrentMessageArea() >= a()->current_sub().maxmsgs) {
-    int i = 1;
-    int dm = 0;
-    while (i <= a()->GetNumMessagesInCurrentMessageArea()) {
-      auto* pp = get_post(i);
-      if (!pp) {
-        break;
-      }
-      if ((pp->status & status_no_delete) == 0 ||
-          pp->msg.storage_type != a()->current_sub().storage_type) {
-        dm = i;
-        break;
-      }
-      ++i;
-    }
-    if (dm == 0) {
-      dm = 1;
-    }
-    delete_message(dm);
-  }
-  add_post(&p);
-
-  a()->user()->messages_posted(a()->user()->messages_posted() + 1);
-  a()->user()->posts_today(a()->user()->posts_today() + 1);
-  a()->status_manager()->Run([](Status& s) {
-    s.increment_msgs_today();
-    s.IncrementNumLocalPosts();
-  });
 
   if (a()->HasConfigFlag(OP_FLAGS_POSTTIME_COMPENSATE)) {
     const auto end_time = DateTime::now().to_system_clock();
@@ -322,17 +311,8 @@ void post(const PostData& post_data) {
     }
     a()->user()->add_extratime(diff_time);
   }
-  close_sub();
-
   a()->UpdateTopScreen();
-  sysoplog(fmt::format("+ '{}' posted on {}", p.title, a()->current_sub().name));
   bout.print("Posted on {}\r\n", a()->current_sub().name);
-  if (!a()->current_sub().nets.empty()) {
-    a()->user()->posts_net(a()->user()->posts_net() + 1);
-    if (!(p.status & status_pending_net)) {
-      send_net_post(&p, a()->current_sub());
-    }
-  }
 }
 
 void add_ftn_msgid(const wwiv::sdk::Config& config, const FidoAddress& addr, const std::string& msgid,

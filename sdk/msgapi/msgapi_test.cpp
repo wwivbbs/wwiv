@@ -589,6 +589,32 @@ TEST_F(MsgApiTest, DeleteExcess_NoLimit) {
   EXPECT_EQ(2, area->number_of_messages());
 }
 
+// When every message is locked, a new one takes the place of the oldest. Only that one is deleted,
+// even if the sub has more messages than Max Msgs.
+TEST_F(MsgApiTest, DeleteExcess_AllLocked) {
+  MessageApiOptions options;
+  options.overflow_strategy = OverflowStrategy::delete_all;
+  api = std::make_unique<WWIVMessageApi>(options, helper.config(), std::vector<net::Network>{},
+                                         new NullLastReadImpl());
+  subboard_t sub{};
+  sub.filename = "a1";
+  sub.storage_type = 2;
+  sub.maxmsgs = 50;
+  ASSERT_TRUE(api->Create(sub, -1));
+  auto area = api->Open(sub, -1);
+  for (const auto* title : {"One", "Two", "Three"}) {
+    auto m = CreateMessage(*area, 1, "From", title, "Text\r\n");
+    m.header().set_locked(true);
+    ASSERT_TRUE(area->AddMessage(m, {}));
+  }
+  area->set_max_messages(1);
+  auto m = CreateMessage(*area, 1, "From", "Four", "Text\r\n");
+  ASSERT_TRUE(area->AddMessage(m, {}));
+  ASSERT_EQ(3, area->number_of_messages());
+  EXPECT_EQ("Two", area->ReadMessageHeader(1)->title());
+  EXPECT_EQ("Four", area->ReadMessageHeader(3)->title());
+}
+
 // User 0 is everyone without a user number, so it can't identify a post.
 TEST_F(MsgApiTest, Exists_UserZero) {
   subboard_t sub{};

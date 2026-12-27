@@ -31,6 +31,9 @@ namespace wwiv::bbs::qwk {
 void qwk_inmsg(const char* text, messagerec* m1, const std::string& aux, const std::string& name,
                const core::DateTime& dt);
 
+// Posts text on sub (a position in the list of all subs), after asking if that's correct.
+void qwk_post_text(std::string text, const std::string& to, const std::string& title, int sub);
+
 void upload_reply_packet();
 
 

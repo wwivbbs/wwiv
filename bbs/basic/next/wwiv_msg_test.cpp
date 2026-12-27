@@ -177,6 +177,7 @@ protected:
     helper.SetUp();
     helper.config().scripting_enabled(true);
     ASSERT_TRUE(helper.files().Mkdir("msgs"));
+    helper.CreateStatusFile();
     a()->init_status_and_instances_for_test();
 
     MessageApiOptions options;
@@ -706,14 +707,7 @@ TEST_F(BbsMessageBaseTest, CanPost) {
 // takes its credit back.
 TEST_F(BbsMessageBaseTest, PostedAndDeleted) {
   const auto sub = AddSub("general", 2, true);
-  {
-    // The status manager updates status.dat; the test BBS has none.
-    DataFile<statusrec_t> status(FilePath(helper.config().datadir(), STATUS_DAT),
-                                 File::modeBinary | File::modeReadWrite | File::modeCreateFile);
-    ASSERT_TRUE(status);
-    statusrec_t s{};
-    ASSERT_TRUE(status.Write(0, &s));
-  }
+  helper.CreateStatusFile();
   a()->init_status_and_instances_for_test();
   auto& u = *helper.user();
   u.messages_posted(5);

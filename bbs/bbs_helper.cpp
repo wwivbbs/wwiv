@@ -20,9 +20,15 @@
 
 #include "bbs/application.h"
 #include "bbs/bbs.h"
+#include "core/datafile.h"
+#include "core/file.h"
+#include "sdk/config.h"
+#include "sdk/filenames.h"
 #include "sdk/menus/menu_set.h"
+#include "sdk/vardec.h"
 
 #include <memory>
+#include <stdexcept>
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
@@ -37,6 +43,17 @@ BbsHelper::BbsHelper() : CommonHelper(42) {
 
 void BbsHelper::SetUp() {
   CommonHelper::SetUp();
+}
+
+void BbsHelper::CreateStatusFile() const {
+  statusrec_t status{};
+  // 0 isn't a valid qscan.
+  status.qscanptr = 2;
+  DataFile<statusrec_t> f(FilePath(config().datadir(), STATUS_DAT),
+                          File::modeBinary | File::modeCreateFile | File::modeReadWrite);
+  if (!f || !f.Write(0, &status)) {
+    throw std::runtime_error("failed to create status.dat");
+  }
 }
 
 Config& BbsHelper::config() const {

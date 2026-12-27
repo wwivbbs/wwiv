@@ -29,7 +29,6 @@
 #include "bbs/execexternal.h"
 #include "bbs/message_file.h"
 #include "bbs/msgbase1.h"
-#include "bbs/shortmsg.h"
 #include "bbs/sr.h"
 #include "bbs/stuffin.h"
 #include "bbs/subacc.h"
@@ -102,12 +101,8 @@ static std::filesystem::path ready_reply_packet(const std::string& packet_name, 
   return FilePath(a()->sess().dirs().qwk_directory(), fn.name); 
 }
 
-static void qwk_post_text(std::string text, const std::string& to, const std::string& title,
-                          int sub) {
-  messagerec m{};
-  postrec p{};
-
-  int dm, done = 0, pass = 0;
+void qwk_post_text(std::string text, const std::string& to, const std::string& title, int sub) {
+  int done = 0, pass = 0;
   slrec ss{};
 
   while (!done && !a()->sess().hangup()) {
@@ -189,8 +184,6 @@ static void qwk_post_text(std::string text, const std::string& to, const std::st
       continue;
     }
 
-    m.storage_type = static_cast<uint8_t>(a()->current_sub().storage_type);
-
     if (!a()->current_sub().nets.empty()) {
       xa &= (anony_real_name);
 
@@ -237,103 +230,10 @@ static void qwk_post_text(std::string text, const std::string& to, const std::st
     const auto buf = fmt::sprintf("%c0FidoAddr: %s\r\n", CD, to);
     text = StrCat(buf, text);
   }
-  qwk_inmsg(text.c_str(), &m, a()->current_sub().filename, user_name, DateTime::now());
-
-  if (m.stored_as != 0xffffffff) {
-    while (!a()->sess().hangup()) {
-      const int f = qwk_iscan_literal(a()->sess().GetCurrentReadMessageArea());
-
-      if (f == -1) {
-        bout.nl();
-        bout.outstr("MSG file is busy on another instance, try again?");
-        if (!bin.noyes()) {
-          return;
-        }
-      } else {
-        break;
-      }
-    }
-
-    // Anonymous
-    uint8_t an = 0;
-    if (an) {
-      bout.outstr("|#5Anonymous?");
-      an = bin.yesno() ? 1 : 0;
-    }
-    bout.nl();
-
-    to_char_array(p.title, title);
-    p.anony = an;
-    p.msg = m;
-    p.ownersys = 0;
-    p.owneruser = static_cast<uint16_t>(a()->sess().user_num());
-    {
-      a()->status_manager()->Run([&](Status& s) { p.qscan = s.next_qscanptr(); });
-    }
-    p.daten = daten_t_now();
-    if (a()->user()->restrict_validate()) {
-      p.status = status_unvalidated;
-    } else {
-      p.status = 0;
-    }
-
-    open_sub(true);
-
-    if (!a()->current_sub().nets.empty() && a()->current_sub().anony & anony_val_net &&
-        (!lcs() || !a()->sess().irt().empty())) {
-      p.status |= status_pending_net;
-      dm = 1;
-
-      for (auto i = a()->GetNumMessagesInCurrentMessageArea();
-           (i >= 1) && (i > (a()->GetNumMessagesInCurrentMessageArea() - 28)); i--) {
-        if (get_post(i)->status & status_pending_net) {
-          dm = 0;
-          break;
-        }
-      }
-      if (dm) {
-        ssm(1) << "Unvalidated net posts on " << a()->current_sub().name << ".";
-      }
-    }
-
-    if (a()->GetNumMessagesInCurrentMessageArea() >= a()->current_sub().maxmsgs) {
-      int i = 1;
-      dm = 0;
-      while (dm == 0 && i <= a()->GetNumMessagesInCurrentMessageArea() && !a()->sess().hangup()) {
-        if ((get_post(i)->status & status_no_delete) == 0) {
-          dm = i;
-        }
-        ++i;
-      }
-      if (dm == 0) {
-        dm = 1;
-      }
-      delete_message(dm);
-    }
-
-    add_post(&p);
-
-    ++a()->user()->data.msgpost;
-    ++a()->user()->data.posttoday;
-
-    a()->status_manager()->Run([](Status& s) {
-      s.IncrementNumLocalPosts();
-      s.increment_msgs_today();
-    });
-
-    close_sub();
-
-    sysoplog(fmt::format("+ '{}' posted on '{}'", p.title, a()->current_sub().name));
-
-    if (!a()->current_sub().nets.empty()) {
-      ++a()->user()->data.postnet;
-      if (!(p.status & status_pending_net)) {
-        send_net_post(&p, a()->current_sub());
-      }
-    }
-  }
+  const auto now = daten_to_wwivnet_time(daten_t_now());
+  (void)add_new_post(title, StrCat(user_name, "\r\n", now, "\r\n", text, "\r\n"), 0,
+                     !a()->sess().irt().empty());
 }
-
 
 static void process_reply_dat(const std::string& name) {
   qwk_record qwk{};

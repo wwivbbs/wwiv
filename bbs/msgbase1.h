@@ -54,6 +54,10 @@ public:
 };
 
 void send_net_post(postrec* p, const wwiv::sdk::subboard_t& sub);
+// Adds a new post by the user to the current sub, and sends it on the sub's networks. text is what
+// inmsg makes: the author, the date and then the message, on lines of their own.
+[[nodiscard]] bool add_new_post(const std::string& title, const std::string& text, uint8_t anony,
+                                bool is_reply);
 void post(const PostData& data);
 void add_ftn_msgid(const wwiv::sdk::Config& config, const wwiv::sdk::fido::FidoAddress& addr, const std::string& msgid,
                    wwiv::common::MessageEditorData* data);

@@ -698,6 +698,31 @@ NetPacket create_packet_from_wwiv_message(const wwiv::sdk::msgapi::Message& m,
   return p;
 }
 
+std::string change_system_number(const std::string& name, uint16_t sysnum) {
+  const auto at = name.rfind('@');
+  if (at == std::string::npos) {
+    // A name with no system number, like "SYSOP #1".
+    return name;
+  }
+  const auto rest = name.find_first_not_of("0123456789", at + 1);
+  return StrCat(name.substr(0, at + 1), std::to_string(sysnum),
+                rest == std::string::npos ? "" : name.substr(rest));
+}
+
+// Changes the system number in the sender's name of a post.
+static std::string change_sender_system_number(const std::string& text, uint16_t sysnum) {
+  // text is subtype<0>title<0>sender<CRLF>date<crlf>body
+  auto start = text.find('\0');
+  start = start == std::string::npos ? start : text.find('\0', start + 1);
+  const auto end = start == std::string::npos ? start : text.find('\r', start + 1);
+  if (end == std::string::npos) {
+    return text;
+  }
+  ++start;
+  return StrCat(text.substr(0, start),
+                change_system_number(text.substr(start, end - start), sysnum), text.substr(end));
+}
+
 static std::string change_subtype_to(const std::string& org_text, const std::string& new_subtype) {
   auto iter = org_text.begin();
   auto subtype = get_message_field(org_text, iter, {'\0', '\r', '\n'}, 80);
@@ -771,16 +796,16 @@ bool send_post_to_subscribers(const std::vector<Network>& nets, int original_net
     }
     // If the subtype has changed, then change the subtype in the
     // NetPacket text.
-    const auto text = subnet.stype == original_subtype
-                        ? template_packet.text()
-                        : change_subtype_to(template_packet.text(), subnet.stype);
-    if (subnet.stype != original_subtype) {
-      // we also have to update the nh.length to reflect this change.
-      // TODO(rushfan): Really need higher level interface to manipulating
-      // WWIVnet NetPackets...
-      h.length -= stl::size_as<uint32_t>(original_subtype);
-      h.length += stl::size_as<uint32_t>(subnet.stype);
+    auto text = subnet.stype == original_subtype
+                    ? template_packet.text()
+                    : change_subtype_to(template_packet.text(), subnet.stype);
+    if (are_we_gating && template_packet.nh.fromsys == 0) {
+      // The name of a user of this BBS has our system number on the first network.
+      text = change_sender_system_number(text, current_net.sysnum);
     }
+    // TODO(rushfan): Really need higher level interface to manipulating
+    // WWIVnet NetPackets...
+    h.length = stl::size_as<uint32_t>(text);
     if (current_net.type == network_type_t::ftn) {
       h.tosys = FTN_FAKE_OUTBOUND_NODE;
       VLOG(1) << "current network is FTN";

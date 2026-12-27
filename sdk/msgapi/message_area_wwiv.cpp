@@ -263,9 +263,8 @@ std::optional<MessageText> WWIVMessageArea::ReadMessageText(int message_number) 
   return msg->text();
 }
 
-static uint32_t next_qscan_value_and_increment_post(const std::filesystem::path& bbsdir) {
+static uint32_t next_qscan_value_and_increment_post(const Config& config) {
   statusrec_t statusrec{};
-  const Config config(bbsdir);
   if (!config.IsInitialized()) {
     LOG(ERROR) << "Unable to load CONFIG.DAT.";
     return 1;
@@ -309,13 +308,15 @@ int WWIVMessageArea::DeleteExcess() {
       LOG(INFO) << "overflow_strategy is delete_one.";
       done = true;
     }
-    if (const auto num = number_of_messages(); num <= max_messages()) {
+    const auto num = number_of_messages();
+    if (num <= max_messages()) {
       VLOG(1) << "No overflow messages. " << num << " <= " << max_messages();
       return result;
     }
     int i = 1;
     int dm = 0;
-    while (i <= number_of_messages()) {
+    // Never delete the last one, since it's the new message.
+    while (i < num) {
       const auto pp = ReadMessageHeader(i);
       if (!pp) {
         break;
@@ -327,8 +328,14 @@ int WWIVMessageArea::DeleteExcess() {
       ++i;
     }
     if (dm == 0) {
-      LOG(INFO) << "DeleteExcess: No message to delete.";
-      return result;
+      // They're all locked. Make room for the new message like WWIV 4.x: by deleting the oldest
+      // one anyway, but only one, even if there are more to delete.
+      if (result > 0) {
+        return result;
+      }
+      LOG(INFO) << "DeleteExcess: All messages are locked; deleting the oldest one.";
+      dm = 1;
+      done = true;
     }
     if (!DeleteMessage(dm)) {
       LOG(WARNING) << "DeleteExcess: Failed to delete message #" << dm;
@@ -413,7 +420,7 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
     LOG(ERROR) << "Can't add a post to " << sub_.filename << ": it's locked only to read.";
     return false;
   }
-  if (options.send_post_to_network && has_network_post_limit()) {
+  if (options.send_post_to_network && !options.truncate_network_post && has_network_post_limit()) {
     if (const auto length = network_post_length(message, options);
         length > kMaxNetworkPostLength) {
       LOG(ERROR) << "Post '" << message.header().title() << "' is " << length
@@ -433,7 +440,7 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
   if (p.qscan == 0) {
     // new message.
     VLOG(3) << "AddMessage needs a qscan";
-    p.qscan = next_qscan_value_and_increment_post(api_->root_directory());
+    p.qscan = next_qscan_value_and_increment_post(wwiv_api_->config());
     if (p.qscan == 0) {
       LOG(ERROR) << "Failed to get qscan value!";
       return false;

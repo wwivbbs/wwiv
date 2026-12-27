@@ -83,6 +83,13 @@ struct MessageAreaOptions {
   bool skip_network_validation{false};
 
   /**
+   * Add a post that's too long for a WWIVnet network, instead of refusing it.
+   * It's kept whole here, and cut to fit where it's sent.  Only used when
+   * send_post_to_network is true.
+   */
+  bool truncate_network_post{false};
+
+  /**
    * Should a RE and BY line be added automatically.  Note tht this
    * will only happen if there is no FTN network for the sub, since
    * the FidoAddr kludge is added in that case instead.
@@ -136,7 +143,7 @@ public:
   /**
    * Adds a message. Returns false, saving nothing, for a new post for the
    * network (send_post_to_network) that's too long for a WWIVnet network the
-   * sub is on; see network_post_length.
+   * sub is on, unless truncate_network_post is set; see network_post_length.
    */
   [[nodiscard]] virtual bool AddMessage(Message& message, const MessageAreaOptions& options) = 0;
   /**
