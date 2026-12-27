@@ -168,7 +168,9 @@ bool add_new_post(const std::string& title, const std::string& text, uint8_t ano
   const auto& sub = a()->current_sub();
   auto& user = *a()->user();
 
-  // The SDK adds its own author and date lines, and ends the text.
+  // text is what inmsg makes for a .dat file: AUTHOR<crlf>DATE<crlf>MESSAGE<ctrl-z>. AddMessage
+  // writes the author, the date and the ctrl-z itself, so take them off, or the post would have
+  // them twice.
   const auto author_end = text.find("\r\n");
   const auto date_end =
       author_end == std::string::npos ? author_end : text.find("\r\n", author_end + 2);
