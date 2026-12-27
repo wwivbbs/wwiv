@@ -112,6 +112,10 @@ void TestIO::push_local_keys(const std::string& keys) {
   static_cast<TestLocalIO*>(local_io_)->keys += keys;
 }
 
+void TestIO::before_next_local_key(std::function<void()> fn) {
+  static_cast<TestLocalIO*>(local_io_)->before_next_key = std::move(fn);
+}
+
 void TestIO::push_remote_keys(const std::string& keys) {
   static_cast<TestRemoteIO*>(remote_io_)->keys += keys;
 }

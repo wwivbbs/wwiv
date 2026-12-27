@@ -34,7 +34,9 @@
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 
+#include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 
 using namespace wwiv::core;
@@ -49,6 +51,11 @@ using namespace wwiv::strings;
 
 static std::unique_ptr<File> fileSub; // File object for '.sub' file
 static char subdat_fn[MAX_PATH];      // filename of .sub file
+
+// The post get_post read last and its number, or 0 if none has been read since the sub was
+// opened by iscan1. resynch uses it to find that post again.
+static postrec last_post;
+static int last_post_num{0};
 
 using namespace wwiv::core;
 using namespace wwiv::stl;
@@ -146,7 +153,7 @@ bool iscan1(int sub_index) {
 
   // set sub
   a()->sess().SetCurrentReadMessageArea(sub_index);
-  a()->subchg = 0;
+  last_post_num = 0;
 
   // read in first rec, specifying # posts
   fileSub->Seek(0L, File::Whence::begin);
@@ -182,14 +189,14 @@ postrec* get_post(int mn) {
     need_close = true;
   }
   // read in post
-  static postrec p;
   fileSub->Seek(mn * sizeof(postrec), File::Whence::begin);
-  fileSub->Read(&p, sizeof(postrec));
+  fileSub->Read(&last_post, sizeof(postrec));
+  last_post_num = mn;
 
   if (need_close) {
     close_sub();
   }
-  return &p;
+  return &last_post;
 }
 
 void write_post(int mn, postrec* pp) {
@@ -238,9 +245,6 @@ void add_post(postrec* pp) {
   // add the new post
   fileSub->Seek(a()->GetNumMessagesInCurrentMessageArea() * sizeof(postrec), File::Whence::begin);
   fileSub->Write(pp, sizeof(postrec));
-
-  // we've modified the sub
-  a()->subchg = 0;
 
   if (need_close) {
     close_sub();
@@ -291,9 +295,10 @@ void delete_message(int mn) {
         fileSub->Seek(0L, File::Whence::begin);
         fileSub->Write(&p, sizeof(postrec));
         free(buffer);
+        // The last post read may be gone or have a new number, so resynch can't look for it.
+        last_post_num = 0;
 
-        // The other nodes must find their place again, even if the post had no text for
-        // remove_link to free.
+        // Record that the posts changed, even if this one had no text for remove_link to free.
         a()->status_manager()->Run(
             [](Status& s) { s.increment_filechanged(Status::file_change_posts); });
       }
@@ -305,53 +310,84 @@ void delete_message(int mn) {
   }
 }
 
-static bool IsSamePost(postrec* p1, postrec* p2) {
+static bool IsSamePost(const postrec* p1, const postrec* p2) {
   return p1 && p2 && p1->daten == p2->daten && p1->qscan == p2->qscan &&
          p1->ownersys == p2->ownersys && p1->owneruser == p2->owneruser &&
          IsEquals(p1->title, p2->title);
 }
 
-void resynch(int* msgnum, postrec* pp) {
-  postrec p, *pp1;
+// Updates the number of posts in the current sub, which another node may have changed.
+static void reload_num_messages() {
+  const auto need_close = !fileSub;
+  if (need_close && !open_sub(false)) {
+    close_sub();
+    return;
+  }
+  postrec p{};
+  fileSub->Seek(0L, File::Whence::begin);
+  fileSub->Read(&p, sizeof(postrec));
+  a()->SetNumMessagesInCurrentMessageArea(p.owneruser);
+  if (need_close) {
+    close_sub();
+  }
+}
+
+bool resynch(int* msgnum, const postrec* pp) {
+  std::optional<postrec> post;
   if (pp) {
-    p = *pp;
-  } else {
-    pp1 = get_post(*msgnum);
-    if (!pp1) {
-      return;
-    }
-    p = *pp1;
+    post = *pp;
+  } else if (*msgnum == last_post_num) {
+    post = last_post;
   }
 
   a()->status_manager()->reload_status();
+  reload_num_messages();
 
-  if (a()->subchg || pp) {
-    pp1 = get_post(*msgnum);
-    if (IsSamePost(pp1, &p)) {
-      return;
-    } else if (!pp1 || (p.qscan < pp1->qscan)) {
-      if (*msgnum > a()->GetNumMessagesInCurrentMessageArea()) {
-        *msgnum = a()->GetNumMessagesInCurrentMessageArea() + 1;
+  const auto num_messages = a()->GetNumMessagesInCurrentMessageArea();
+  const auto in_range = *msgnum <= num_messages;
+  *msgnum = std::min(*msgnum, num_messages);
+  if (num_messages < 1) {
+    // The last post read is gone, so don't look for it once there are new posts.
+    last_post_num = 0;
+  }
+  if (*msgnum < 1) {
+    return false;
+  }
+  if (!post) {
+    // The post at msgnum hasn't been read, so there's nothing to look for.
+    return in_range;
+  }
+
+  const auto* cur = get_post(*msgnum);
+  if (!cur) {
+    return false;
+  }
+  if (IsSamePost(cur, &*post)) {
+    return true;
+  }
+  if (post->qscan < cur->qscan) {
+    while (--*msgnum > 0) {
+      cur = get_post(*msgnum);
+      if (IsSamePost(cur, &*post)) {
+        return true;
       }
-      for (int i = *msgnum - 1; i > 0; i--) {
-        pp1 = get_post(i);
-        if (IsSamePost(&p, pp1) || (p.qscan >= pp1->qscan)) {
-          *msgnum = i;
-          return;
-        }
+      if (post->qscan >= cur->qscan) {
+        return false;
       }
-      *msgnum = 0;
-    } else {
-      for (int i = *msgnum + 1; i <= a()->GetNumMessagesInCurrentMessageArea(); i++) {
-        pp1 = get_post(i);
-        if (IsSamePost(&p, pp1) || (p.qscan <= pp1->qscan)) {
-          *msgnum = i;
-          return;
-        }
-      }
-      *msgnum = a()->GetNumMessagesInCurrentMessageArea();
+    }
+    return false;
+  }
+  while (++*msgnum <= num_messages) {
+    cur = get_post(*msgnum);
+    if (IsSamePost(cur, &*post)) {
+      return true;
+    }
+    if (post->qscan <= cur->qscan) {
+      return false;
     }
   }
+  *msgnum = num_messages;
+  return false;
 }
 
 bool delete_post(int* msgnum, const postrec& p) {
@@ -359,9 +395,7 @@ bool delete_post(int* msgnum, const postrec& p) {
     close_sub();
     return false;
   }
-  auto post = p;
-  resynch(msgnum, &post);
-  const auto found = IsSamePost(get_post(*msgnum), &post);
+  const auto found = resynch(msgnum, &p);
   if (found) {
     delete_message(*msgnum);
   }
