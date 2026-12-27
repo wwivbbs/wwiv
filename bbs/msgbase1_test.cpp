@@ -440,6 +440,7 @@ TEST_F(PostTest, Moved) {
   a()->init_conferences_for_test();
   auto msg_num = 1;
   ASSERT_STREQ("Hello", get_post(msg_num)->title);
+  const auto before = a()->status_manager()->get_status();
   helper.io()->push_local_keys("1N");
   HandleMessageMove(msg_num);
 
@@ -453,6 +454,10 @@ TEST_F(PostTest, Moved) {
   EXPECT_EQ(p.status, moved.status);
   EXPECT_EQ(1, moved.network.network_msg.net_number);
   EXPECT_GT(moved.qscan, p.qscan);
+  // It isn't a new post, so it isn't in today's counts.
+  const auto after = a()->status_manager()->get_status();
+  EXPECT_EQ(before->msgs_today(), after->msgs_today());
+  EXPECT_EQ(before->localposts(), after->localposts());
   const auto packets = sent(0);
   ASSERT_EQ(2u, packets.size());
   EXPECT_EQ("TA\0Hello\0``JOE`` #1@5.NetB"s + text.substr(text.find("\r\n")),

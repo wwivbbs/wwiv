@@ -707,7 +707,8 @@ void HandleMessageMove(int& msg_num) {
       const auto original_subnum = a()->sess().GetCurrentReadMessageArea();
       close_sub();
       const auto opened = iscan(temp_sub_num) && open_sub(true);
-      p2.qscan = 0;
+      // A new qscan pointer from here, since AddMessage would count it as a new post today.
+      a()->status_manager()->Run([&](Status& s) { p2.qscan = s.next_qscanptr(); });
       p2.status &= ~status_pending_net;
       MessageAreaOptions options;
       // Moving a post within its own sub doesn't add one, so nothing needs to make room.
