@@ -56,7 +56,7 @@ static constexpr std::size_t kMaxAreaTagLength = 60;
 // empty string if conference.json is missing or has no directory conferences.
 static std::string load_dir_conference_keys(const std::filesystem::path& datadir) {
   conference_file_t c{};
-  const auto path = FilePath(datadir, "conference.json");
+  const auto path = wwiv::core::FilePath(datadir, "conference.json");
   JsonFile f(path, "conf", c, 1);
   if (!f.Load() || c.dirs.empty()) {
     return {};
@@ -256,8 +256,8 @@ static std::optional<std::string> unique_filename(const Dirs& dirs,
       return true;
     }
     // Leftover database files from a deleted directory must not be reused.
-    return File::Exists(FilePath(datadir, StrCat(fn, ".dir"))) ||
-           File::Exists(FilePath(datadir, StrCat(fn, ".ext")));
+    return File::Exists(wwiv::core::FilePath(datadir, StrCat(fn, ".dir"))) ||
+           File::Exists(wwiv::core::FilePath(datadir, StrCat(fn, ".ext")));
   };
   if (!in_use(base)) {
     return base;
@@ -415,7 +415,7 @@ std::optional<directory_t> AutoAddFileAreaForTic(Dirs& dirs, const Tic& tic,
   // Acquire a lock in datadir shared across all networks, then reload dirs.json
   // under it so concurrent networkt runs do not clobber each other's additions.
   // Construct the SemaphoreFile directly (no move) so its fd is closed once.
-  const auto lock_path = FilePath(datadir, "dirs.lck");
+  const auto lock_path = wwiv::core::FilePath(datadir, "dirs.lck");
   try {
     const auto lock = SemaphoreFile::try_acquire(lock_path, "networkt", settings.lock_timeout);
     (void)lock;

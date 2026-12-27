@@ -77,7 +77,7 @@ protected:
     for (const auto k : keys) {
       cf.dirs.insert(conference_t{wwiv::sdk::key_t(k), std::string("Conf ") + k, ""});
     }
-    JsonFile f(FilePath(data_, "conference.json"), "conf", cf, 1);
+    JsonFile f(wwiv::core::FilePath(data_, "conference.json"), "conf", cf, 1);
     ASSERT_TRUE(f.Save());
   }
 
@@ -512,7 +512,7 @@ TEST_F(TicAutoAddTest, AutoAdd_ReloadsDirsUnderLockPreservingConcurrentAdd) {
 }
 
 TEST_F(TicAutoAddTest, AutoAdd_FailsWhenDirsJsonCorruptWithoutOverwriting) {
-  const auto dirs_json = FilePath(data_, DIRS_JSON);
+  const auto dirs_json = wwiv::core::FilePath(data_, DIRS_JSON);
   helper_.CreateTempFile("data/dirs.json", "{corrupt");
 
   const auto o = AutoAddFileAreaForTic(*dirs_, MakeTic("DOORS"), net_, data_, EnabledSettings());
@@ -521,7 +521,7 @@ TEST_F(TicAutoAddTest, AutoAdd_FailsWhenDirsJsonCorruptWithoutOverwriting) {
 }
 
 TEST_F(TicAutoAddTest, AutoAdd_FailsWhenDirsLockHeld) {
-  const auto lock = SemaphoreFile::try_acquire(FilePath(data_, "dirs.lck"), "other",
+  const auto lock = SemaphoreFile::try_acquire(wwiv::core::FilePath(data_, "dirs.lck"), "other",
                                                std::chrono::seconds(1));
   auto s = EnabledSettings();
   s.lock_timeout = std::chrono::milliseconds(50);
