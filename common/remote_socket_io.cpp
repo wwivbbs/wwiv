@@ -144,10 +144,10 @@ unsigned int RemoteSocketIO::put(unsigned char ch) {
     return 0;
   }
 
-  // One byte, or an escaped IAC (FF FF). Not strlen: a NUL is data too
+  // One byte, or an escaped Telnet IAC (FF FF). Not strlen: a NUL is data too
   // (Ymodem's block 0, binary files).
   const unsigned char buffer[2] = {ch, ch};
-  const int len = ch == TELNET_OPTION_IAC ? 2 : 1;
+  const int len = telnet_ && ch == TELNET_OPTION_IAC ? 2 : 1;
   const auto num_sent = send(socket_, reinterpret_cast<const char*>(buffer), len, 0);
   if (num_sent == SOCKET_ERROR) {
     return 0;
@@ -224,7 +224,7 @@ unsigned int RemoteSocketIO::write(const char* buffer, unsigned int count, bool 
   memset(tmp_buffer.get(), 0, count * 2 + 100);
   int nCount = count;
 
-  if (no_translation || !memchr(buffer, CHAR_TELNET_OPTION_IAC, count)) {
+  if (!telnet_ || no_translation || !memchr(buffer, CHAR_TELNET_OPTION_IAC, count)) {
     memcpy(tmp_buffer.get(), buffer, count);
   } else {
     // If there is a #255 then escape the #255's
@@ -387,6 +387,7 @@ void RemoteSocketIO::InboundTelnetProc() {
 }
 
 void RemoteSocketIO::set_binary_mode(bool b) {
+  std::lock_guard<std::mutex> lock(mu_);
   binary_mode_ = b;
   skip_next_ = false;
 }
@@ -482,7 +483,7 @@ void RemoteSocketIO::AddStringToInputBuffer(int start, int end, const char* buff
   if (binary_mode()) {
     for (auto i = start; i < end; i++) {
       const uint8_t c = buffer[i];
-      if (skip_next_ && c == 0xff) {
+      if (telnet_ && skip_next_ && c == 0xff) {
         skip_next_ = false;
         continue;
       }
@@ -498,7 +499,7 @@ void RemoteSocketIO::AddStringToInputBuffer(int start, int end, const char* buff
     return;
   }
   for (auto i = start; i < end; i++) {
-    if (static_cast<unsigned char>(buffer[i]) == 255) {
+    if (telnet_ && static_cast<unsigned char>(buffer[i]) == 255) {
       if ((i + 1) < end && static_cast<unsigned char>(buffer[i + 1]) == 255) {
         queue_.push_back(buffer[i + 1]);
         i++;
