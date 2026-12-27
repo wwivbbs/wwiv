@@ -32,7 +32,8 @@ void build_qwk_packet();
 void qwk_gather_sub(uint16_t bn, qwk_state *qwk_info);
 void qwk_start_read(int msgnum, qwk_state *qwk_info);
 void make_pre_qwk(int msgnum, qwk_state *qwk_info);
-void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info);
+// Returns false if the message, or part of it, isn't in the packet.
+bool put_in_qwk(postrec* m1, const char* fn, int msgnum, qwk_state* qwk_info);
 void qwk_nscan();
 void finish_qwk(qwk_state *qwk_info);
 

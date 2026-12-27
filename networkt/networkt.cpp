@@ -122,7 +122,16 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
     const auto src = FilePath(ftn_directories.tic_dir(), t.file);
     // f.name is the name of the TIC file
     const auto tic = FilePath(ftn_directories.tic_dir(), f.name);
-    files::FileName fn(t.file);
+    const auto ofn = files::FindFileNameForTic(*fa, d.path, t.file);
+    if (!ofn) {
+      // Keep the TIC file so the file is retried on the next run.
+      LOG(ERROR) << "No unused 8.3 name for: " << t.file << " in file area: " << d.filename;
+      continue;
+    }
+    const auto& fn = ofn.value();
+    if (const auto line = files::TicOriginalNameLine(t.file); !line.empty()) {
+      t.ldesc.push_back(line);
+    }
     auto op = fa->FindFile(fn);
     files::FileRecord r;
     r.set_filename(fn);

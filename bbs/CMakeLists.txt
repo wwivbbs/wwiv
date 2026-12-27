@@ -19,6 +19,9 @@ add_library(
   bbsutl2.cpp
   chains.cpp
   chat.cpp
+  chat_config.cpp
+  chat_users.cpp
+  chat_view.cpp
   chnedit.cpp
   conf.cpp
   confutil.cpp
@@ -191,11 +194,14 @@ if (WWIV_WWIVBASIC)
   target_compile_definitions(bbs_lib PUBLIC WWIV_WWIVBASIC)
 endif()
 
-if (WWIV_SSH_CRYPTLIB AND NOT OS2) 
-  message(STATUS "WWIV_SSH_CRYPTLIB is ON")
-  target_sources(bbs_lib PRIVATE ssh.cpp)
+if (WWIV_SSH STREQUAL "cryptlib")
+  target_sources(bbs_lib PRIVATE ssh.cpp ssh_cryptlib.cpp)
   target_link_libraries(bbs_lib cryptlib)
-  target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH_CRYPTLIB)
+  target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH)
+elseif (WWIV_SSH STREQUAL "libssh")
+  target_sources(bbs_lib PRIVATE ssh.cpp ssh_libssh.cpp)
+  target_link_libraries(bbs_lib ssh)
+  target_compile_definitions(bbs_lib PRIVATE WWIV_HAS_SSH)
 endif()
 
 
@@ -207,7 +213,7 @@ target_link_libraries(bbs bbs_lib fmt::fmt-header-only)
 add_executable(msgcompare msgcompare_main.cpp)
 target_link_libraries(msgcompare bbs_lib fmt::fmt-header-only)
 set_max_warnings(msgcompare)
-if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+if (WWIV_SSH STREQUAL "cryptlib")
   # Copies cl32.dll next to bbs.exe on Windows.
   wwiv_copy_runtime_dlls(bbs)
   # msgcompare and bbs_tests are built into the same directory. vcpkg's
@@ -228,7 +234,9 @@ if (WWIV_BUILD_TESTS)
       bbs_macro_context_test.cpp
       attach_test.cpp
       batch_test.cpp
+      chat_fixture.cpp
       chat_test.cpp
+      chat_view_test.cpp
       bbslist_test.cpp
       bputs_test.cpp
       bputch_test.cpp
@@ -237,6 +245,7 @@ if (WWIV_BUILD_TESTS)
       dsz_test.cpp
       email_fixture.cpp
       email_test.cpp
+      filelist_test.cpp
       lilo_test.cpp
       hangup_signal_test.cpp
       input_test.cpp
@@ -315,7 +324,12 @@ if (WWIV_BUILD_TESTS)
       target_include_directories(bbs_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     endif()
 
-    if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+    if (WWIV_SSH STREQUAL "libssh")
+      # Uses libssh's client to call the BBS's SSH server.
+      target_sources(bbs_tests PRIVATE ssh_libssh_test.cpp)
+    endif()
+
+    if (WWIV_SSH STREQUAL "cryptlib")
       # Copies cl32.dll next to bbs_tests.exe on Windows, so the tests
       # can be discovered and run without copying it by hand.
       wwiv_copy_runtime_dlls(bbs_tests)
@@ -339,9 +353,9 @@ if (WWIV_BUILD_TESTS)
   target_link_libraries(bbs_tests core bbs_lib core_fixtures common_fixtures GTest::gtest)
   gtest_discover_tests(bbs_tests)
 
-  # End-to-end SSH test: OpenSSH client -> bbs -XS (cryptlib SSH server).
-  # Windows uses cryptlib's prebuilt DLL and has no ssh in this setup.
-  if (WWIV_SSH_CRYPTLIB AND NOT WIN32 AND NOT OS2)
+  # End-to-end SSH test: OpenSSH client -> bbs -XS (WWIV's SSH server).
+  # Windows has no ssh in this setup.
+  if (NOT WWIV_SSH STREQUAL "off" AND NOT WIN32)
     find_package(Python3 COMPONENTS Interpreter)
     if (Python3_Interpreter_FOUND)
       add_test(NAME ssh_logon_test

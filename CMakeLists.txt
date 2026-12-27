@@ -15,13 +15,32 @@ if(POLICY CMP0141)
   cmake_policy(SET CMP0141 NEW)
 endif()
 
+# SSH support in the BBS, and the library it uses:
+#   cryptlib: the deps/cryptlib submodule (see cmake/Cryptlib.cmake).
+#   libssh:   libssh and OpenSSL from vcpkg (the "libssh" feature in vcpkg.json).
+#   off:      no SSH.
+# This has to be decided before project() since that is when vcpkg installs the
+# packages from vcpkg.json. WWIV_SSH_CRYPTLIB=OFF is the old way to say "off".
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "OS2" OR (DEFINED WWIV_SSH_CRYPTLIB AND NOT WWIV_SSH_CRYPTLIB))
+  set(_wwiv_ssh_default "off")
+else()
+  set(_wwiv_ssh_default "cryptlib")
+endif()
+set(WWIV_SSH "${_wwiv_ssh_default}" CACHE STRING "SSH support in the BBS: cryptlib, libssh or off")
+set_property(CACHE WWIV_SSH PROPERTY STRINGS cryptlib libssh off)
+if(NOT WWIV_SSH MATCHES "^(cryptlib|libssh|off)$")
+  message(FATAL_ERROR "WWIV_SSH is \"${WWIV_SSH}\"; it must be cryptlib, libssh or off.")
+endif()
+
 # Required git submodules. Fail early with a useful message instead of a
 # confusing error later on.
 set(_wwiv_required_submodule_files
   "vcpkg/scripts/buildsystems/vcpkg.cmake"
   "deps/pdcurses/CMakeLists.txt"
-  "deps/cryptlib/makefile"
 )
+if(WWIV_SSH STREQUAL "cryptlib")
+  list(APPEND _wwiv_required_submodule_files "deps/cryptlib/makefile")
+endif()
 foreach(_f IN LISTS _wwiv_required_submodule_files)
   if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_f}")
     message(FATAL_ERROR
@@ -72,6 +91,11 @@ if(WWIV_WWIVBASIC AND NOT "wwivbasic" IN_LIST VCPKG_MANIFEST_FEATURES)
   list(APPEND VCPKG_MANIFEST_FEATURES "wwivbasic")
 endif()
 
+# See WWIV_SSH above.
+if(WWIV_SSH STREQUAL "libssh" AND NOT "libssh" IN_LIST VCPKG_MANIFEST_FEATURES)
+  list(APPEND VCPKG_MANIFEST_FEATURES "libssh")
+endif()
+
 project(wwiv)
 
 
@@ -114,9 +138,11 @@ if (WWIV_BUILD_TESTS)
   include(GoogleTest)
 endif (WWIV_BUILD_TESTS)
 
-# Cryptlib
-if (WWIV_SSH_CRYPTLIB AND NOT OS2)
+message(STATUS "WWIV_SSH is ${WWIV_SSH}")
+if (WWIV_SSH STREQUAL "cryptlib")
   include(Cryptlib)
+elseif (WWIV_SSH STREQUAL "libssh")
+  find_package(libssh CONFIG REQUIRED)
 endif()
 
 
@@ -218,6 +244,12 @@ endif()
     endforeach()
     if (CL32_DLL)
       INSTALL(FILES "${CL32_DLL}" DESTINATION .)
+    endif()
+    if (WWIV_SSH STREQUAL "libssh")
+      # vcpkg copies these next to the programs in the build directory, but the
+      # release zip needs them too.
+      file(GLOB _libcrypto_dll "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/libcrypto*.dll")
+      INSTALL(FILES "$<TARGET_FILE:ssh>" ${_libcrypto_dll} DESTINATION .)
     endif()
 
   elseif(OS2)

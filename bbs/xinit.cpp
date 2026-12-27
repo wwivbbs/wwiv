@@ -87,10 +87,8 @@ void StatusManagerCallback(int i) {
   case Status::file_change_upload:
     break;
   case Status::file_change_posts:
-    a()->subchg = 1;
     break;
   case Status::file_change_email:
-    a()->emchg_ = true;
     break;
   case Status::file_change_net: {
     set_net_num(a()->net_num());

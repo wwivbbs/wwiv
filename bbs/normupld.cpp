@@ -107,12 +107,8 @@ void normalupload(int dn) {
   f.set_filename(input_fn);
   f.set_ownerusr(a()->sess().user_num());
   f.set_ownersys(0);
-  f.u().numdloads = 0;
-  f.u().unused_filetype = 0;
-  f.u().mask = 0;
   const auto unn = a()->user()->name_and_number();
-  to_char_array(f.u().upby, unn);
-  to_char_array(f.u().date, date());
+  f.set_uploaded_by(unn);
   bout.nl();
   ok = 1;
   auto xfer = true;
@@ -200,7 +196,7 @@ void normalupload(int dn) {
           if (ok && !a()->upload_cmd.empty()) {
             file.Close();
             bout.outstr("Please wait...\r\n");
-            if (!check_ul_event(dn, &f.u())) {
+            if (!check_ul_event(dn, f)) {
               if (f.mask(mask_extended)) {
                 a()->current_file_area()->DeleteExtendedDescription(f.filename());
               }

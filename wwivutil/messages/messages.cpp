@@ -32,6 +32,7 @@
 #include "sdk/net/networks.h"
 #include "wwivutil/util.h"
 
+#include <algorithm>
 #include <ctime>
 #include <iomanip>
 #include <iostream>
@@ -418,7 +419,8 @@ int MessagesDumpCommand::Execute() {
 
   // If we have dates, update the start and end numbers based
   // on the dates.
-  const auto last_message = (end >= 0) ? end : area->number_of_messages();
+  const auto num_messages = area->number_of_messages();
+  const auto last_message = (end >= 0) ? std::min(end, num_messages) : num_messages;
   if (!start_date.empty()) {
     const auto start_dt = parse_yyyymmdd_with_optional_hms(start_date).to_daten_t();
     for (start = 1; start <= last_message; start++) {

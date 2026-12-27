@@ -90,6 +90,7 @@ UserValueProvider::UserValueProvider(const sdk::Config& config, const sdk::User&
   {
     return val(user_.has_flag(User::fullScreenReader));
   });
+  fns_.try_emplace("fs_chat", [&]() { return val(user_.full_screen_chat()); });
   fns_.try_emplace("email", [&]() { return val(user_.email_address()); });
   fns_.try_emplace("ignore_msgs", [&]() { return val(user_.ignore_msgs()); });
   fns_.try_emplace("clear_screen", [&]() { return val(user_.clear_screen()); });

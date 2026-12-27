@@ -189,6 +189,42 @@ TEST_F(EmailTest, SetHasAttachment) {
   EXPECT_EQ(0, saved.status);
 }
 
+TEST_F(EmailTest, AddStatus) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  ASSERT_TRUE(email->add_status(0, m, status_seen));
+  ASSERT_TRUE(email->add_status(0, m, status_replied));
+  EXPECT_EQ(status_seen | status_replied, m.status);
+  mailrec saved{};
+  ASSERT_TRUE(email->read_email_header(0, saved));
+  EXPECT_EQ(m.status, saved.status);
+  ASSERT_TRUE(email->DeleteMessage(0));
+  EXPECT_FALSE(email->add_status(0, m, status_seen));
+}
+
+TEST_F(EmailTest, RemoveDeletedRecords) {
+  for (const auto* title : {"one", "two", "three", "four"}) {
+    ASSERT_TRUE(Add(1, 2, title, "Text"));
+  }
+  EXPECT_TRUE(email->RemoveDeletedRecords());
+  EXPECT_EQ(4, email->number_of_email_records());
+  ASSERT_TRUE(email->DeleteMessage(0));
+  ASSERT_TRUE(email->DeleteMessage(2));
+  EXPECT_TRUE(email->RemoveDeletedRecords());
+  ASSERT_EQ(2, email->number_of_email_records());
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  EXPECT_STREQ("two", m.title);
+  ASSERT_TRUE(email->read_email_header(1, m));
+  EXPECT_STREQ("four", m.title);
+
+  ASSERT_TRUE(email->DeleteMessage(0));
+  ASSERT_TRUE(email->DeleteMessage(1));
+  EXPECT_TRUE(email->RemoveDeletedRecords());
+  EXPECT_EQ(0, email->number_of_email_records());
+}
+
 // New mail uses the record of mail that was deleted.
 TEST_F(EmailTest, SetHasAttachment_OtherMailNow) {
   ASSERT_TRUE(Add(1, 2, "Title", "Text"));
@@ -231,6 +267,24 @@ TEST_F(EmailTest, WaitingCount_WithoutStatusFile) {
   e.text = "Text";
   EXPECT_EQ(std::vector<uint16_t>{2}, email->AddMultiMail(e, {2}));
   EXPECT_EQ(2, um.readuser(2).value().email_waiting());
+}
+
+// Mail whose text is saved already, like a carbon copy.
+TEST_F(EmailTest, AddRecord) {
+  ASSERT_TRUE(Add(1, 2, "Title", "Text"));
+  ASSERT_TRUE(Add(1, 2, "Deleted", "Deleted"));
+  ASSERT_TRUE(email->DeleteMessage(1));
+  mailrec copy{};
+  ASSERT_TRUE(email->read_email_header(0, copy));
+  copy.touser = 3;
+  ASSERT_TRUE(email->AddRecord(copy));
+  // It uses the record of the deleted mail.
+  EXPECT_EQ(2, email->number_of_email_records());
+  mailrec m{};
+  std::string text;
+  ASSERT_TRUE(email->read_email_header_and_text(1, m, text));
+  EXPECT_EQ(3, m.touser);
+  EXPECT_EQ("Text", text);
 }
 
 TEST_F(EmailTest, AddMultiMail_NoUsers) {

@@ -116,6 +116,7 @@ class User final {
   static constexpr int autoQuote                  = 0x00020000;
   static constexpr int twentyFourHourClock        = 0x00040000;
   static constexpr int msgPriority                = 0x00080000;  // not used?
+  static constexpr int chatLineMode               = 0x00200000;  // 0x00100000 was save_sub in 4.31
 
   //
   // Data
@@ -229,6 +230,8 @@ class User final {
   [[nodiscard]] bool auto_quote() const {
     return has_flag(autoQuote);
   }
+  /** Does the user want multi-user chat to be full screen? It also needs ANSI. */
+  [[nodiscard]] bool full_screen_chat() const { return !has_flag(chatLineMode); }
   [[nodiscard]] bool twentyfour_clock() const {
     return has_flag(twentyFourHourClock);
   }
