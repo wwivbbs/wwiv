@@ -88,6 +88,7 @@ class RemoteSocketIO final : public RemoteIO {
 
   void set_binary_mode(bool b) override;
   std::optional<ScreenPos> screen_position() override;
+  [[nodiscard]] bool can_probe_terminal() const override { return true; }
 
 private:
   void HandleTelnetIAC(unsigned char nCmd, unsigned char nParam);

@@ -56,6 +56,9 @@ void input_comptype();
  */
 bool detect_screensize();
 void input_screensize();
+// Logon only: uses the measured screen size for this call, without asking
+// and without saving it to the user record.
+void use_detected_screensize_for_session();
 void input_pw(wwiv::sdk::User* u);
 void input_ansistat();
 void input_callsign();

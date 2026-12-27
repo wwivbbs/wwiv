@@ -162,6 +162,35 @@ TEST_F(WwivBindingsTest, WWIV_IO_PrintFile_DoesNotExist) {
   EXPECT_EQ("", helper.io()->captured());
 }
 
+TEST_F(WwivBindingsTest, WWIV_IO_Sixel) {
+  ASSERT_TRUE(Run("print wwiv.io.sixel()"));
+  EXPECT_EQ("FALSE\r\n", helper.io()->captured());
+
+  wwiv::common::TerminalCaps caps;
+  caps.sixel = true;
+  sess().terminal_caps(caps);
+  ASSERT_TRUE(Run("print wwiv.io.sixel()"));
+  EXPECT_EQ("TRUE\r\n", helper.io()->captured());
+}
+
+TEST_F(WwivBindingsTest, WWIV_IO_ShowImage) {
+  helper.files().CreateTempFile("gfiles/logo.six", "\x1bPq#0!12~\x1b\\");
+  ASSERT_TRUE(Run("print wwiv.io.showimage(\"logo\")"));
+  EXPECT_EQ("FALSE\r\n", helper.io()->captured());
+
+  wwiv::common::TerminalCaps caps;
+  caps.sixel = true;
+  sess().terminal_caps(caps);
+  helper.io()->Clear();
+  ASSERT_TRUE(Run("print wwiv.io.showimage(\"logo\")"));
+  // The image, raw, then the printed result.
+  EXPECT_EQ("\x1bPq#0!12~\x1b\\\r\r\nTRUE\r\r\n", helper.io()->rcaptured());
+}
+
+TEST_F(WwivBindingsTest, WWIV_IO_ShowImage_NeedsAName) {
+  EXPECT_FALSE(Run("wwiv.io.showimage()"));
+}
+
 TEST_F(WwivBindingsTest, WWIV_IO_Outstr) {
   ASSERT_TRUE(Run("wwiv.io.outstr(\"Hello World\")"));
   EXPECT_EQ("Hello World", helper.io()->captured());
