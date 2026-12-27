@@ -158,11 +158,24 @@ Synchronet moved to a new format in v3.19. It stores full names and [indexes the
 ## Things to watch
 
 - **Network drives**: SQLite [advises against them](https://sqlite.org/useovernet.html) in any mode, so the docs need a warning for BBSes that share `data/` between machines.
-- **Going back**: each step below can be released by itself. Going back to an older WWIV is safe until long names are turned on. Before upgrading again, the sysop has to delete `files.db`, or what changed in `.dir` meanwhile is treated as an outside edit and not imported.
+- **Going back**: each step below can be released by itself. Going back to an older WWIV is safe until long names are turned on. After that, see the next section.
 - **Dependency**: SQLite is public domain. The vcpkg baseline we pin has 3.54.1, with FTS5 as an option.
+
+## Going back to an older WWIV
+
+An older WWIV opens the short name from `.dir`, in lower case. Once long names are on, files with long names aren't on disk under that name, so `wwivutil files shortnames` adds it. The sysop runs it before going back:
+
+- **Linux**: a symlink from the short name to the long name.
+- **Windows**: [`SetFileShortName`](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-setfileshortnamew) gives the file the short name we have in `.dir`. We can't rely on the ones Windows makes, because they may be turned off for the drive and may not match ours. The function exists since Windows XP, but before Windows 10 version 1903 it needs the restore privilege, so the sysop has to run the command as administrator. It only works on NTFS. If it fails, the command makes a hard link.
+
+`wwivutil files shortnames --remove` takes the links away after upgrading again. They aren't there all the time because "upload all files" could add each link as a new file.
+
+- If the older version deletes a file that has a link, only the link goes away and the file stays on disk. With a Windows short name, the file itself is deleted.
+- What changed in `.dir` meanwhile is treated as an outside edit and not imported. A sysop who wants those changes has to delete `files.db` before upgrading, which loses the long names.
 
 ## Open questions
 
+- Does `SetFileShortName` work on a drive where short names are turned off? This decides how often the hard link is needed. It needs a test on Windows.
 - Does SQLite build for OS/2? If not, OS/2 could stay on `.dir` and 8.3 names.
 - How long does rewriting the mirror take for a very large area, since each download count rewrites it?
 
@@ -173,5 +186,6 @@ Synchronet moved to a new format in v3.19. It stores full names and [indexes the
 - [ ] Add `core/sqlite` and `FileStore`, with the first import, the mirror and the edit warning. Tests with round trips of real `.dir` files, duplicate names, two nodes, and a crash between the two steps.
 - [ ] Switch `FileArea` to `FileStore`, along with the directory editor, `wwivutil fix` and `wwivutil files`. Names are still 8.3.
 - [ ] Turn on long names: paths, prompts, lists, transfers, `allow.dat` and TIC.
+- [ ] Add `wwivutil files shortnames` for going back to an older WWIV. It ships together with long names.
 - [ ] Add the search command.
 - [ ] Docs: long names, `files.db` in backups, `.dir` edits not being read, and network drives.
