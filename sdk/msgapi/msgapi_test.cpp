@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "gtest/gtest.h"
 
+#include "core/datafile.h"
 #include "core/file.h"
 #include "core/strings.h"
 #include "sdk/config.h"
@@ -447,6 +448,19 @@ TEST_F(MsgApiNetTest, PendingFromCaller_NotValNet_Sent) {
 TEST_F(MsgApiNetTest, Hosted_NotSentToSelf) {
   auto area = CreateArea(net::network_type_t::wwivnet, 0, 0);
   ASSERT_TRUE(WriteSubcriberFile(FilePath(net_.dir, "nTEST.net"), {net_.sysnum, 5, 6}));
+  {
+    // A post isn't sent to a system that isn't in this list.
+    DataFile<net_system_list_rec> systems(FilePath(net_.dir, BBSDATA_NET),
+                                          File::modeBinary | File::modeCreateFile |
+                                              File::modeReadWrite);
+    ASSERT_TRUE(systems);
+    auto num = 0;
+    for (const auto sysnum : {net_.sysnum, uint16_t{5}, uint16_t{6}}) {
+      net_system_list_rec n{};
+      n.sysnum = sysnum;
+      ASSERT_TRUE(systems.Write(num++, &n));
+    }
+  }
   MessageAreaOptions o{};
   o.send_post_to_network = true;
   auto m = NewPost(*area, "Title", "");
