@@ -111,7 +111,7 @@ int MenuDownload(const std::string& dir_fn, const std::string& dl_fn, bool free_
     if (show_title) {
       bout.print("Directory  : {}\r\n", dir.name);
     }
-    bOkToDL = printfileinfo(&f.u(), dir);
+    bOkToDL = printfileinfo(f, dir);
 
     if (!ratio_ok()) {
       return -1;
@@ -138,7 +138,7 @@ int MenuDownload(const std::string& dir_fn, const std::string& dl_fn, bool free_
           a()->user()->set_dk(a()->user()->dk() +
                                     static_cast<int>(bytes_to_k(f.numbytes())));
         }
-        ++f.u().numdloads;
+        f.set_downloads(f.downloads() + 1);
         if (a()->current_file_area()->UpdateFile(f, nRecordNumber)) {
           a()->current_file_area()->Save();
         }
@@ -146,11 +146,12 @@ int MenuDownload(const std::string& dir_fn, const std::string& dl_fn, bool free_
         sysoplog(fmt::format("Downloaded '{}'.", f));
 
         if (a()->config()->sysconfig_flags() & sysconfig_log_dl) {
-          a()->users()->readuser(&ur, f.u().ownerusr);
+          a()->users()->readuser(&ur, f.ownerusr());
           if (!ur.deleted()) {
-            if (date_to_daten(ur.firston()) < f.u().daten) {
+            if (date_to_daten(ur.firston()) < f.daten()) {
               const auto username_num = a()->user()->name_and_number();
-              ssm(f.u().ownerusr) << username_num << " downloaded '" << f.aligned_filename() << "' on " << date();
+              ssm(f.ownerusr()) << username_num << " downloaded '" << f.aligned_filename()
+                                << "' on " << date();
             }
           }
         }

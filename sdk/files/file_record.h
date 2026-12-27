@@ -34,7 +34,6 @@ namespace wwiv::sdk::files {
 class FileName final {
 public:
   explicit FileName(std::string aligned_filename);
-  FileName(const FileName& that);
   ~FileName() = default;
 
   /** Returns the aligned version of the filename, this is padded and uppercase as 8.3. */
@@ -50,8 +49,8 @@ public:
   friend std::ostream& operator<<(std::ostream& os, const FileName& f);
 
 private:
-  const std::string aligned_filename_;
-  const std::string unaligned_filename_;
+  std::string aligned_filename_;
+  std::string unaligned_filename_;
 };
 
 class FileRecord final {
@@ -70,6 +69,9 @@ public:
   void set_ownerusr(int o);
   [[nodiscard]] uint16_t ownersys() const noexcept;
   void set_ownersys(int o);
+  /** Number of times this file was downloaded. */
+  [[nodiscard]] int downloads() const noexcept { return u_.numdloads; }
+  void set_downloads(int n) { u_.numdloads = static_cast<uint16_t>(n); }
   [[nodiscard]] bool has_extended_description() const noexcept;
   void set_extended_description(bool b);
 
@@ -86,7 +88,16 @@ public:
   bool set_uploaded_by(const std::string& name);
   [[nodiscard]] std::string uploaded_by() const;
   [[nodiscard]] wwiv::core::DateTime date() const;
+  /** The upload date as seconds since 1970. */
+  [[nodiscard]] daten_t daten() const noexcept { return u_.daten; }
+  /** The upload date as mm/dd/yy. */
+  [[nodiscard]] std::string upload_date() const { return u_.date; }
+  /** The date of the file itself as mm/dd/yy. */
   [[nodiscard]] std::string actual_date() const;
+  /** False if actual_date() is empty or isn't a date. */
+  [[nodiscard]] bool has_actual_date() const noexcept {
+    return u_.actualdate[2] == '/' && u_.actualdate[5] == '/';
+  }
   bool set_date(const wwiv::core::DateTime& dt);
   bool set_actual_date(const wwiv::core::DateTime& dt);
   [[nodiscard]] FileName filename() const;

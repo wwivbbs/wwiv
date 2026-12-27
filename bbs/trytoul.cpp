@@ -109,8 +109,8 @@ static int try_to_ul_wh(const std::string& orig_file_name) {
         done = true;
         break;
       }
-      int x = to_number<int>(temp);
-      if (a()->udir[x].subnum >= 0) {
+      const auto x = to_number<int>(temp);
+      if (x >= 0 && x < size_int(a()->udir) && a()->udir[x].subnum >= 0) {
         dliscan1(a()->udir[x].subnum);
         d = a()->dirs()[dn];
         if (d.mask & mask_no_uploads && !dcs()) {
@@ -176,9 +176,9 @@ static int try_to_ul_wh(const std::string& orig_file_name) {
   }
   files::FileRecord f;
   f.set_filename(aligned_file_name);
-  f.u().ownerusr = static_cast<uint16_t>(a()->sess().user_num());
+  f.set_ownerusr(a()->sess().user_num());
   const auto unn = a()->user()->name_and_number();
-  to_char_array(f.u().upby, unn);
+  f.set_uploaded_by(unn);
   f.set_date(DateTime::now());
 
   const auto dir_path = File::absolute(a()->bbspath(), d.path);
@@ -293,7 +293,7 @@ static int try_to_ul_wh(const std::string& orig_file_name) {
   if (!a()->upload_cmd.empty()) {
     file.Close();
     bout.outstr("Please wait...\r\n");
-    if (!check_ul_event(dn, &f.u())) {
+    if (!check_ul_event(dn, f)) {
       if (f.mask(mask_extended)) {
         a()->current_file_area()->DeleteExtendedDescription(f.filename());
       }
