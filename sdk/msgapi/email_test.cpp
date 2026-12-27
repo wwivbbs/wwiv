@@ -203,6 +203,28 @@ TEST_F(EmailTest, AddStatus) {
   EXPECT_FALSE(email->add_status(0, m, status_seen));
 }
 
+TEST_F(EmailTest, RemoveDeletedRecords) {
+  for (const auto* title : {"one", "two", "three", "four"}) {
+    ASSERT_TRUE(Add(1, 2, title, "Text"));
+  }
+  EXPECT_TRUE(email->RemoveDeletedRecords());
+  EXPECT_EQ(4, email->number_of_email_records());
+  ASSERT_TRUE(email->DeleteMessage(0));
+  ASSERT_TRUE(email->DeleteMessage(2));
+  EXPECT_TRUE(email->RemoveDeletedRecords());
+  ASSERT_EQ(2, email->number_of_email_records());
+  mailrec m{};
+  ASSERT_TRUE(email->read_email_header(0, m));
+  EXPECT_STREQ("two", m.title);
+  ASSERT_TRUE(email->read_email_header(1, m));
+  EXPECT_STREQ("four", m.title);
+
+  ASSERT_TRUE(email->DeleteMessage(0));
+  ASSERT_TRUE(email->DeleteMessage(1));
+  EXPECT_TRUE(email->RemoveDeletedRecords());
+  EXPECT_EQ(0, email->number_of_email_records());
+}
+
 // New mail uses the record of mail that was deleted.
 TEST_F(EmailTest, SetHasAttachment_OtherMailNow) {
   ASSERT_TRUE(Add(1, 2, "Title", "Text"));
