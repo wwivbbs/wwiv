@@ -166,7 +166,7 @@ Synchronet moved to a new format in v3.19. It stores full names and [indexes the
 An older WWIV opens the short name from `.dir`, in lower case. Once long names are on, files with long names aren't on disk under that name, so `wwivutil files shortnames` adds it. The sysop runs it before going back:
 
 - **Linux**: a symlink from the short name to the long name.
-- **Windows**: [`SetFileShortName`](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-setfileshortnamew) gives the file the short name we have in `.dir`. We can't rely on the ones Windows makes, because they may be turned off for the drive and may not match ours. The function exists since Windows XP, but before Windows 10 version 1903 it needs the restore privilege, so the sysop has to run the command as administrator. It only works on NTFS. If it fails, the command makes a hard link.
+- **Windows**: [`SetFileShortName`](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-setfileshortnamew) gives the file the short name we have in `.dir`. We can't rely on the ones Windows makes, because they may be turned off for the drive and may not match ours. It needs no special permissions, but the file has to be opened with `DELETE` access and `FILE_FLAG_BACKUP_SEMANTICS`. (Microsoft's page says that Windows before version 1903 also needed the restore privilege.) It only works on NTFS. If it fails, the command makes a hard link.
 
 `wwivutil files shortnames --remove` takes the links away after upgrading again. They aren't there all the time because "upload all files" could add each link as a new file.
 
