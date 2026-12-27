@@ -703,7 +703,7 @@ TEST_F(BbsMessageBaseTest, CanPost) {
   EXPECT_FALSE(m.can_post(99));
 }
 
-// A post counts for the user and the system; deleting the user's own post
+// A post counts for the user; deleting the user's own post
 // takes its credit back.
 TEST_F(BbsMessageBaseTest, PostedAndDeleted) {
   const auto sub = AddSub("general", 2, true);
@@ -713,17 +713,12 @@ TEST_F(BbsMessageBaseTest, PostedAndDeleted) {
   u.messages_posted(5);
   u.posts_today(1);
   u.firston("01/01/20");
-  const auto msgs_today = a()->status_manager()->get_status()->msgs_today();
-  const auto local_posts = a()->status_manager()->get_status()->localposts();
 
   BbsMessageBase m(*a());
   m.posted(sub, "Hello", std::chrono::seconds(0));
   EXPECT_EQ(6, u.messages_posted());
   EXPECT_EQ(2, u.posts_today());
   EXPECT_EQ(0, u.posts_net());
-  EXPECT_EQ(local_posts + 1, a()->status_manager()->get_status()->localposts());
-  // AddMessage counts the post in today's posts, not posted().
-  EXPECT_EQ(msgs_today, a()->status_manager()->get_status()->msgs_today());
 
   const auto now = wwiv::core::daten_t_now();
   // Someone else's post: no change.

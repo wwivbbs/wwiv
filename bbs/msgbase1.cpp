@@ -212,11 +212,7 @@ bool add_new_post(const std::string& title, const std::string& text, uint8_t ano
   if (!sub.nets.empty()) {
     user.posts_net(user.posts_net() + 1);
   }
-  // AddMessage has already added one to today's messages.
-  a()->status_manager()->Run([](Status& s) {
-    s.IncrementNumLocalPosts();
-    s.increment_filechanged(Status::file_change_posts);
-  });
+  a()->status_manager()->Run([](Status& s) { s.increment_filechanged(Status::file_change_posts); });
   sysoplog(fmt::format("+ '{}' posted on {}", title, sub.name));
   return true;
 }

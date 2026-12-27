@@ -245,8 +245,6 @@ BbsMessageBase::edit_post(int subnum, const std::string& title, const std::strin
   return out;
 }
 
-// The BBS's post() also adds one to today's posts; for a script's post the
-// SDK's AddMessage has done that.
 void BbsMessageBase::posted(int subnum, const std::string& title,
                             std::chrono::seconds writing_time) {
   if (writing_time.count() > 0 && app_.HasConfigFlag(OP_FLAGS_POSTTIME_COMPENSATE)) {
@@ -263,9 +261,6 @@ void BbsMessageBase::posted(int subnum, const std::string& title,
   if (!sub.nets.empty()) {
     u.posts_net(u.posts_net() + 1);
   }
-  // AddMessage already counted it in today's posts (msgposttoday), when it
-  // gave the post its qscan number.
-  app_.status_manager()->Run([](sdk::Status& s) { s.IncrementNumLocalPosts(); });
   sysoplog(fmt::format("+ '{}' posted on {} (from a script)", title, sub.name));
 }
 
