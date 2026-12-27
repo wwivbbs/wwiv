@@ -189,3 +189,17 @@ TEST_F(SubFileTest, Find) {
     EXPECT_EQ(c.num, n);
   }
 }
+
+// The size comes from the open file, since File::length() returns 0 if it can't look at the path.
+TEST_F(SubFileTest, PathGone_KeepsCount) {
+#ifdef _WIN32
+  GTEST_SKIP() << "An open file can't be renamed on Windows.";
+#endif
+  Create({1, 2});
+  SubFile f(path_, SubFile::Access::write);
+  const auto new_path = helper.CreateTempFilePath("renamed.sub");
+  std::filesystem::rename(path_, new_path);
+  EXPECT_EQ(2, f.number_of_posts());
+  EXPECT_TRUE(f.add(Post("3", 3)));
+  EXPECT_EQ("1 2 3 ", Titles(f));
+}

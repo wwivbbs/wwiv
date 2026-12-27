@@ -14,6 +14,8 @@ Counts below are as of commit 1be735c8d. These findings are based on file counts
 
 Posts, message text, email and votes are done; see below. Other formats, such as the short messages in `smw.dat`, are still read and written in `bbs/` with `Read(&rec, sizeof(rec))`.
 
+- [ ] **`wwivconfig/subacc.cpp`** has its own code for the posts in `.sub` files. Use `SubFile` or `WWIVMessageArea`.
+
 ### 2. Thin test coverage in `bbs/`
 
 - [ ] Add characterization tests around each module before refactoring it. `readmail`, `multmail`, `attach` and `vote` have them, on the shared `email_fixture.h`.

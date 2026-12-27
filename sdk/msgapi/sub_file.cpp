@@ -64,10 +64,12 @@ static bool is_same_post(const postrec& l, const postrec& r) {
 
 SubFile::SubFile(const std::filesystem::path& path, Access access)
     : file_(path, file_mode(access)) {
-  if (access == Access::create && file_ && file_.number_of_records() == 0) {
+  if (access == Access::create && file_ && size() == 0) {
     write_header(new_header(0));
   }
 }
+
+File::size_type SubFile::size() { return file_.file().Seek(0, File::Whence::end); }
 
 std::optional<subfile_header_t> SubFile::header() {
   subfile_header_t h{};
@@ -75,7 +77,8 @@ std::optional<subfile_header_t> SubFile::header() {
     return std::nullopt;
   }
   // Don't count posts that aren't in the file. The first record is the header.
-  const auto posts_in_file = static_cast<int>(file_.number_of_records()) - 1;
+  const auto posts_in_file =
+      std::max(0, static_cast<int>(size()) / static_cast<int>(sizeof(postrec)) - 1);
   if (h.active_message_count > posts_in_file) {
     LOG(ERROR) << "The header of " << file_.file() << " says it has " << h.active_message_count
                << " posts, but it has " << posts_in_file;

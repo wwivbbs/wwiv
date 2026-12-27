@@ -61,6 +61,8 @@ public:
   [[nodiscard]] bool find(int& num, const postrec& p);
 
 private:
+  // The size of the open file, or -1. File::length() looks at the path, and returns 0 if it can't.
+  core::File::size_type size();
   bool write_header(subfile_header_t h);
 
   core::DataFile<postrec> file_;

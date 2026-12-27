@@ -40,7 +40,6 @@ public:
   void set_active_message_count(uint16_t active_message_count) {
     header_.active_message_count = active_message_count;
   }
-  uint16_t increment_active_message_count() { return ++header_.active_message_count; }
   [[nodiscard]] bool initialized() const { return initialized_; }
   void set_initialized(bool initialized) { initialized_ = initialized; }
 
