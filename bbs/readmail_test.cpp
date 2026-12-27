@@ -580,6 +580,35 @@ TEST_F(MailListTest, Delete) {
   EXPECT_FALSE(list.Delete(0));
 }
 
+// Mail to user #1 on another system isn't waiting for user #1 here.
+TEST_F(MailListTest, Delete_Outbound_KeepsEmailWaiting) {
+  auto m = NewMail("outbound", 1, 1, 0);
+  m.tosys = 2;
+  AddRecord(m);
+  a()->user()->email_waiting(2);
+  MailList list;
+  ASSERT_TRUE(list.Load([](const mailrec&) { return true; }));
+  ASSERT_EQ(1, list.size());
+  EXPECT_TRUE(list.Delete(0));
+  EXPECT_EQ(2, a()->user()->email_waiting());
+}
+
+// At the WFC, the sysop is the current user, but nobody is online.
+TEST_F(MailListTest, Delete_AtWfc) {
+  AddMail("to the sysop", 2);
+  AddRecord(NewMail("to user 2", 2, 3, 0));
+  a()->user()->email_waiting(2);
+  a()->sess().user_num(0);
+  a()->sess().SetUserOnline(false);
+  MailList list;
+  ASSERT_TRUE(list.Load([](const mailrec&) { return true; }));
+  ASSERT_EQ(2, list.size());
+  EXPECT_TRUE(list.Delete(1));
+  EXPECT_EQ(2, a()->user()->email_waiting());
+  EXPECT_TRUE(list.Delete(0));
+  EXPECT_EQ(1, a()->user()->email_waiting());
+}
+
 // Logging off on another node moves the mail to the front of the file.
 TEST_F(MailListTest, Moved_WhileReading) {
   AddRecord(NewMail("to user 2", 2, 3, 0));
@@ -722,6 +751,7 @@ TEST_F(MailrTest, UsesNetworkOfMail) {
   AddRecord(m);
   const auto out = Mailr(" ");
   EXPECT_TRUE(out.contains("Internet Mail and Newsgroups")) << out;
+  EXPECT_EQ(0, a()->net_num());
 }
 
 TEST_F(MailrTest, Quit) {

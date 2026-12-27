@@ -700,6 +700,8 @@ void mailr() {
   if (!mail.Load([](const mailrec& m) { return m.touser != 0; })) {
     return;
   }
+  // Each mail makes its own network the current one.
+  auto restore_net = finally([net_num = a()->net_num()] { set_net_num(net_num); });
   const EmailAttachments attachments(a()->config()->datadir());
   for (auto num = mail.size() - 1; num >= 0; num--) {
     mailrec m{};

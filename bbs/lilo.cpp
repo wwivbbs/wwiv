@@ -990,13 +990,13 @@ void logoff() {
   // Keep the mail open until the user is saved. Mail that another node adds after it's counted
   // would otherwise have its update of the user's mail waiting overwritten.
   auto email = OpenEmailApi();
-  const auto mail_changed = email && email->RemoveDeletedRecords();
+  const auto mail_cleaned = email && email->RemoveDeletedRecords();
   if (email) {
     a()->user()->email_waiting(count_mail_to(*email, a()->sess().user_num()));
   }
   a()->WriteCurrentUser();
   email.reset();
-  if (mail_changed) {
+  if (mail_cleaned) {
     a()->status_manager()->Run(
         [](Status& s) { s.increment_filechanged(Status::file_change_email); });
   }
