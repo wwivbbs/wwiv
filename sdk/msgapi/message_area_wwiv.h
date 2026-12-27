@@ -82,6 +82,9 @@ public:
   std::optional<MessageHeader> ReadMessageHeader(int message_number) override;
   std::optional<MessageText> ReadMessageText(int message_number) override;
   bool AddMessage(Message& message, const MessageAreaOptions& options) override;
+  [[nodiscard]] size_t network_post_length(const Message& message,
+                                           const MessageAreaOptions& options) const override;
+  [[nodiscard]] bool has_network_post_limit() const override;
   bool DeleteMessage(int message_number) override;
   bool ResyncMessage(int& message_number) override;
   bool ResyncMessage(int& message_number, Message& message) override;
@@ -93,6 +96,9 @@ public:
   [[nodiscard]] message_anonymous_t anonymous_type() const noexcept override;
 
 private:
+  // The message's text, after the FidoAddr or RE:/BY: lines it needs.
+  [[nodiscard]] std::string TextWithAddedLines(const Message& message,
+                                               const MessageAreaOptions& options) const;
   int DeleteExcess();
   // Is one of the last few posts waiting for network validation?
   [[nodiscard]] bool HasPendingNetworkPost() const;

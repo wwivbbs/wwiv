@@ -135,6 +135,24 @@ TEST_F(PacketsTest, UpdateRouting_Smoke) {
                                             "0R"));
 }
 
+// As net38: no routing line is added that would make the packet 32760 bytes or
+// longer. At 32767, net38's network1 would drop it.
+TEST_F(PacketsTest, UpdateRouting_NearLimit) {
+  Network net{network_type_t::wwivnet, "My Network", "", 2};
+  auto routed = CreatePacket("MYSUB", "Title", "Sysop #1", std::string(32000, 'x'));
+  const auto before = routed.nh.length;
+  ASSERT_TRUE(routed.UpdateRouting(net));
+  const auto line = routed.nh.length - before;
+
+  auto p = CreatePacket("MYSUB", "Title", "Sysop #1", "");
+  const auto room = kMaxRoutedPacketLength - line - p.nh.length;
+  auto fits = CreatePacket("MYSUB", "Title", "Sysop #1", std::string(room - 1, 'x'));
+  EXPECT_TRUE(fits.UpdateRouting(net));
+  EXPECT_EQ(kMaxRoutedPacketLength - 1, +fits.nh.length);
+  auto full = CreatePacket("MYSUB", "Title", "Sysop #1", std::string(room, 'x'));
+  EXPECT_FALSE(full.UpdateRouting(net));
+}
+
 TEST_F(PacketsTest, GetMessageField) {
   char raw[] = {'a', '\0', 'b', 'c', '\r', '\n', 'd'};
   std::string text(raw, 7);

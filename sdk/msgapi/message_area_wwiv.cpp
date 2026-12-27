@@ -270,8 +270,8 @@ std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
     // TODO: throw exception
     return std::nullopt;
   }
-  if (const auto num_messages = CountMessages(sub); message_number > num_messages) {
-    message_number = num_messages;
+  if (message_number > CountMessages(sub)) {
+    return std::nullopt;
   }
   postrec header{};
   sub.Read(message_number, &header);
@@ -351,8 +351,8 @@ int WWIVMessageArea::DeleteExcess() {
       LOG(INFO) << "overflow_strategy is delete_one.";
       done = true;
     }
-    if (const auto num = number_of_messages(); num <= max_messages_) {
-      VLOG(1) << "No overflow messages. " << num << " <= " << max_messages_;
+    if (const auto num = number_of_messages(); num <= max_messages()) {
+      VLOG(1) << "No overflow messages. " << num << " <= " << max_messages();
       return result;
     }
     int i = 1;
@@ -401,11 +401,11 @@ bool WWIVMessageArea::HasPendingNetworkPost() const {
   return false;
 }
 
-static bool has_ftn_network(const std::vector<subboard_network_data_t>& sub_nets,
-                            const std::vector<Network>& nets) {
+static bool has_network_type(const std::vector<subboard_network_data_t>& sub_nets,
+                             const std::vector<Network>& nets, network_type_t type) {
   for (const auto& x : sub_nets) {
     if (x.net_num >= 0 && x.net_num < stl::ssize(nets)) {
-      if (at(nets, x.net_num).type == network_type_t::ftn) {
+      if (at(nets, x.net_num).type == type) {
         return true;
       }
     }
@@ -413,7 +413,58 @@ static bool has_ftn_network(const std::vector<subboard_network_data_t>& sub_nets
   return false;
 }
 
+std::string WWIVMessageArea::TextWithAddedLines(const Message& message,
+                                                const MessageAreaOptions& options) const {
+  static const char crlf[] = "\r\n";
+  std::ostringstream ss;
+  const auto has_ftn = has_network_type(sub_.nets, net_networks_, network_type_t::ftn);
+  // Right now we'll only add the Fido Kludge and also PID if we're also
+  // responsible for sending out the message to the network.  Note that we
+  // still add these FTN kludges in all message types.
+  const auto control_d_zero = fmt::sprintf("%c0", CD);
+  auto to_name = message.header().to();
+  if (!to_name.empty() && !iequals(to_name, "All") && has_ftn) {
+    // The "To:" name of the post on an FTN sub; networkf exports it as the
+    // FTN To: user.
+    ss << control_d_zero << "FidoAddr: " << to_name << crlf;
+  }
+  auto title = message.header().title();
+  if (!title.empty() && title.front() != '"' && !has_ftn && options.add_re_and_by_line) {
+    // Don't add RE: line if we have a "^D0FidoAddr" line.
+    ss << "RE: " << title << crlf;
+  }
+  if (!to_name.empty() && !has_ftn && options.add_re_and_by_line) {
+    ss << "BY: " << to_name << crlf;
+  }
+  ss << message.text().string();
+  return ss.str();
+}
+
+size_t WWIVMessageArea::network_post_length(const Message& message,
+                                            const MessageAreaOptions& options) const {
+  const auto& h = message.header();
+  // TITLE<nul>FROM<crlf>DATE<crlf>TEXT, as create_packet_from_wwiv_message
+  // writes it after the subtype.
+  return h.title().size() + 1 + h.from().size() + 2 + daten_to_wwivnet_time(h.daten()).size() + 2 +
+         TextWithAddedLines(message, options).size();
+}
+
+bool WWIVMessageArea::has_network_post_limit() const {
+  return has_network_type(sub_.nets, net_networks_, network_type_t::wwivnet);
+}
+
 bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& options) {
+  // Check this first, so that nothing is changed for a post that's refused.
+  if (options.send_post_to_network && has_network_post_limit()) {
+    if (const auto length = network_post_length(message, options);
+        length > kMaxNetworkPostLength) {
+      LOG(ERROR) << "Post '" << message.header().title() << "' is " << length
+                 << " bytes, too long to send on the network; the most is "
+                 << kMaxNetworkPostLength;
+      return false;
+    }
+  }
+
   messagerec m{STORAGE_TYPE, 0xffffff};
 
   const auto& header = message.header();
@@ -438,30 +489,7 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
 
   static const char crlf[] = "\r\n";
   // Fix up the text first.
-  {
-    std::ostringstream ss;
-    const auto has_ftn = has_ftn_network(sub_.nets, net_networks_);
-    // Right now we'll only add the Fido Kludge and also PID if we're also
-    // responsible for sending out the message to the network.  Note that we
-    // still add these FTN kludges in all message types.
-    const auto control_d_zero = fmt::sprintf("%c0", CD);
-    auto to_name = message.header().to();
-    if (!to_name.empty() && !iequals(to_name, "All") && has_ftn) {
-      // The "To:" name of the post on an FTN sub; networkf exports it as the
-      // FTN To: user.
-      ss << control_d_zero << "FidoAddr: " << to_name << crlf;
-    }
-    auto title = message.header().title();
-    if (!title.empty() && title.front() != '"' && !has_ftn && options.add_re_and_by_line) {
-      // Don't add RE: line if we have a "^D0FidoAddr" line.
-      ss << "RE: " << title << crlf;
-    }
-    if (!to_name.empty() && !has_ftn && options.add_re_and_by_line) {
-      ss << "BY: " << to_name << crlf;
-    }
-    ss << message.text().string();
-    message.set_text(ss.str());
-  }
+  message.set_text(TextWithAddedLines(message, options));
 
   // if (a()->user()->restrict_validate()) {
   //  p.status |= status_unvalidated;
@@ -494,15 +522,8 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
   ss << header.from() << crlf;
   ss << daten_to_wwivnet_time(header.daten()) << crlf;
   ss << message.text().string();
-  auto text = ss.str();
 
-  // WWIV 4.x requires a control-Z to terminate the message, WWIV 5.x
-  // does not, and removes it on read.
-  if (text.back() != CZ) {
-    text.push_back(CZ);
-  }
-
-  auto msg = savefile(text);
+  auto msg = savefile(ss.str());
   if (!msg) {
     LOG(ERROR) << "Failed to save message text.";
     return false;
@@ -661,7 +682,7 @@ bool WWIVMessageArea::ResyncMessageImpl(int& message_number, const Message& mess
     if (!pp1) {
       continue;
     }
-    if (p.qscan >= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
+    if (p.qscan <= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
       message_number = i;
       return true;
     }
@@ -676,6 +697,11 @@ Message WWIVMessageArea::CreateMessage() {
 
 bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_system,
                              uint16_t from_user) {
+  if (from_user == 0) {
+    // User 0 is anyone without a user number, so two different posts can match. networkf
+    // imports all FTN posts as user 0.
+    return false;
+  }
   DataFile<postrec> sub(sub_filename_);
   if (!sub) {
     return false;
@@ -685,7 +711,10 @@ bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_
     return false;
   }
 
-  for (const auto& h : headers) {
+  // Records after the last post are left from deleted ones.
+  const auto num_messages = CountMessages(sub);
+  for (auto i = 1; i <= num_messages && i < stl::size_int(headers); i++) {
+    const auto& h = headers[i];
     if (h.status & status_delete) {
       continue;
     }

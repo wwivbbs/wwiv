@@ -101,7 +101,7 @@ bool Instance::invisible() const noexcept {
 }
 
 std::string Instance::location_description() const {
-  if (ir_.loc >= INST_LOC_CH1 && ir_.loc <= INST_LOC_CH10) {
+  if (in_channel()) {
     return "WWIV Chatroom";
   }
   switch (ir_.loc) {
@@ -244,9 +244,11 @@ int Instance::loc_code() const noexcept {
   return ir_.loc;
 }
 
-bool Instance::in_channel() const noexcept {
-  return ir_.loc >= INST_LOC_CH1 && ir_.loc <= INST_LOC_CH10;
+bool is_chat_channel_loc(int loc) noexcept {
+  return loc >= INST_LOC_CH1 && loc < INST_LOC_CH1 + MAX_CHAT_CHANNELS;
 }
+
+bool Instance::in_channel() const noexcept { return is_chat_channel_loc(ir_.loc); }
 
 int Instance::modem_speed() const noexcept {
   return ir_.modem_speed;

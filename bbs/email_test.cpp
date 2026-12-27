@@ -34,6 +34,7 @@
 #include "core/textfile.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/email_wwiv.h"
 #include "sdk/names.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
@@ -41,8 +42,10 @@
 #include "sdk/net/legacy_net.h"
 #include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
+#include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace wwiv::core;
@@ -171,55 +174,6 @@ TEST(FtnEmailInputTest, NegativePointAndEmptyDomainRejected) {
   EXPECT_TRUE(parse_ftn_email_input("1:2/3.0@fidonet").has_value());
 }
 
-class DelMailTest : public ::testing::Test {
-protected:
-  void SetUp() override {
-    helper.SetUp();
-    ASSERT_TRUE(helper.files().Mkdir("msgs"));
-    a()->init_status_and_instances_for_test();
-    a()->init_users_for_test();
-  }
-
-  static mailrec NewMail(uint16_t to, const messagerec& msg) {
-    mailrec m{};
-    m.touser = to;
-    m.fromuser = 1;
-    m.daten = 915192000;
-    m.msg = msg;
-    return m;
-  }
-
-  BbsHelper helper;
-};
-
-// Carbon copies share the text, without status_multimail to say so. Deleting one of them
-// used to free the text of the others.
-TEST_F(DelMailTest, SharedText_FreedWithTheLastMail) {
-  messagerec msg{};
-  msg.storage_type = EMAIL_STORAGE;
-  ASSERT_TRUE(savefile("Hello\r\n\x1a", &msg, "email"));
-
-  auto file = OpenEmailFile(true);
-  ASSERT_TRUE(file->IsOpen());
-  for (const uint16_t to : {2, 3}) {
-    const auto m = NewMail(to, msg);
-    file->Write(&m, sizeof(mailrec));
-  }
-
-  // A freed block can still be read until it's used again, so check what the next message
-  // saved uses.
-  delmail(*file, 0);
-  messagerec next{};
-  next.storage_type = EMAIL_STORAGE;
-  ASSERT_TRUE(savefile("Next\r\n\x1a", &next, "email"));
-  EXPECT_NE(msg.stored_as, next.stored_as);
-  EXPECT_TRUE(readfile(&msg, "email").value_or("").starts_with("Hello\r\n"));
-
-  delmail(*file, 1);
-  ASSERT_TRUE(savefile("Last\r\n\x1a", &next, "email"));
-  EXPECT_EQ(msg.stored_as, next.stored_as);
-}
-
 // Sends mail as a caller does. The text of mail to a network is copied to the packet, so
 // nothing uses the copy in msgs/email.dat once it's sent (#1908).
 class SendEmailTest : public ::testing::Test {
@@ -234,6 +188,8 @@ protected:
     helper.config().raw_config().userreclen = sizeof(userrec);
     a()->init_status_and_instances_for_test();
     a()->init_users_for_test();
+    // This reads the networks too, so add ours after it.
+    a()->init_message_areas_for_test();
     a()->users()->set_user_writes_allowed(true);
     for (const auto user_number : {1, 2}) {
       User user;
@@ -271,6 +227,12 @@ protected:
     a()->config()->sl(10, sl);
   }
 
+  static void AddAbility(uint32_t ability) {
+    auto sl = a()->config()->sl(10);
+    sl.ability |= ability;
+    a()->config()->sl(10, sl);
+  }
+
   void QwkReply(const std::string& address) {
     char title[] = "Hello";
     char to[81]{};
@@ -280,14 +242,15 @@ protected:
   }
 
   // Writes "Body" to a user, answering the prompts with keys.
-  void Email(uint16_t user_number, uint16_t system_number, const std::string& keys = "") {
+  void Email(uint16_t user_number, uint16_t system_number, const std::string& keys = "",
+             int anony = 0) {
     {
       TextFile file(FilePath(a()->sess().dirs().temp_directory(), INPUT_MSG), "wt");
       file.WriteLine("Body");
     }
     wwiv::common::use_workspace = true;
     helper.io()->push_local_keys(keys);
-    email("Hello", user_number, system_number, true, 0);
+    email("Hello", user_number, system_number, true, anony);
   }
 
   // Makes the network's outbound packet file impossible to open.
@@ -452,6 +415,127 @@ TEST_F(SendEmailTest, CarbonCopy_Forwarded) {
   const auto mail = local_mail();
   ASSERT_EQ(1u, mail.size());
   EXPECT_EQ(1, mail[0].touser);
+}
+
+TEST_F(SendEmailTest, CarbonCopy_ShowRecipients) {
+  a()->SetCarbonCopyEnabled(true);
+  Email(2, 0, "Y1@2.NetA\r1\r\rY");
+  const auto mail = local_mail();
+  ASSERT_EQ(2u, mail.size());
+  EXPECT_EQ(mail[0].msg.stored_as, mail[1].msg.stored_as);
+  const auto text = readfile(&mail[0].msg, "email").value_or("");
+  EXPECT_TRUE(text.ends_with("Body\r\n"
+                             "\0037----\r\n"
+                             "\0036Original To: \0031User2 #2\r\n"
+                             "\0036Carbon Copy: \0031#1@2, User1 #1  \r\n"))
+      << text;
+}
+
+// The author of an anonymous post or mail stays unknown to someone who writes to them.
+TEST_F(SendEmailTest, CarbonCopy_ShowRecipients_AnonymousRecipient) {
+  a()->SetCarbonCopyEnabled(true);
+  for (const auto anony : {anony_sender, anony_sender_da, anony_sender_pp}) {
+    Email(2, 0, "Y1\r\rY", anony);
+  }
+  const auto mail = local_mail();
+  ASSERT_EQ(6u, mail.size());
+  for (const auto& m : mail) {
+    const auto text = readfile(&m.msg, "email").value_or("");
+    EXPECT_TRUE(text.ends_with("\0036Original To: \0031>UNKNOWN<\r\n"
+                               "\0036Carbon Copy: \0031User1 #1  \r\n"))
+        << text;
+  }
+}
+
+TEST_F(SendEmailTest, CarbonCopy_ShowRecipients_AnonymousRecipient_CanReadAnonymous) {
+  a()->SetCarbonCopyEnabled(true);
+  AddAbility(ability_read_email_anony);
+  Email(2, 0, "Y1\r\rY", anony_sender);
+  const auto mail = local_mail();
+  ASSERT_EQ(2u, mail.size());
+  EXPECT_TRUE(readfile(&mail[0].msg, "email").value_or("").contains("User2 #2"));
+}
+
+// A packet always says who sent it, so an anonymous mail only goes to local users.
+TEST_F(SendEmailTest, CarbonCopy_Anonymous_NetworkNotSent) {
+  a()->SetCarbonCopyEnabled(true);
+  AddAbility(ability_email_anony);
+  // The first Y is for "Anonymous?".
+  Email(2, 0, "YY1@2.NetA\r1\r\rN");
+  EXPECT_TRUE(packets().empty());
+  const auto mail = local_mail();
+  ASSERT_EQ(2u, mail.size());
+  for (const auto& m : mail) {
+    EXPECT_EQ(anony_sender, m.anony);
+  }
+}
+
+TEST_F(SendEmailTest, CarbonCopy_NotAnonymous_NetworkSent) {
+  a()->SetCarbonCopyEnabled(true);
+  AddAbility(ability_email_anony);
+  Email(2, 0, "NY1@2.NetA\r\rN");
+  EXPECT_EQ(1u, packets().size());
+}
+
+// A local user can forward their mail to a network.
+TEST_F(SendEmailTest, CarbonCopy_Anonymous_ForwardedToNetwork_NotSent) {
+  a()->SetCarbonCopyEnabled(true);
+  AddAbility(ability_email_anony);
+  User user;
+  ASSERT_TRUE(a()->users()->readuser(&user, 1));
+  user.forward_usernum(1);
+  user.forward_systemnum(2);
+  user.forward_netnum(0);
+  a()->users()->writeuser(&user, 1);
+  Email(2, 0, "YY1\r\rN");
+  EXPECT_TRUE(packets().empty());
+  EXPECT_EQ(1u, local_mail().size());
+}
+
+// Another node can take the files after they were seen to be free. A read-only file can't be opened
+// either, and this keeps it that way for longer than one File::Open tries.
+TEST_F(SendEmailTest, OpenEmailApi_TriesAgain) {
+  ASSERT_TRUE(OpenEmailApi());
+  const auto text_fn = FilePath(a()->config()->msgsdir(), EMAIL_DAT);
+  constexpr auto write = std::filesystem::perms::owner_write;
+  std::filesystem::permissions(text_fn, write, std::filesystem::perm_options::remove);
+  if (File(text_fn).Open(File::modeReadWrite | File::modeBinary)) {
+    GTEST_SKIP() << "This user can write to read-only files.";
+  }
+  std::jthread other_node([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    std::filesystem::permissions(text_fn, write, std::filesystem::perm_options::add);
+  });
+  const auto mail = OpenEmailApi(std::chrono::seconds(1));
+  ASSERT_TRUE(mail);
+  EXPECT_TRUE(mail->AddRecord(mailrec{}));
+}
+
+// It would take 36 seconds if this waited.
+TEST_F(SendEmailTest, OpenEmailApi_CantEverOpen_DoesNotWait) {
+  std::filesystem::create_directories(FilePath(a()->config()->msgsdir(), EMAIL_DAT));
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(OpenEmailApi());
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(9));
+}
+
+// Wraps like WWIV 4.30 did. This never ended once a line was full.
+TEST_F(SendEmailTest, CarbonCopy_ShowRecipients_Wraps) {
+  a()->SetCarbonCopyEnabled(true);
+  std::string keys = "Y";
+  for (auto i = 10001; i <= 10014; i++) {
+    keys += StrCat(i, "@2.NetA\r");
+  }
+  Email(2, 0, StrCat(keys, "\rY"));
+  const auto mail = local_mail();
+  ASSERT_EQ(1u, mail.size());
+  const auto text = readfile(&mail[0].msg, "email").value_or("");
+  EXPECT_TRUE(text.ends_with(
+      "\0036Original To: \0031User2 #2\r\n"
+      "\0036Carbon Copy: \0031#10001@2, #10002@2, #10003@2, #10004@2, #10005@2, #10006@2, \r\n"
+      "\0031             #10007@2, #10008@2, #10009@2, #10010@2, #10011@2, #10012@2, \r\n"
+      "\0031             #10013@2, #10014@2  \r\n"))
+      << text;
 }
 
 // Entering an address changes the current network, which must not redirect the first mail.

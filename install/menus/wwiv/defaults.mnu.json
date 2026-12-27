@@ -270,6 +270,23 @@
                 ]
             },
             {
+                "item_key": "H",
+                "item_text": "Multi-User Chat",
+                "visible": true,
+                "help_text": "",
+                "log_text": "",
+                "instance_message": "",
+                "acs": "",
+                "password": "",
+                "actions": [
+                    {
+                        "cmd": "user:fs_chat",
+                        "data": "",
+                        "acs": ""
+                    }
+                ]
+            },
+            {
                 "item_key": "I",
                 "item_text": "Internet Address",
                 "visible": true,

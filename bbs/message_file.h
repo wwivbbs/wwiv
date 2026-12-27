@@ -31,6 +31,5 @@ void remove_link(const messagerec* msg, const std::string& fileName);
 // msg->stored_as set to 0xffffffff, when the message could not be saved.
 [[nodiscard]] bool savefile(const std::string& text, messagerec* msg, const std::string& fileName);
 std::optional<std::string> readfile(const messagerec* msg, const std::string& fileName);
-void lineadd(const messagerec* msg, const std::string& sx, const std::string fileName);
 
 #endif

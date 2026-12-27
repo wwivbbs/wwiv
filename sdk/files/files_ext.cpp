@@ -149,8 +149,9 @@ bool FileAreaExtendedDesc::DeleteExtended(const std::string& file_name) {
     }
     r += sizeof(ext_desc_type) + ed.len;
   }
-  file.Close();
+  // Shorten the file before closing it, or another node could add to it in between.
   file.set_length(w);
+  file.Close();
 
   return Close();
 }

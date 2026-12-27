@@ -19,14 +19,17 @@
 #ifndef INCLUDED_BBS_QWK_QWK_EMAIL_H
 #define INCLUDED_BBS_QWK_QWK_EMAIL_H
 
+#include "bbs/readmail.h"
+
 namespace wwiv::bbs::qwk {
 
 struct qwk_state;
 
 void qwk_email_text(const char *text, char *title, char *to);
-void qwk_remove_email();
-void qwk_gather_email(qwk_state *qwk_info);
-
+// Deletes the mail that qwk_gather_email returned.
+void qwk_remove_email(MailList& mail);
+// Puts the mail to the online user in the packet, and returns it.
+MailList qwk_gather_email(qwk_state* qwk_info);
 }
 
 #endif

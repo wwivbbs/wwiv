@@ -687,5 +687,4 @@ void boardedit() {
   if (!a()->at_wfc()) {
     changedsl();
   }
-  a()->subchg = 1;
 }

@@ -49,6 +49,9 @@ struct Type2MessageData {
   std::string from_sys_loc;
 
   std::string title;
+  // Who verified the source of this mail, or empty if nobody did.  It has its own field since
+  // the sender picks the title.
+  std::string source_verified;
   std::set<MessageFlags> flags;
   int message_number{0};
   int total_messages{0};
@@ -98,6 +101,10 @@ struct ReadMessageResult {
   // only used with GOTO_MSG
   int msgnum{0};
 };
+
+// Shows text in the traditional reader, handling the control codes in it.  Sets next when the
+// caller asks for the next message.
+void display_message_text(const std::string& text, bool* next);
 
 ReadMessageResult display_type2_message(int& msgnum, Type2MessageData& msg, bool* next);
 

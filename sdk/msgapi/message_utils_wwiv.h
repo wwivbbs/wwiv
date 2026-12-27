@@ -39,7 +39,8 @@ uint8_t network_number_from(const M* m) {
 
 template<typename M>
 uint16_t source_verfied_type(const M* m) {
-  if (m->status & status_new_net && m->status & status_source_verified) {
+  // Not every network2 sets status_new_net on verified mail.
+  if (m->status & status_source_verified) {
     return m->network.src_verified_msg.source_verified_type;
   }
   return 0;

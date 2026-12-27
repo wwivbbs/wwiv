@@ -4,6 +4,10 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 set(WWIVD_SOURCES 
 	ips.cpp
+    irc_bridge.cpp
+    irc_connection.cpp
+    irc_session.cpp
+    irc_socket.cpp
 	nets.cpp
     node_manager.cpp
     node_process.cpp
@@ -32,6 +36,16 @@ endif()
 add_library(wwivd_lib ${WWIVD_SOURCES})
 set_max_warnings(wwivd_lib)
 target_link_libraries(wwivd_lib sdk core sdk ${CMAKE_THREAD_LIBS_INIT})
+if (NOT OS2)
+  # For TLS to the IRC server.
+  find_package(MbedTLS CONFIG REQUIRED)
+  target_sources(wwivd_lib PRIVATE irc_connection_tls.cpp)
+  if (WIN32)
+    target_sources(wwivd_lib PRIVATE irc_cert_win32.cpp)
+  endif()
+  target_link_libraries(wwivd_lib MbedTLS::mbedtls MbedTLS::mbedcrypto MbedTLS::mbedx509)
+  target_compile_definitions(wwivd_lib PUBLIC WWIVD_HAS_TLS)
+endif()
 add_executable(wwivd ${WWIVD_MAIN})
 target_link_libraries(wwivd wwivd_lib)
 
@@ -40,6 +54,9 @@ if (WWIV_BUILD_TESTS)
 
   set(test_sources
     ips_test.cpp
+    irc_bridge_test.cpp
+    irc_connection_test.cpp
+    irc_session_test.cpp
     nets_test.cpp
     node_manager_test.cpp
     node_process_test.cpp
@@ -55,7 +72,7 @@ if (WWIV_BUILD_TESTS)
 
   add_executable(wwivd_tests ${test_sources})
   set_max_warnings(wwivd_tests)
-  target_link_libraries(wwivd_tests wwivd_lib core_fixtures core sdk GTest::gtest)
+  target_link_libraries(wwivd_tests wwivd_lib sdk_fixtures core_fixtures core sdk GTest::gtest)
   gtest_discover_tests(wwivd_tests)
 
 endif()
