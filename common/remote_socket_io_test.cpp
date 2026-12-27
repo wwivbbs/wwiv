@@ -86,8 +86,8 @@ TEST(RemoteSocketIOTest, TwoFFAtEnd) {
   EXPECT_EQ(io.queue().size(), 4u) << DumpQueue(io.queue());
 }
 
-TEST(RemoteSocketIOTest, NoIac_BinaryInputPreservesBytesAndRestoresTextMode) {
-  RemoteSocketIO io(1, false, false);
+TEST(RemoteSocketIOTest, NotTelnet_BinaryInputPreservesBytesAndRestoresTextMode) {
+  RemoteSocketIO io(1, false);
   {
     ScopedBinaryMode binary(io);
     io.AddStringToInputBuffer(0, 3, "\0\xff\xff");
@@ -134,11 +134,11 @@ TEST(RemoteSocketIOTest, Put_SendsNulAndEscapesIAC) {
   ::close(fds[1]);
 }
 
-TEST(RemoteSocketIOTest, NoIac_OutputIsNotEscaped) {
+TEST(RemoteSocketIOTest, NotTelnet_OutputIsNotEscaped) {
   int fds[2];
   ASSERT_EQ(0, socketpair(AF_UNIX, SOCK_STREAM, 0, fds));
   {
-    RemoteSocketIO io(fds[0], false, false);
+    RemoteSocketIO io(fds[0], false);
     EXPECT_EQ(1u, io.put(0xff));
     EXPECT_EQ(3u, io.write("\0\xff\xff", 3));
   }

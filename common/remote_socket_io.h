@@ -64,11 +64,11 @@ class RemoteSocketIO final : public RemoteIO {
 
   static bool Initialize();
 
-  // telnet: starts telnet negotiation when opened.
-  // iac: the other side uses telnet's commands and doubles 0xFF bytes. wwivfsed
-  // needs this without the negotiation, since the BBS already did that. SSH
-  // needs neither.
-  RemoteSocketIO(SOCKET socket_handle, bool telnet, bool iac = true);
+  // telnet: the other side speaks telnet, so it sends commands and doubles 0xFF
+  // bytes. False for SSH.
+  // send_telnet_options: open() sends the telnet options we want. False for
+  // wwivfsed, since the BBS already sent them.
+  RemoteSocketIO(SOCKET socket_handle, bool telnet, bool send_telnet_options = true);
   ~RemoteSocketIO() override;
 
   bool open() override;
@@ -105,7 +105,7 @@ private:
   std::atomic<bool> stop_;
   bool threads_started_{false};
   bool telnet_{true};
-  bool iac_{true};
+  bool send_telnet_options_{true};
   bool skip_next_{false};
 };
 

@@ -151,7 +151,7 @@ IOSSH::IOSSH(SOCKET ssh_socket, Key& key)
     ssh_socket_ = INVALID_SOCKET;
     return;
   }
-  io_.reset(new RemoteSocketIO(plain_socket_, false, false));
+  io_.reset(new RemoteSocketIO(plain_socket_, false));
   RemoteInfo& info = remote_info();
   info.username = session_.GetAndClearRemoteUserName();
   info.password = session_.GetAndClearRemotePassword();
