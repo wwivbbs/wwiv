@@ -76,12 +76,8 @@ bool WWIVMessageApi::Create(const std::string& name, const std::string& sub_ext,
 
   const auto text_filename = StrCat(name, text_ext);
   File msgs_file(FilePath(messages_directory_, text_filename));
-  if (msgs_file.Open(File::modeReadOnly | File::modeBinary)) {
-    // Don't create since we have this file already.
-    return false;
-  }
-
-  {
+  // Keep the text if we have this file already.
+  if (!File::Exists(msgs_file.path())) {
     // Create new Message Text (.DAT ) file.
     if (msgs_file.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
       // I think we can skip this too since it doesn't do anything as we

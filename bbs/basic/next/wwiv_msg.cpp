@@ -171,11 +171,12 @@ std::vector<ScriptHeader> read_headers(const ScriptArea& a, const std::function<
   const auto read_anonymous = a.msgs->can_read_anonymous(a.subnum);
   const auto count = area->number_of_messages();
   for (auto i = 1; i <= count && !stopped(); i++) {
-    const auto h = area->ReadMessageHeader(i);
-    if (!h || !can_see(h.value(), cosysop)) {
+    // The from and to names are in the text.
+    const auto m = area->ReadMessage(i);
+    if (!m || !can_see(m->header(), cosysop)) {
       continue;
     }
-    out.push_back(to_script_header(a.subnum, i, h.value(), read_anonymous));
+    out.push_back(to_script_header(a.subnum, i, m->header(), read_anonymous));
   }
   return out;
 }
