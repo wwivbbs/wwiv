@@ -165,7 +165,9 @@ static std::string net_type_to_string(const network_type_t& t) {
 }
 
 bool add_post(const postrec& p, const std::string& text, const MessageAreaOptions& options) {
-  // The SDK adds its own author and date lines, and ends the text.
+  // text is what inmsg makes for a .dat file: AUTHOR<crlf>DATE<crlf>MESSAGE<ctrl-z>. AddMessage
+  // writes the author, the date and the ctrl-z itself, so take them off, or the post would have
+  // them twice.
   const auto author_end = text.find("\r\n");
   const auto date_end =
       author_end == std::string::npos ? author_end : text.find("\r\n", author_end + 2);
