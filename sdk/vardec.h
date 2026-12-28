@@ -968,6 +968,9 @@ constexpr uint32_t EFLAG_UNIX_SOCK = 0x8000;
 // so carrier and DTR travel in-band in the socket data, and WWIV sends
 // heartbeats (see bbs/wwivfoss_inband.h).
 constexpr uint32_t EFLAG_WWIVFOSS = 0x10000;
+// Don't create the door dropfiles (chain.txt, door.sys, and the others)
+// before running the program.
+constexpr uint32_t EFLAG_NO_DROPFILE = 0x20000;
 // The flags that say how a program reaches the caller (a chain or protocol exec mode).
 constexpr uint32_t EFLAG_CONNECTION_MASK = EFLAG_COMIO | EFLAG_SYNC_FOSSIL | EFLAG_NETFOSS |
                                            EFLAG_STDIO | EFLAG_LISTEN_SOCK | EFLAG_UNIX_SOCK |

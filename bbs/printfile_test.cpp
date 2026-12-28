@@ -20,7 +20,9 @@
 
 #include "bbs/bbs_helper.h"
 #include "common/output.h"
+#include "common/pause.h"
 #include "common/printfile.h"
+#include "common/terminal_caps.h"
 #include "core/file.h"
 #include "core/strings.h"
 #include <set>
@@ -49,17 +51,26 @@ protected:
     return helper.files().CreateTempFile(name, "1");
   }
 
-  std::filesystem::path CreateFullPathToPrint(const std::string& basename) const {
-    return wwiv::common::CreateFullPathToPrint(dirs, *helper.user(), helper.config(), basename);
+  std::filesystem::path CreateFullPathToPrint(const std::string& basename,
+                                              bool sixel = false) const {
+    return wwiv::common::CreateFullPathToPrint(dirs, *helper.user(), helper.config(), basename,
+                                               sixel);
+  }
+
+  void SetSixel(bool sixel) {
+    TerminalCaps caps;
+    caps.sixel = sixel;
+    helper.sess().terminal_caps(caps);
   }
 
   // Resolves basename for an ANSI color user of the given size, with the random source
   // always returning pick (clamped to the pool).
   std::filesystem::path Resolve(const std::string& basename, int cols, int lines, int pick = 0,
-                                bool legacy = false) const {
+                                bool legacy = false, bool sixel = false) const {
     display_file_request_t r{};
     r.ansi = true;
     r.color = true;
+    r.sixel = sixel;
     r.cols = cols;
     r.lines = lines;
     r.bare_number_is_width = legacy;
@@ -338,4 +349,347 @@ TEST(DisplayFileNameTest, Parse_NotDisplayFiles) {
   EXPECT_FALSE(ParseDisplayFileName("welcome", "welcome.1.c80.c90.ans", false));
   EXPECT_FALSE(ParseDisplayFileName("welcome", "welcome.99999999999.ans", false));
   EXPECT_FALSE(ParseDisplayFileName("welcome", "other.ans", false));
+}
+// A 12x12 red square.
+static const std::string kSixel = "\x1bPq\"1;1;12;12#0;2;100;0;0#0!12~-#0!12~\x1b\\";
+// What bout.nl() sends to the caller.
+static const std::string kNewLine = "\r\r\n";
+// The pause prompt ("More? [Y/n/c]", with its colors), written and then erased.
+static const std::string kPause =
+    "\x1b[0m\x1b[0;35;40;1mMore? [Y/n/c]\x1b[13D\x1b[0;37;40m" + std::string(13, ' ') + "\x1b[13D";
+
+TEST_F(PrintFileTest, Sixel_TriedBeforeAns) {
+  const auto expected_six = CreateTempFile("gfiles/one.six");
+  const auto expected_ans = CreateTempFile("gfiles/one.ans");
+  const auto expected_bw = CreateTempFile("gfiles/one.b&w");
+  const auto expected_msg = CreateTempFile("gfiles/one.msg");
+
+  // The default user has ANSI and color.
+  EXPECT_EQ(expected_six, CreateFullPathToPrint("one", true));
+  EXPECT_EQ(expected_ans, CreateFullPathToPrint("one", false));
+
+  // ANSI without color never gets the image.
+  helper.user()->clear_flag(User::status_color);
+  EXPECT_EQ(expected_bw, CreateFullPathToPrint("one", true));
+
+  helper.user()->SetStatus(0);
+  EXPECT_EQ(expected_msg, CreateFullPathToPrint("one", true));
+}
+
+TEST_F(PrintFileTest, Sixel_NoSixFile) {
+  const auto expected_ans = CreateTempFile("gfiles/one.ans");
+  EXPECT_EQ(expected_ans, CreateFullPathToPrint("one", true));
+}
+
+TEST_F(PrintFileTest, Sixel_LanguageDirFirst) {
+  const auto lang_ans = CreateTempFile("en/gfiles/one.ans");
+  CreateTempFile("gfiles/one.six");
+  // The language dir is searched first, as for the other types.
+  EXPECT_EQ(lang_ans, CreateFullPathToPrint("one", true));
+}
+
+TEST_F(PrintFileTest, Sixel_WithCols) {
+  const auto six = CreateTempFile("gfiles/one.six");
+  const auto six132 = CreateTempFile("gfiles/one.c132.six");
+  EXPECT_EQ(six, CreateFullPathToPrint("one", true));
+  helper.user()->screen_width(132);
+  EXPECT_EQ(six132, CreateFullPathToPrint("one", true));
+  // Without Sixel, the width variant of the .ans file is used.
+  const auto ans132 = CreateTempFile("gfiles/one.c132.ans");
+  EXPECT_EQ(ans132, CreateFullPathToPrint("one", false));
+}
+
+TEST_F(PrintFileTest, Sixel_RandomPoolIsSixOnly) {
+  const auto six = CreateTempFile("gfiles/logon.six");
+  const auto six1 = CreateTempFile("gfiles/logon.1.six");
+  const auto six2 = CreateTempFile("gfiles/logon.2.six");
+  const auto ans = CreateTempFile("gfiles/logon.ans");
+  const auto ans1 = CreateTempFile("gfiles/logon.1.ans");
+
+  std::set<std::filesystem::path> six_pool;
+  std::set<std::filesystem::path> ans_pool;
+  for (int i = 0; i < 16; i++) {
+    six_pool.insert(Resolve("logon", 80, 25, i, false, true));
+    ans_pool.insert(Resolve("logon", 80, 25, i, false, false));
+  }
+  EXPECT_EQ((std::set<std::filesystem::path>{six, six1, six2}), six_pool);
+  EXPECT_EQ((std::set<std::filesystem::path>{ans, ans1}), ans_pool);
+}
+
+TEST_F(PrintFileTest, Sixel_VersionedSixOnly) {
+  // No plain one.six; the type is present because one.1.six exists.
+  const auto six1 = CreateTempFile("gfiles/one.1.six");
+  CreateTempFile("gfiles/one.ans");
+  EXPECT_EQ(six1, Resolve("one", 80, 25, 0, false, true));
+  EXPECT_EQ(six1, CreateFullPathToPrint("one.1.six"));
+}
+
+TEST_F(PrintFileTest, Sixel_ParseSixNames) {
+  auto n = ParseDisplayFileName("logon", "logon.2.c132x50.six", false);
+  ASSERT_TRUE(n);
+  EXPECT_EQ(2, n->version);
+  EXPECT_EQ(132, n->cols);
+  EXPECT_EQ(50, n->lines);
+  EXPECT_EQ("six", n->ext);
+}
+
+TEST_F(PrintFileTest, PrintSixel_SendsOnlyTheImage) {
+  const auto path =
+      helper.files().CreateTempFile("gfiles/one.six", "|01junk\r\n" + kSixel + "\r\n\x1aSAUCE00");
+  SetSixel(true);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.print_sixel(path));
+  EXPECT_EQ(kSixel + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, PrintSixel_NotSixelTerminal) {
+  const auto path = helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(false);
+  helper.io()->Clear();
+  EXPECT_FALSE(bout.print_sixel(path));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, PrintSixel_NoImageInFile) {
+  const auto path = helper.files().CreateTempFile("gfiles/one.six", "no image here");
+  SetSixel(true);
+  helper.io()->Clear();
+  EXPECT_FALSE(bout.print_sixel(path));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, Printfile_PicksSixelForSixelCaller) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  helper.files().CreateTempFile("gfiles/one.ans", "ansi");
+  SetSixel(true);
+  helper.sess().incom(true);
+  // The pause after the image waits for a key.
+  helper.io()->push_remote_keys("\r");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  EXPECT_EQ(kSixel + kNewLine + kPause, helper.io()->rcaptured());
+
+  SetSixel(false);
+  EXPECT_TRUE(bout.printfile("one"));
+  EXPECT_EQ("ansi" + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, Printfile_SixWithExtension_NotSixelCaller) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(false);
+  helper.io()->Clear();
+  // Never shown as text, even when asked for by name.
+  EXPECT_FALSE(bout.printfile("one.six"));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, ShowImage) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  helper.files().CreateTempFile("gfiles/one.ans", "ansi");
+  SetSixel(true);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.show_image("one"));
+  EXPECT_EQ(kSixel + kNewLine, helper.io()->rcaptured());
+  EXPECT_TRUE(bout.show_image("one.six"));
+  EXPECT_EQ(kSixel + kNewLine, helper.io()->rcaptured());
+  // Only .six files.
+  EXPECT_FALSE(bout.show_image("one.ans"));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, ShowImage_NotSixelCaller) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  helper.files().CreateTempFile("gfiles/one.ans", "ansi");
+  SetSixel(false);
+  helper.io()->Clear();
+  EXPECT_FALSE(bout.show_image("one"));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_PausesAfterImage) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->push_remote_keys("\r");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  EXPECT_EQ(kSixel + kNewLine + kPause, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_NotForAns) {
+  helper.files().CreateTempFile("gfiles/one.ans", "ansi");
+  SetSixel(false);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  EXPECT_EQ("ansi" + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_UserPauseOff) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.user()->clear_flag(User::pauseOnPage);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  EXPECT_EQ(kSixel + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_TempDisablePause) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  {
+    TempDisablePause disable_pause(bout);
+    EXPECT_TRUE(bout.printfile("one"));
+  }
+  EXPECT_EQ(kSixel + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_PauseOffOption) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one pause=off"));
+  EXPECT_EQ(kSixel + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_PauseEndOptionPausesOnce) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->push_remote_keys("\r\r");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one pause=end"));
+  EXPECT_EQ(kSixel + kNewLine + kPause, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_ShowImageDoesNotPause) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.show_image("one"));
+  EXPECT_EQ(kSixel + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_NextPauseSkippedIfOnlyBlankLines) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->push_remote_keys("\r\r");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  bout.nl();
+  bout.pausescr();
+  EXPECT_EQ(kSixel + kNewLine + kPause + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_NextPauseKeptIfTextBetween) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->push_remote_keys("\r");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  // pausescr() clears type-ahead, so queue the next key after the image pause.
+  helper.io()->push_remote_keys("\r");
+  bout.outstr("callers");
+  bout.pausescr();
+  EXPECT_EQ(kSixel + kNewLine + kPause + "callers" + kPause, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, PrintSixel_RejectsOtherDCS) {
+  const auto path =
+      helper.files().CreateTempFile("gfiles/other.six", "\x1bP1;1;1{0;0{~~~\x1b\\");
+  SetSixel(true);
+  helper.io()->Clear();
+  EXPECT_FALSE(bout.print_sixel(path));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, ShowImage_MissingSixDoesNotFallBackToAns) {
+  helper.files().CreateTempFile("gfiles/two.ans", "ansi");
+  helper.files().CreateTempFile("gfiles/two.msg", "msg");
+  SetSixel(true);
+  helper.io()->Clear();
+  EXPECT_FALSE(bout.show_image("two"));
+  EXPECT_EQ("", helper.io()->rcaptured());
+  EXPECT_FALSE(bout.show_image("two.six"));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, Printfile_InvalidSixFallsBackToAns) {
+  helper.files().CreateTempFile("gfiles/one.ans", "ansi");
+  SetSixel(true);
+  helper.sess().incom(true);
+  for (const auto& bad : {std::string(), std::string("not sixel"), kSixel.substr(0, 10)}) {
+    helper.files().CreateTempFile("gfiles/one.six", bad);
+    helper.io()->Clear();
+    EXPECT_TRUE(bout.printfile("one")) << bad;
+    EXPECT_EQ("ansi" + kNewLine, helper.io()->rcaptured()) << bad;
+  }
+}
+
+TEST_F(PrintFileTest, Printfile_InvalidSixFallsBackToMsg) {
+  helper.files().CreateTempFile("gfiles/three.six", "truncated");
+  helper.files().CreateTempFile("gfiles/three.msg", "msg");
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("three"));
+  EXPECT_EQ("msg" + kNewLine, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, Printfile_InvalidSixWithNoFallback) {
+  helper.files().CreateTempFile("gfiles/four.six", "truncated");
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->Clear();
+  EXPECT_FALSE(bout.printfile("four"));
+  EXPECT_EQ("", helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, SixelPause_SecondImageStillPauses) {
+  helper.files().CreateTempFile("gfiles/one.six", kSixel);
+  helper.files().CreateTempFile("gfiles/two.six", kSixel);
+  SetSixel(true);
+  helper.sess().incom(true);
+  helper.io()->push_remote_keys("\r");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.printfile("one"));
+  EXPECT_EQ(kSixel + kNewLine + kPause, helper.io()->rcaptured());
+  // pausescr() clears type-ahead, so queue the key for the second pause now.
+  helper.io()->push_remote_keys("\r");
+  EXPECT_TRUE(bout.printfile("two"));
+  // rcaptured() clears what it returns, so this is only the second image.
+  EXPECT_EQ(kSixel + kNewLine + kPause, helper.io()->rcaptured());
+}
+
+TEST_F(PrintFileTest, PrintSixel_AbortStopsImage) {
+  // Several chunks long, so an abort stops it before the end.
+  std::string big = "\x1bPq\"1;1;12;12#0;2;100;0;0";
+  for (int i = 0; i < 100; ++i) {
+    big += "#0!12~-";
+  }
+  big += "\x1b\\";
+  SetSixel(true);
+  helper.sess().incom(true);
+
+  helper.io()->push_remote_keys(" ");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.print_sixel_data(big, "big.six"));
+  const auto stopped = helper.io()->rcaptured();
+  EXPECT_LT(stopped.size(), big.size());
+  // Ended with ST (ESC \) so the terminal leaves Sixel mode.
+  EXPECT_NE(stopped.find("\x1b\\"), std::string::npos) << stopped;
+  EXPECT_EQ(stopped.find("\x1b\\"), stopped.rfind("\x1b\\")) << stopped;
+
+  // Without abortable, the key doesn't stop it.
+  helper.io()->push_remote_keys(" ");
+  helper.io()->Clear();
+  EXPECT_TRUE(bout.print_sixel_data(big, "big.six", false));
+  EXPECT_EQ(big + kNewLine, helper.io()->rcaptured());
 }

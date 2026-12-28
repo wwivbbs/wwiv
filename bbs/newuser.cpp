@@ -414,6 +414,22 @@ bool detect_screensize() {
   return false;
 }
 
+void use_detected_screensize_for_session() {
+  const auto sso = bin.screen_size();
+  if (!sso) {
+    return;
+  }
+  const auto& ss = sso.value();
+  auto* user = a()->user();
+  if (ss.x == user->saved_screen_width() && ss.y == user->saved_screen_lines()) {
+    // The terminal matches the saved size, so drop any earlier session size.
+    user->clear_session_screen_size();
+  } else {
+    user->set_session_screen_size(ss.x, ss.y);
+  }
+  a()->sess().num_screen_lines(user->screen_lines());
+}
+
 void input_screensize() {
   if (detect_screensize()) {
     return;
