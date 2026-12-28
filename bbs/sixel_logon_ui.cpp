@@ -385,24 +385,63 @@ void DrawCenteredText(rgb_image_t& img, int area_x, int area_w, int y, std::stri
   DrawBitmapText(img, start_x, y, text, scale, c);
 }
 
-void ResolveCellSize(int& cell_w, int& cell_h) noexcept {
-  if (cell_w < 6 || cell_w > 24 || cell_h < 10 || cell_h > 40) {
-    cell_w = 10;
-    cell_h = 20;
-  }
+// SyncTERM's default 80x25 (and 80x24 with its status line) VGA font.
+constexpr int kSyncTermCellWidth = 8;
+constexpr int kSyncTermCellHeight = 16;
+// VT340-style cell, the previous fallback for every terminal.
+constexpr int kDefaultCellWidth = 10;
+constexpr int kDefaultCellHeight = 20;
+
+// True if a cell size is plausible for a text terminal.
+bool PlausibleCellSize(int cell_w, int cell_h) noexcept {
+  // 8x8 (80x43/80x50) is a real SyncTERM font, so heights below 10 are valid.
+  return cell_w >= 4 && cell_w <= 32 && cell_h >= 6 && cell_h <= 64;
 }
 
-rgb_image_t CreateBackgroundCanvas(const SixelLogonPalette& pal, int cell_w, int cell_h) {
+// Pixel geometry of the 80x24 Sixel card. canvas_w/canvas_h are the image
+// size; cell positions are mapped from character columns and rows onto that
+// size, so a fractional cell (text area pixels / columns) lands on the same
+// pixel boundaries the terminal uses for ANSI text.
+struct CardGeometry {
+  int canvas_w{0};
+  int canvas_h{0};
+  // Nominal integer cell, used only for decorative spacing.
+  int cell_w{0};
+  int cell_h{0};
+
+  [[nodiscard]] int ColX(int col0) const {
+    return static_cast<int>(std::lround(static_cast<double>(col0) * canvas_w / kGridCols));
+  }
+  [[nodiscard]] int RowY(int row0) const {
+    return static_cast<int>(std::lround(static_cast<double>(row0) * canvas_h / kGridRows));
+  }
+};
+
+CardGeometry MakeCardGeometry(int cell_w, int cell_h, int canvas_w, int canvas_h) {
+  CardGeometry g;
+  g.cell_w = cell_w;
+  g.cell_h = cell_h;
+  g.canvas_w = canvas_w > 0 ? canvas_w : kGridCols * cell_w;
+  g.canvas_h = canvas_h > 0 ? canvas_h : kGridRows * cell_h;
+  return g;
+}
+
+bool PlausibleCanvas(int canvas_w, int canvas_h) noexcept {
+  return canvas_w >= kGridCols * 4 && canvas_w <= kGridCols * 32 &&
+         canvas_h >= kGridRows * 6 && canvas_h <= kGridRows * 64;
+}
+
+rgb_image_t CreateBackgroundCanvas(const SixelLogonPalette& pal, const CardGeometry& g) {
   rgb_image_t img;
-  img.width = kGridCols * cell_w;
-  img.height = kGridRows * cell_h;
+  img.width = g.canvas_w;
+  img.height = g.canvas_h;
   img.rgb.resize(static_cast<size_t>(img.width) * static_cast<size_t>(img.height) * 3u);
 
   for (int y = 0; y < img.height; ++y) {
     const auto bg = LerpColor(pal.bg_top, pal.bg_bottom, y, std::max(1, img.height - 1));
-    const bool h_grid = (y % (cell_h * 2) == 0);
+    const bool h_grid = (y % (std::max(1, g.cell_h) * 2) == 0);
     for (int x = 0; x < img.width; ++x) {
-      const bool v_grid = (x % (cell_w * 4) == 0);
+      const bool v_grid = (x % (std::max(1, g.cell_w) * 4) == 0);
       PutPixel(img, x, y, (h_grid || v_grid) ? pal.grid_line : bg);
     }
   }
@@ -411,11 +450,11 @@ rgb_image_t CreateBackgroundCanvas(const SixelLogonPalette& pal, int cell_w, int
 
 void DrawCardBase(rgb_image_t& img, const SixelLogonPalette& pal, const CellRect& card,
                   const CellRect& header, std::string_view title, std::string_view subtitle,
-                  int cell_w, int cell_h) {
-  const int cx = (card.col - 1) * cell_w;
-  const int cy = (card.row - 1) * cell_h;
-  const int cw = card.width * cell_w;
-  const int ch = card.height * cell_h;
+                  const CardGeometry& g) {
+  const int cx = g.ColX(card.col - 1);
+  const int cy = g.RowY(card.row - 1);
+  const int cw = g.ColX(card.col - 1 + card.width) - cx;
+  const int ch = g.RowY(card.row - 1 + card.height) - cy;
 
   // Soft drop shadow beneath the card.
   FillRect(img, cx + 5, cy + 5, cw, ch, {4, 7, 12});
@@ -424,10 +463,10 @@ void DrawCardBase(rgb_image_t& img, const SixelLogonPalette& pal, const CellRect
   FillRect(img, cx, cy, cw, ch, pal.card_bg);
 
   // Gradient header band.
-  const int hx = (header.col - 1) * cell_w;
-  const int hy = (header.row - 1) * cell_h;
-  const int hw = header.width * cell_w;
-  const int hh = header.height * cell_h;
+  const int hx = g.ColX(header.col - 1);
+  const int hy = g.RowY(header.row - 1);
+  const int hw = g.ColX(header.col - 1 + header.width) - hx;
+  const int hh = g.RowY(header.row - 1 + header.height) - hy;
   for (int y = hy; y < hy + hh; ++y) {
     for (int x = hx; x < hx + hw; ++x) {
       const auto col = LerpColor(pal.header_left, pal.header_right, x - hx, std::max(1, hw - 1));
@@ -447,7 +486,7 @@ void DrawCardBase(rgb_image_t& img, const SixelLogonPalette& pal, const CellRect
   const int title_scale = (static_cast<int>(title.size()) * 16 + 24 <= hw) ? 2 : 1;
   const int title_h = 8 * title_scale;
   const int sub_h = 8;
-  const int gap = std::max(4, cell_h / 3);
+  const int gap = std::max(4, g.cell_h / 3);
   const int total_h = title_h + (subtitle.empty() ? 0 : gap + sub_h);
   const int title_y = hy + std::max(4, (hh - 2 - total_h) / 2);
   DrawCenteredText(img, hx, hw, title_y, title, title_scale, pal.title_fg);
@@ -457,21 +496,24 @@ void DrawCardBase(rgb_image_t& img, const SixelLogonPalette& pal, const CellRect
 }
 
 void DrawInputWell(rgb_image_t& img, const SixelLogonPalette& pal, const CellRect& r,
-                   int cell_w, int cell_h) {
-  const int x = (r.col - 1) * cell_w - 2;
-  const int y = (r.row - 1) * cell_h - 1;
-  const int w = r.width * cell_w + 4;
-  const int h = r.height * cell_h + 2;
+                   const CardGeometry& g) {
+  // The ANSI fill paints exactly r.width cells starting at r.col. The well is
+  // those cells plus a 2 px border on each side, so the right border sits just
+  // past the last painted cell.
+  const int x = g.ColX(r.col - 1) - 2;
+  const int y = g.RowY(r.row - 1) - 1;
+  const int w = g.ColX(r.col - 1 + r.width) - g.ColX(r.col - 1) + 4;
+  const int h = g.RowY(r.row - 1 + r.height) - g.RowY(r.row - 1) + 2;
   FillRect(img, x, y, w, h, pal.input_bg);
   StrokeRect(img, x, y, w, h, 1, pal.input_border);
 }
 
 void DrawButtonWell(rgb_image_t& img, const SixelLogonPalette& pal, const CellRect& r,
-                    bool primary, int cell_w, int cell_h) {
-  const int x = (r.col - 1) * cell_w - 2;
-  const int y = (r.row - 1) * cell_h - 2;
-  const int w = r.width * cell_w + 4;
-  const int h = r.height * cell_h + 4;
+                    bool primary, const CardGeometry& g) {
+  const int x = g.ColX(r.col - 1) - 2;
+  const int y = g.RowY(r.row - 1) - 2;
+  const int w = g.ColX(r.col - 1 + r.width) - g.ColX(r.col - 1) + 4;
+  const int h = g.RowY(r.row - 1 + r.height) - g.RowY(r.row - 1) + 4;
   FillRect(img, x, y, w, h, primary ? pal.btn_primary_bg : pal.btn_secondary_bg);
   StrokeRect(img, x, y, w, h, 1, primary ? pal.accent : pal.card_border);
 }
@@ -514,6 +556,17 @@ void SendRawRemote(std::string_view bytes) {
 }
 
 std::string AnsiMove(int row, int col) { return fmt::format("\x1b[{};{}H", row, col); }
+
+// Sent before a card's Sixel background: hide the cursor, reset attributes,
+// clear the screen, home the cursor, and set Sixel Display Mode (DECSDM,
+// CSI ? 80 h). With DECSDM set, the image is drawn from the upper-left corner
+// of the page and never scrolls the screen, even if it is a little taller than
+// the text area. With it reset (the default), Sixel starts at the cursor and
+// scrolls once it reaches the bottom, which would shift the background up
+// while the ANSI text stays at its absolute rows.
+constexpr char kBeginSixelCard[] = "\x1b[?25l\x1b[0m\x1b[2J\x1b[H\x1b[?80h";
+// Sent after the background: restore Sixel scrolling for later images.
+constexpr char kEndSixelCard[] = "\x1b[?80l";
 
 std::string AnsiFgBg(const RgbColor& fg, const RgbColor& bg, bool bold = false) {
   return fmt::format("\x1b[{}38;2;{};{};{};48;2;{};{};{}m", bold ? "1;" : "0;", fg.r, fg.g, fg.b,
@@ -846,9 +899,10 @@ SixelLogonResult RunSixelNewUserCard(SixelLogonTheme theme) {
   std::vector<std::string> values(specs.size());
 
   const auto caps = a()->sess().terminal_caps();
-  int cell_w = caps.cell_width_px;
-  int cell_h = caps.cell_height_px;
-  ResolveCellSize(cell_w, cell_h);
+  const auto cell = ResolveSixelLogonCellSize(caps);
+  const int cell_w = cell.width;
+  const int cell_h = cell.height;
+  const auto canvas = ResolveSixelLogonCanvas(caps);
 
   int page_idx = 0;
   // Focus index within current page: 0..page.fields.size()-1 are fields,
@@ -871,9 +925,10 @@ SixelLogonResult RunSixelNewUserCard(SixelLogonTheme theme) {
             ? fmt::format("New User Registration  -  Page {} of {}", page_idx + 1, pages.size())
             : "New User Registration";
     const auto sixel = RenderNewUserCardSixel(theme, a()->config()->system_name(), sub, page,
-                                              cell_w, cell_h);
-    SendRawRemote("\x1b[?25l\x1b[0m\x1b[2J\x1b[H");
+                                              cell_w, cell_h, canvas.width, canvas.height);
+    SendRawRemote(kBeginSixelCard);
     SendRawRemote(sixel);
+    SendRawRemote(kEndSixelCard);
 
     for (size_t i = 0; i < page.fields.size(); ++i) {
       const auto& fp = page.fields[i];
@@ -1100,6 +1155,55 @@ SixelLogonResult RunSixelNewUserCard(SixelLogonTheme theme) {
 }
 
 } // namespace
+
+// SyncTERM fonts are whole pixels, so its text area divides evenly by its
+// rows and columns. If it doesn't, the grid doesn't describe that text area,
+// for example 640x400 (80x25) divided by 24 rows.
+bool SyncTermTextAreaMismatch(const TerminalCaps& caps) noexcept {
+  return caps.cterm_version > 0 && caps.text_area_width_px > 0 &&
+         caps.text_area_height_px > 0 && caps.screen_cols > 0 && caps.screen_rows > 0 &&
+         (caps.text_area_width_px % caps.screen_cols != 0 ||
+          caps.text_area_height_px % caps.screen_rows != 0);
+}
+
+CellSize ResolveSixelLogonCellSize(const TerminalCaps& caps) {
+  if (!SyncTermTextAreaMismatch(caps) &&
+      PlausibleCellSize(caps.cell_width_px, caps.cell_height_px)) {
+    return CellSize{caps.cell_width_px, caps.cell_height_px};
+  }
+  if (caps.cterm_version > 0) {
+    // SyncTERM: its VGA font is 8x16, not the VT340's 10x20. Drawing the card
+    // at 10x20 puts every box right of and below the ANSI text placed in it,
+    // and makes the 80x24 image larger than the screen, which scrolls it.
+    return CellSize{kSyncTermCellWidth, kSyncTermCellHeight};
+  }
+  return CellSize{kDefaultCellWidth, kDefaultCellHeight};
+}
+
+SixelCanvasSize ResolveSixelLogonCanvas(const TerminalCaps& caps) {
+  const auto cell = ResolveSixelLogonCellSize(caps);
+  SixelCanvasSize canvas{kGridCols * cell.width, kGridRows * cell.height};
+  // Prefer the text area's pixel size. CSI 16 t reports whole pixels, and a
+  // fractional cell (common in xterm.js) rounded to an integer drifts by up to
+  // half a pixel per column, which leaves the ANSI fill short of the Sixel
+  // border toward the right side of the card.
+  if (caps.text_area_width_px > 0 && caps.screen_cols > 0 && caps.text_area_height_px > 0 &&
+      caps.screen_rows > 0) {
+    // SyncTERM fonts are whole pixels. If its text area doesn't divide evenly
+    // by the grid, the grid doesn't describe that text area (for example
+    // 640x400 from 80x25 with 24 rows), so keep the cell-size canvas.
+    const bool syncterm_mismatch = SyncTermTextAreaMismatch(caps);
+    const int w = static_cast<int>(std::lround(
+        static_cast<double>(kGridCols) * caps.text_area_width_px / caps.screen_cols));
+    const int h = static_cast<int>(std::lround(
+        static_cast<double>(kGridRows) * caps.text_area_height_px / caps.screen_rows));
+    if (!syncterm_mismatch && PlausibleCanvas(w, h)) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  return canvas;
+}
 
 SixelLogonTheme ParseSixelLogonTheme(std::string_view name) {
   const auto lower = ToStringLowerCase(StringTrim(std::string(name)));
@@ -1406,48 +1510,66 @@ int InputFieldCursorColumn(const CellRect& field, std::string_view value) noexce
 
 std::string RenderLogonCardSixel(SixelLogonTheme theme, std::string_view system_name,
                                  std::string_view subtitle, const LogonCardLayout& layout,
-                                 int cell_width_px, int cell_height_px) {
-  ResolveCellSize(cell_width_px, cell_height_px);
+                                 int cell_width_px, int cell_height_px, int canvas_width_px,
+                                 int canvas_height_px) {
+  if (!PlausibleCellSize(cell_width_px, cell_height_px)) {
+    cell_width_px = kDefaultCellWidth;
+    cell_height_px = kDefaultCellHeight;
+  }
+  if (!PlausibleCanvas(canvas_width_px, canvas_height_px)) {
+    canvas_width_px = 0;
+    canvas_height_px = 0;
+  }
+  const auto g = MakeCardGeometry(cell_width_px, cell_height_px, canvas_width_px, canvas_height_px);
   const auto& pal = GetSixelLogonPalette(theme);
-  const std::string key = fmt::format("logon|{}|{}x{}|{}|{}|{}", pal.name, cell_width_px,
-                                      cell_height_px, layout.show_sysop_password ? 1 : 0,
+  const std::string key = fmt::format("logon|{}|{}x{}|{}x{}|{}|{}|{}", pal.name, cell_width_px,
+                                      cell_height_px, g.canvas_w, g.canvas_h,
+                                      layout.show_sysop_password ? 1 : 0,
                                       system_name, subtitle);
   return LookupOrStoreCache(key, [&]() {
-    auto img = CreateBackgroundCanvas(pal, cell_width_px, cell_height_px);
-    DrawCardBase(img, pal, layout.card, layout.header, system_name, subtitle, cell_width_px,
-                 cell_height_px);
-    DrawInputWell(img, pal, layout.handle_field, cell_width_px, cell_height_px);
-    DrawInputWell(img, pal, layout.password_field, cell_width_px, cell_height_px);
+    auto img = CreateBackgroundCanvas(pal, g);
+    DrawCardBase(img, pal, layout.card, layout.header, system_name, subtitle, g);
+    DrawInputWell(img, pal, layout.handle_field, g);
+    DrawInputWell(img, pal, layout.password_field, g);
     if (layout.sysop_password_field) {
-      DrawInputWell(img, pal, *layout.sysop_password_field, cell_width_px, cell_height_px);
+      DrawInputWell(img, pal, *layout.sysop_password_field, g);
     }
-    DrawButtonWell(img, pal, layout.btn_logon, true, cell_width_px, cell_height_px);
-    DrawButtonWell(img, pal, layout.btn_newuser, false, cell_width_px, cell_height_px);
+    DrawButtonWell(img, pal, layout.btn_logon, true, g);
+    DrawButtonWell(img, pal, layout.btn_newuser, false, g);
     return EncodeImageAsSixel(img, img.width, img.height);
   });
 }
 
 std::string RenderNewUserCardSixel(SixelLogonTheme theme, std::string_view system_name,
                                    std::string_view subtitle, const NewUserPageLayout& layout,
-                                   int cell_width_px, int cell_height_px) {
-  ResolveCellSize(cell_width_px, cell_height_px);
+                                   int cell_width_px, int cell_height_px, int canvas_width_px,
+                                   int canvas_height_px) {
+  if (!PlausibleCellSize(cell_width_px, cell_height_px)) {
+    cell_width_px = kDefaultCellWidth;
+    cell_height_px = kDefaultCellHeight;
+  }
+  if (!PlausibleCanvas(canvas_width_px, canvas_height_px)) {
+    canvas_width_px = 0;
+    canvas_height_px = 0;
+  }
+  const auto g = MakeCardGeometry(cell_width_px, cell_height_px, canvas_width_px, canvas_height_px);
   const auto& pal = GetSixelLogonPalette(theme);
   std::string sig;
   for (const auto& f : layout.fields) {
     sig += fmt::format("{},{},{};", f.rect.col, f.rect.row, f.rect.width);
   }
-  const std::string key = fmt::format("newuser|{}|{}x{}|{}/{}|{}|{}|{}", pal.name, cell_width_px,
-                                      cell_height_px, layout.page_index, layout.total_pages,
+  const std::string key = fmt::format("newuser|{}|{}x{}|{}x{}|{}/{}|{}|{}|{}", pal.name, cell_width_px,
+                                      cell_height_px, g.canvas_w, g.canvas_h, layout.page_index,
+                                      layout.total_pages,
                                       system_name, subtitle, sig);
   return LookupOrStoreCache(key, [&]() {
-    auto img = CreateBackgroundCanvas(pal, cell_width_px, cell_height_px);
-    DrawCardBase(img, pal, layout.card, layout.header, system_name, subtitle, cell_width_px,
-                 cell_height_px);
+    auto img = CreateBackgroundCanvas(pal, g);
+    DrawCardBase(img, pal, layout.card, layout.header, system_name, subtitle, g);
     for (const auto& f : layout.fields) {
-      DrawInputWell(img, pal, f.rect, cell_width_px, cell_height_px);
+      DrawInputWell(img, pal, f.rect, g);
     }
-    DrawButtonWell(img, pal, layout.btn_primary, true, cell_width_px, cell_height_px);
-    DrawButtonWell(img, pal, layout.btn_secondary, false, cell_width_px, cell_height_px);
+    DrawButtonWell(img, pal, layout.btn_primary, true, g);
+    DrawButtonWell(img, pal, layout.btn_secondary, false, g);
     return EncodeImageAsSixel(img, img.width, img.height);
   });
 }
@@ -1482,9 +1604,10 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
   const auto theme = LoadConfiguredTheme();
   const auto& pal = GetSixelLogonPalette(theme);
   const auto caps = a()->sess().terminal_caps();
-  int cell_w = caps.cell_width_px;
-  int cell_h = caps.cell_height_px;
-  ResolveCellSize(cell_w, cell_h);
+  const auto cell = ResolveSixelLogonCellSize(caps);
+  const int cell_w = cell.width;
+  const int cell_h = cell.height;
+  const auto canvas = ResolveSixelLogonCanvas(caps);
 
   const std::string subtitle =
       fmt::format("WWIV {}  -  Node {}", short_version(), a()->sess().instance_number());
@@ -1493,7 +1616,7 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
   ScopedMouseReporting mouse_guard(bout, bin);
   auto restore_screen = finally([] {
     if (!a()->sess().hangup()) {
-      SendRawRemote("\x1b[0m\x1b[?25h\x1b[2J\x1b[H");
+      SendRawRemote("\x1b[?80l\x1b[0m\x1b[?25h\x1b[2J\x1b[H");
     }
   });
 
@@ -1516,9 +1639,10 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
   auto draw_full_card = [&]() {
     layout = BuildLogonCardLayout(show_sysop_pw);
     const auto sixel = RenderLogonCardSixel(theme, a()->config()->system_name(), subtitle, layout,
-                                            cell_w, cell_h);
-    SendRawRemote("\x1b[?25l\x1b[0m\x1b[2J\x1b[H");
+                                            cell_w, cell_h, canvas.width, canvas.height);
+    SendRawRemote(kBeginSixelCard);
     SendRawRemote(sixel);
+    SendRawRemote(kEndSixelCard);
 
     DrawOverlayText(layout.handle_label_row, layout.handle_field.col, layout.handle_field.width,
                     "Handle or User #", pal.label_fg, pal.card_bg);

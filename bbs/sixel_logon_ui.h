@@ -19,6 +19,7 @@
 #ifndef INCLUDED_BBS_SIXEL_LOGON_UI_H
 #define INCLUDED_BBS_SIXEL_LOGON_UI_H
 
+#include "common/terminal_caps.h"
 #include "sdk/config.h"
 
 #include <cstdint>
@@ -252,7 +253,9 @@ enum class SixelLogonResult {
                                                std::string_view subtitle,
                                                const LogonCardLayout& layout,
                                                int cell_width_px = 10,
-                                               int cell_height_px = 20);
+                                               int cell_height_px = 20,
+                                               int canvas_width_px = 0,
+                                               int canvas_height_px = 0);
 
 /**
  * Generates (or retrieves from the in-memory cache) the 80x24 minimalist Sixel
@@ -263,7 +266,34 @@ enum class SixelLogonResult {
                                                  std::string_view subtitle,
                                                  const NewUserPageLayout& layout,
                                                  int cell_width_px = 10,
-                                                 int cell_height_px = 20);
+                                                 int cell_height_px = 20,
+                                                 int canvas_width_px = 0,
+                                                 int canvas_height_px = 0);
+
+/**
+ * Chooses the character cell size, in pixels, used to draw the Sixel Log On
+ * and New User cards so that the boxes line up with the ANSI text placed in
+ * them. Uses the cell size the terminal reported (CSI 16 t, or its text area
+ * pixel size divided by its rows and columns). If none is known, SyncTERM
+ * (CTerm) gets its VGA 8x16 cell and other terminals get 10x20.
+ */
+[[nodiscard]] wwiv::common::CellSize ResolveSixelLogonCellSize(
+    const wwiv::common::TerminalCaps& caps);
+
+/** Pixel size of the 80x24 Sixel card image. */
+struct SixelCanvasSize {
+  int width{0};
+  int height{0};
+};
+
+/**
+ * Chooses the pixel size of the 80x24 Sixel card. When the terminal reported
+ * its text area in pixels and the text grid is known, the card is sized from
+ * those pixels (80 / columns by 24 / rows), which keeps fractional cell sizes.
+ * Otherwise it is 80 by 24 times ResolveSixelLogonCellSize().
+ */
+[[nodiscard]] SixelCanvasSize ResolveSixelLogonCanvas(
+    const wwiv::common::TerminalCaps& caps);
 
 /** Clears the in-memory rendered Sixel card cache (primarily for tests). */
 void ClearSixelLogonCardCache();

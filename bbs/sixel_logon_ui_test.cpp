@@ -20,6 +20,7 @@
 
 #include "bbs/sixel_logon_ui.h"
 #include "common/image_preview.h"
+#include "common/terminal_caps.h"
 
 #include <string>
 #include <vector>
@@ -305,4 +306,149 @@ TEST(SixelLogonUiTest, FormatPlaceholdersAndCursorColumn) {
   EXPECT_EQ(InputFieldCursorColumn(field, "FRANK"), field.col + 1 + 5);
   EXPECT_EQ(InputFieldCursorColumn(field, "FRANK "), field.col + 1 + 6);
   EXPECT_EQ(InputFieldCursorColumn(field, std::string(80, 'X')), field.col + 1 + (field.width - 2));
+}
+
+TEST(SixelLogonUiTest, ResolveCellSizeUsesReportedSize) {
+  TerminalCaps caps;
+  caps.cell_width_px = 9;
+  caps.cell_height_px = 19;
+  caps.cterm_version = 1326;
+  const auto cell = ResolveSixelLogonCellSize(caps);
+  EXPECT_EQ(9, cell.width);
+  EXPECT_EQ(19, cell.height);
+
+  // 8x8 fonts (SyncTERM 80x43 and 80x50) are kept, not replaced.
+  caps.cell_width_px = 8;
+  caps.cell_height_px = 8;
+  const auto ega = ResolveSixelLogonCellSize(caps);
+  EXPECT_EQ(8, ega.width);
+  EXPECT_EQ(8, ega.height);
+}
+
+TEST(SixelLogonUiTest, ResolveCellSizeSyncTermFallbackIs8x16) {
+  TerminalCaps caps;
+  caps.sixel = true;
+  caps.cterm_version = 1326;
+  const auto cell = ResolveSixelLogonCellSize(caps);
+  EXPECT_EQ(8, cell.width);
+  EXPECT_EQ(16, cell.height);
+}
+
+TEST(SixelLogonUiTest, ResolveCellSizeOtherTerminalFallbackIs10x20) {
+  TerminalCaps caps;
+  caps.sixel = true;
+  const auto cell = ResolveSixelLogonCellSize(caps);
+  EXPECT_EQ(10, cell.width);
+  EXPECT_EQ(20, cell.height);
+
+  // Implausible reported sizes fall back too.
+  caps.cell_width_px = 200;
+  caps.cell_height_px = 3;
+  const auto bad = ResolveSixelLogonCellSize(caps);
+  EXPECT_EQ(10, bad.width);
+  EXPECT_EQ(20, bad.height);
+}
+
+TEST(SixelLogonUiTest, SyncTermCellSizeRendersOneCellPerCharacter) {
+  // At 8x16 the 80x24 card is 640x384 pixels, which fits SyncTERM's
+  // 640x384 text area (80x24 with the status line) without scrolling.
+  ClearSixelLogonCardCache();
+  const auto layout = BuildLogonCardLayout(false);
+  const auto sixel = RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                          "WWIV 5.10  -  Node 1", layout, 8, 16);
+  const auto size = SixelRasterSize(sixel);
+  ASSERT_TRUE(size.has_value());
+  EXPECT_EQ(640, size->width);
+  EXPECT_EQ(384, size->height);
+}
+
+TEST(SixelLogonUiTest, CanvasUsesTextAreaPixelsForFractionalCells) {
+  // xterm.js may report a rounded CSI 16 t cell while the text area is
+  // 768x432 CSS pixels for 80x24, a 9.6x18 cell. The card must be 768x432.
+  TerminalCaps caps;
+  caps.sixel = true;
+  caps.cell_width_px = 10;
+  caps.cell_height_px = 18;
+  caps.text_area_width_px = 768;
+  caps.text_area_height_px = 432;
+  caps.screen_cols = 80;
+  caps.screen_rows = 24;
+  const auto canvas = ResolveSixelLogonCanvas(caps);
+  EXPECT_EQ(768, canvas.width);
+  EXPECT_EQ(432, canvas.height);
+
+  ClearSixelLogonCardCache();
+  const auto layout = BuildLogonCardLayout(false);
+  const auto sixel = RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                          "WWIV 5.10  -  Node 1", layout, 10, 18,
+                                          canvas.width, canvas.height);
+  const auto size = SixelRasterSize(sixel);
+  ASSERT_TRUE(size.has_value());
+  EXPECT_EQ(768, size->width);
+  EXPECT_EQ(432, size->height);
+}
+
+TEST(SixelLogonUiTest, CanvasFallsBackToCellSizeWithoutTextArea) {
+  TerminalCaps caps;
+  caps.sixel = true;
+  caps.cterm_version = 1326;
+  const auto canvas = ResolveSixelLogonCanvas(caps);
+  EXPECT_EQ(640, canvas.width);
+  EXPECT_EQ(384, canvas.height);
+}
+
+TEST(SixelLogonUiTest, SyncTerm80x25With24RowsUses8x16And640x384) {
+  // SyncTERM 80x25 reports 640x400. If the grid is 24 rows, 400/24 is not a
+  // whole cell, so the card must stay 8x16 and 640x384, not 8x17 or 640x400.
+  TerminalCaps caps;
+  caps.sixel = true;
+  caps.cterm_version = 1326;
+  caps.cell_width_px = 8;
+  caps.cell_height_px = 17;
+  caps.text_area_width_px = 640;
+  caps.text_area_height_px = 400;
+  caps.screen_cols = 80;
+  caps.screen_rows = 24;
+  const auto cell = ResolveSixelLogonCellSize(caps);
+  EXPECT_EQ(8, cell.width);
+  EXPECT_EQ(16, cell.height);
+  const auto canvas = ResolveSixelLogonCanvas(caps);
+  EXPECT_EQ(640, canvas.width);
+  EXPECT_EQ(384, canvas.height);
+
+  // The same text area with the matching 25-row grid is 8x16, and the 24-row
+  // card is still 384 px tall.
+  caps.cell_height_px = 16;
+  caps.screen_rows = 25;
+  const auto matched = ResolveSixelLogonCanvas(caps);
+  EXPECT_EQ(640, matched.width);
+  EXPECT_EQ(384, matched.height);
+}
+
+TEST(SixelLogonUiTest, XtermJsFractionalTextAreaKeepsExactCanvas) {
+  TerminalCaps caps;
+  caps.sixel = true;
+  caps.cterm_version = 0;
+  caps.cell_width_px = 10;
+  caps.cell_height_px = 20;
+  caps.text_area_width_px = 792;
+  caps.text_area_height_px = 474;
+  caps.screen_cols = 80;
+  caps.screen_rows = 24;
+  const auto canvas = ResolveSixelLogonCanvas(caps);
+  EXPECT_EQ(792, canvas.width);
+  EXPECT_EQ(474, canvas.height);
+}
+
+TEST(SixelLogonUiTest, CardCacheStaysBounded) {
+  ClearSixelLogonCardCache();
+  const auto layout = BuildLogonCardLayout(false);
+  for (int i = 0; i < 40; ++i) {
+    const auto sixel =
+        RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS", "WWIV 5.10  -  Node 1",
+                             layout, 10, 20, 640 + i, 384);
+    EXPECT_FALSE(sixel.empty());
+  }
+  EXPECT_LE(SixelLogonCardCacheSize(), 32u);
+  ClearSixelLogonCardCache();
 }
