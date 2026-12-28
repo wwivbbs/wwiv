@@ -85,6 +85,8 @@ struct wwiv_to_fido_options {
   std::vector<int> colors{7, 11, 14, 5, 31, 2, 12, 9, 6, 3};
   // Allow any pipe codes, WWIV and standard.
   bool allow_any_pipe_codes{true};
+  // Number of leading spaces to prepend to outbound quoted lines (0 = off, 1 or 2).
+  int indent_quotes{0};
 };
 
 /**
