@@ -348,13 +348,13 @@ static std::vector<std::string> split_extended_lines(const std::string& raw);
 // the trailer logic at the end of printinfo_plus(), which prints its last line
 // only when `buffer` (the text of the last of the filename/extension/size/
 // description columns) is non-empty; that is mirrored here.
-static int lp_trailer_lines(const uploadsrec* u) {
+static int lp_trailer_lines(const files::FileRecord& f) {
   const auto opts = a()->user()->data.lp_options;
   if (opts & cfl_date_uploaded) {
     return (opts & cfl_upby) ? 2 : 1;
   }
   if (opts & cfl_description) {
-    return u->description[0] ? 1 : 0;
+    return !f.description().empty() ? 1 : 0;
   }
   return (opts & (cfl_fname | cfl_extension | cfl_kbytes)) ? 1 : 0;
 }
@@ -364,18 +364,17 @@ static int lp_num_extended() {
   return std::max<int>(a()->user()->GetNumExtended(), lp_config.show_at_least_extended);
 }
 
-int printinfo_plus(uploadsrec* u, int filenum, int marked, int LinesLeft,
+int printinfo_plus(const files::FileRecord& f, int filenum, int marked, int LinesLeft,
                    search_record* search_rec) {
   int numl = 0;
   // Keep the file line one column short of the screen width so it never wraps.
   const int will_fit = lp_screen_cols() - 2;
   // Rows needed after the extended description.  They are reserved before the
   // extended description is printed so the total never exceeds LinesLeft.
-  const auto trailer_lines = lp_trailer_lines(u);
+  const auto trailer_lines = lp_trailer_lines(f);
   int char_printed = 0, extdesc_pos;
 
-  files::FileName filename(u->filename);
-  const auto& fn = filename.aligned_filename();
+  const auto fn = f.aligned_filename();
   if (fn.empty()) {
     // Make sure the filename isn't empty, if it is then lets bail!
     return 0; 
@@ -389,7 +388,7 @@ int printinfo_plus(uploadsrec* u, int filenum, int marked, int LinesLeft,
       fmt::format("{:<8}", dot_idx == std::string::npos ? fn : fn.substr(0, dot_idx));
 
   auto now = DateTime::now().to_time_t();
-  auto diff_time = static_cast<long>(difftime(now, u->daten));
+  auto diff_time = static_cast<long>(difftime(now, f.daten()));
   int days_old = diff_time / SECONDS_PER_DAY;
 
   auto file_information = fmt::sprintf("|%02d %c |%02d%3d ", lp_config.tagged_color,
@@ -415,14 +414,13 @@ int printinfo_plus(uploadsrec* u, int filenum, int marked, int LinesLeft,
     width += 4;
   }
   if (a()->user()->data.lp_options & cfl_dloads) {
-    file_information += fmt::sprintf(" |%02d%3d", a()->user()->data.lp_colors[2], u->numdloads);
+    file_information += fmt::sprintf(" |%02d%3d", a()->user()->data.lp_colors[2], f.downloads());
     width += 4;
   }
   if (a()->user()->data.lp_options & cfl_kbytes) {
-    buffer = humanize(u->numbytes);
+    buffer = humanize(f.numbytes());
     if (!(a()->dirs()[a()->current_user_dir().subnum].mask & mask_cdrom)) {
-      auto stf = FilePath(a()->dirs()[a()->current_user_dir().subnum].path,
-                          files::FileName(u->filename));
+      auto stf = FilePath(a()->dirs()[a()->current_user_dir().subnum].path, f);
       if (lp_config.check_exist) {
         if (!File::Exists(stf)) {
           buffer = "OFFLN";
@@ -439,7 +437,7 @@ int printinfo_plus(uploadsrec* u, int filenum, int marked, int LinesLeft,
   }
   if (a()->user()->data.lp_options & cfl_description) {
     ++width;
-    buffer = u->description;
+    buffer = f.description();
     if (search_rec) {
       colorize_foundtext(&buffer, search_rec, a()->user()->data.lp_colors[10]);
     }
@@ -466,8 +464,8 @@ int printinfo_plus(uploadsrec* u, int filenum, int marked, int LinesLeft,
     if (num_extended > lines_left) {
       num_extended = lines_left;
     }
-    if (num_extended > 0 && ext_is_on && mask_extended & u->mask) {
-      lines_printed = print_extended(u->filename, num_extended, -extdesc_pos,
+    if (num_extended > 0 && ext_is_on && f.has_extended_description()) {
+      lines_printed = print_extended(f.aligned_filename(), num_extended, -extdesc_pos,
                                           static_cast<Color>(a()->user()->data.lp_colors[10]),
                                           search_rec);
     } else {
@@ -490,11 +488,11 @@ int printinfo_plus(uploadsrec* u, int filenum, int marked, int LinesLeft,
   file_information.clear();
 
   if (a()->user()->data.lp_options & cfl_date_uploaded) {
-    if (u->actualdate[2] == '/' && u->actualdate[5] == '/') {
-      buffer = fmt::sprintf("UL: %s  New: %s", u->date, u->actualdate);
+    if (f.has_actual_date()) {
+      buffer = fmt::sprintf("UL: %s  New: %s", f.upload_date(), f.actual_date());
       StringJustify(&buffer, 27, ' ', JustificationType::LEFT);
     } else {
-      buffer = fmt::sprintf("UL: %s", u->date);
+      buffer = fmt::sprintf("UL: %s", f.upload_date());
       StringJustify(&buffer, 12, ' ', JustificationType::LEFT);
     }
     file_information += fmt::sprintf("|%02d%s  ", a()->user()->data.lp_colors[4], buffer);
@@ -508,7 +506,7 @@ int printinfo_plus(uploadsrec* u, int filenum, int marked, int LinesLeft,
       bout.nl();
       ++numl;
     }
-    auto tmp = properize(std::string(u->upby));
+    auto tmp = properize(f.uploaded_by());
     file_information = fmt::sprintf("|%02dUpby: %-15s", a()->user()->data.lp_colors[7], tmp);
   }
 
@@ -587,20 +585,20 @@ int print_extended(const std::string& file_name, int numlist, int indent, Color 
   return numl;
 }
 
-void show_fileinfo(uploadsrec* u) {
+void show_fileinfo(const files::FileRecord& f) {
   bout.cls();
   bout.ansic(7);
   bout.outstr(std::string(78, '\xCD'));
   bout.nl();
-  bout.print("  |#9Filename    : |#2{}\r\n", u->filename);
-  bout.print("  |#9Uploaded on : |#2{} by |#2{}\r\n", u->date, u->upby);
-  if (u->actualdate[2] == '/' && u->actualdate[5] == '/') {
-    bout.print("  |#9Newest file : |#2{}\r\n", u->actualdate);
+  bout.print("  |#9Filename    : |#2{}\r\n", f.aligned_filename());
+  bout.print("  |#9Uploaded on : |#2{} by |#2{}\r\n", f.upload_date(), f.uploaded_by());
+  if (f.has_actual_date()) {
+    bout.print("  |#9Newest file : |#2{}\r\n", f.actual_date());
   }
-  bout.print("  |#9Size        : |#2{}\r\n", humanize(u->numbytes));
-  bout.print("  |#9Downloads   : |#2{}\r\n", u->numdloads);
-  bout.print("  |#9Description : |#2{}\r\n", u->description);
-  print_extended(u->filename, 255, 16, Color::YELLOW, nullptr);
+  bout.print("  |#9Size        : |#2{}\r\n", humanize(f.numbytes()));
+  bout.print("  |#9Downloads   : |#2{}\r\n", f.downloads());
+  bout.print("  |#9Description : |#2{}\r\n", f.description());
+  print_extended(f.aligned_filename(), 255, 16, Color::YELLOW, nullptr);
   bout.ansic(7);
   bout.outstr(std::string(78, '\xCD'));
   bout.nl();
@@ -615,12 +613,13 @@ void show_fileinfo(uploadsrec* u) {
 // it is not included.  The result is capped at a full page so that a file with a
 // very long description is still listed (printinfo_plus() then shortens the
 // extended description to fit).
-int check_lines_needed(uploadsrec* u) {
+int check_lines_needed(const files::FileRecord& f) {
   auto elines = 0;
   if (a()->user()->data.lp_options & cfl_description) {
-    if (ext_is_on && mask_extended & u->mask) {
-      const auto ss = a()->current_file_area()->ReadExtendedDescriptionAsString(u->filename).
-                           value_or("");
+    if (ext_is_on && f.has_extended_description()) {
+      const auto ss = a()->current_file_area()
+                          ->ReadExtendedDescriptionAsString(f.aligned_filename())
+                          .value_or("");
       elines = std::min<int>(size_int(split_extended_lines(ss)), lp_num_extended());
       if (elines > 0) {
         // print_extended() ends with "if (bout.wherex()) { bout.nl(); ++numl; }".
@@ -630,7 +629,7 @@ int check_lines_needed(uploadsrec* u) {
       }
     }
   }
-  return std::min<int>(1 + elines + lp_trailer_lines(u), calc_max_lines());
+  return std::min<int>(1 + elines + lp_trailer_lines(f), calc_max_lines());
 }
 
 int prep_search_rec(search_record* r, int type) {
@@ -648,7 +647,7 @@ int prep_search_rec(search_record* r, int type) {
     r->alldirs = THIS_DIR;
     r->nscandate = a()->sess().nscandate();
   } else if (type == LP_NSCAN_NSCAN) {
-    a()->sess().scanned_files(true);
+    record_new_file_scan(daten_t_now());
     r->nscandate = a()->sess().nscandate();
     r->alldirs = ALL_DIRS;
   } else {
@@ -938,7 +937,7 @@ short SelectColor(int which) {
   return -1;
 }
 
-static void update_user_config_screen(uploadsrec* u, int which) {
+static void update_user_config_screen(const files::FileRecord& f, int which) {
   const std::vector<std::string> lp_color_list{
       "Black   ",
       "Blue    ",
@@ -1044,7 +1043,7 @@ static void update_user_config_screen(uploadsrec* u, int which) {
   bout.goxy(1, 21);
 
   search_record sr{};
-  printinfo_plus(u, 1, 1, 30, &sr);
+  printinfo_plus(f, 1, 1, 30, &sr);
   bout.goxy(30, 17);
   bout.setc(Color::YELLOW);
   bout.bs();
@@ -1059,16 +1058,13 @@ void config_file_list() {
 
   int which = -1;
   unsigned long bit = 0L;
-  uploadsrec u = {};
-
-  to_char_array(u.filename, "WWIV55.ZIP");
-  to_char_array(u.description, "This is a sample description!");
-  to_char_array(u.date, date());
-  const std::string username_num = a()->user()->name_and_number();
-  to_char_array(u.upby, username_num);
-  u.numdloads = 50;
-  u.numbytes = 655535L;
-  u.daten = daten_t_now() - 10000;
+  files::FileRecord f;
+  f.set_filename("WWIV55.ZIP");
+  f.set_description("This is a sample description!");
+  f.set_date(DateTime::now());
+  f.set_uploaded_by(a()->user()->name_and_number());
+  f.set_downloads(50);
+  f.set_numbytes(655535);
 
   load_lp_config();
 
@@ -1084,7 +1080,7 @@ void config_file_list() {
 
   auto done = false;
   while (!done && !a()->sess().hangup()) {
-    update_user_config_screen(&u, which);
+    update_user_config_screen(f, which);
     switch (const int key = onek("Q2346789H!@#$%^&*("); key) {
     case '2':
     case '3':
@@ -1212,7 +1208,7 @@ static int rename_filename(const std::string& file_name, int dn) {
     auto& dir = a()->dirs()[dn];
     auto f = area->ReadFile(current_file_position);
     bout.nl();
-    printfileinfo(&f.u(), dir);
+    printfileinfo(f, dir);
     bout.nl();
     bout.outstr("|#5Change info for this file (Y/N/Q)? ");
     char ch = bin.ynq();
@@ -1257,7 +1253,7 @@ static int rename_filename(const std::string& file_name, int dn) {
     }
     bout.nl();
     bout.outstr("New description:\r\n|#2: ");
-    auto desc = bin.input_text(f.u().description, 58);
+    auto desc = bin.input_text(f.description(), 58);
     if (!desc.empty()) {
       f.set_description(desc);
     }
@@ -1320,9 +1316,9 @@ static int remove_filename(const std::string& file_name, int dn) {
   int ret = 1;
   while (!a()->sess().hangup() && i > 0 && !abort) {
     auto f = a()->current_file_area()->ReadFile(i);
-    if (dcs() || f.u().ownersys == 0 && f.u().ownerusr == a()->sess().user_num()) {
+    if (dcs() || f.ownersys() == 0 && f.ownerusr() == a()->sess().user_num()) {
       bout.nl();
-      printfileinfo(&f.u(), dir);
+      printfileinfo(f, dir);
       bout.outstr("|#9Remove (|#2Y/N/Q|#9) |#0: |#2");
       char ch = bin.ynq();
       if (ch == 'Q') {
@@ -1334,7 +1330,7 @@ static int remove_filename(const std::string& file_name, int dn) {
         if (dcs()) {
           bout.outstr("|#5Delete file too? ");
           rm = bin.yesno();
-          if (rm && f.u().ownersys == 0) {
+          if (rm && f.ownersys() == 0) {
             bout.outstr("|#5Remove DL points? ");
             rdlp = bin.yesno();
           }
@@ -1348,13 +1344,13 @@ static int remove_filename(const std::string& file_name, int dn) {
         }
         if (rm) {
           File::Remove(FilePath(dir.path, f));
-          if (rdlp && f.u().ownersys == 0) {
-            if (auto user = a()->users()->readuser(f.u().ownerusr, UserManager::mask::non_deleted)) {
-              if (date_to_daten(user->firston()) < f.u().daten) {
+          if (rdlp && f.ownersys() == 0) {
+            if (auto user = a()->users()->readuser(f.ownerusr(), UserManager::mask::non_deleted)) {
+              if (date_to_daten(user->firston()) < f.daten()) {
                 user->decrement_uploaded();
                 user->decrement_uploaded();
                 user->set_uk(user->uk() - bytes_to_k(f.numbytes()));
-                a()->users()->writeuser(&user.value(), f.u().ownerusr);
+                a()->users()->writeuser(&user.value(), f.ownerusr());
               }
             }
           }
@@ -1392,7 +1388,7 @@ static int move_filename(const std::string& file_name, int dn) {
     auto f = source_filearea->ReadFile(nRecNum);
     auto src_fn = FilePath(dir.path, f);
     bout.nl();
-    printfileinfo(&f.u(), dir);
+    printfileinfo(f, dir);
     bout.nl();
     bout.outstr("|#5Move this (Y/N/Q)? ");
     char ch = 'Y';
@@ -1715,14 +1711,14 @@ int lp_try_to_download(const std::string& file_mask, int dn) {
     a()->tleft(true);
     auto f = a()->current_file_area()->ReadFile(i);
 
-    if (!(f.u().mask & mask_no_ratio)) {
+    if (!f.mask(mask_no_ratio)) {
       if (!ratio_ok()) {
         return -2;
       }
     }
 
     write_inst(INST_LOC_DOWNLOAD, a()->current_user_dir().subnum, INST_FLAGS_ONLINE);
-    auto d = fmt::sprintf("%-40.40s", f.u().description);
+    auto d = fmt::sprintf("%-40.40s", f.description());
     abort = false;
     rtn = add_batch(d, f.aligned_filename(), dn, f.numbytes());
 

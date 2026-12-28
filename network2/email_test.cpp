@@ -313,7 +313,7 @@ TEST_F(Network2EmailTest, Email_Online_SendsInstanceMessage) {
 
   const auto m = instmsgs(1);
   ASSERT_EQ(1u, m.size());
-  EXPECT_EQ(instance_message_type_t::user, m.front().message_type);
+  EXPECT_EQ(instance_message_type_t::system, m.front().message_type);
   EXPECT_EQ("JOE #1 @5 sent you email.", m.front().message);
   EXPECT_TRUE(ssms().empty());
   const auto u = user(kRecipient);
@@ -386,4 +386,13 @@ TEST_F(Network2EmailTest, Email_Online_OneInstanceFails) {
 
   EXPECT_EQ(1u, instmsgs(2).size());
   EXPECT_TRUE(ssms().empty());
+}
+
+// Each email raises the waiting count by one.
+TEST_F(Network2EmailTest, Email_WaitingCount) {
+  for (const auto expected : {1, 2}) {
+    auto p = Email(kRecipient, "JOE");
+    ASSERT_TRUE(handle_email(*context_, kRecipient, p));
+    EXPECT_EQ(expected, user(kRecipient).email_waiting());
+  }
 }

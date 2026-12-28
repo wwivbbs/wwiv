@@ -23,7 +23,9 @@
 #include "sdk/msgapi/message.h"
 #include "sdk/msgapi/type2_text.h"
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace wwiv::sdk::msgapi {
 
@@ -64,7 +66,24 @@ public:
 
   bool Close();
 
+  /** False if the mail could not be opened, such as when another node has it open. */
+  [[nodiscard]] bool is_open() const noexcept { return open_; }
+
   bool AddMessage(EmailData& data);
+
+  /**
+   * Adds the same local mail for each of these users, sharing one copy of the text.
+   * data.user_number and data.system_number aren't used.
+   * Returns the users that it was added for, which is none of them if the text can't be saved.
+   */
+  [[nodiscard]] std::vector<uint16_t> AddMultiMail(const EmailData& data,
+                                                   const std::vector<uint16_t>& user_numbers);
+
+  /**
+   * Adds the record of a mail whose text is saved already, using the record of deleted mail at the
+   * end if there is one. This doesn't update any counts.
+   */
+  [[nodiscard]] bool AddRecord(const mailrec& m);
 
   /** Total number of active email messages in the system. */
   [[nodiscard]] int number_of_messages();
@@ -75,13 +94,39 @@ public:
   bool read_email_header(int email_number, mailrec& m);
   /** Temporary API to read the header and text from an email message. */
   bool read_email_header_and_text(int email_number, mailrec& m, std::string& text);
+  /**
+   * Reads the header of an email again, to see whether it's still there. m is the header that was
+   * read before. If the record holds other mail now, because this email was deleted, this returns
+   * false and leaves m alone. Otherwise m is updated.
+   * Other nodes can't delete the email while this object is open, so read its text before closing.
+   */
+  [[nodiscard]] bool reread_email_header(int email_number, mailrec& m);
+  /**
+   * Marks whether a file is attached to this email (see EmailAttachments).
+   * m is the header that was read before. If the record holds other mail now, because this email
+   * was deleted, this changes nothing and returns false. Otherwise m is updated.
+   */
+  [[nodiscard]] bool set_has_attachment(int email_number, mailrec& m, bool attached);
+  /**
+   * Adds these bits, such as status_seen, to the status of this email. Like set_has_attachment,
+   * this changes nothing and returns false if the record holds other mail now.
+   */
+  [[nodiscard]] bool add_status(int email_number, mailrec& m, uint8_t status);
   /** Deletes an email by number */
   bool DeleteMessage(int email_number);
+  /**
+   * Removes the records of deleted mail from the file, so the numbers of the other mail change.
+   * Returns false if the file couldn't be changed.
+   */
+  bool RemoveDeletedRecords();
   /** Delete all email to a specified user */
   bool DeleteAllMailToOrFrom(int user_number);
 
 private:
-  bool add_email(const mailrec& m);
+  // Fills in everything but the location of the text.
+  [[nodiscard]] mailrec create_mailrec(const EmailData& data) const;
+  // Adds and then removes bits of the status.
+  bool change_status(int email_number, mailrec& m, uint8_t add, uint8_t remove);
   const Config& config_;
   const std::filesystem::path data_filename_;
   core::DataFile<mailrec> mail_file_;

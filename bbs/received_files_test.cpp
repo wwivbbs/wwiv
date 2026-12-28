@@ -52,6 +52,39 @@ TEST(ReceivedFilesTest, FindReceivedFile_Missing) {
   EXPECT_FALSE(find_received_file(FilePath(helper.TempDir(), "up.bin")));
 }
 
+TEST(ReceivedFilesTest, MoveReceivedFile_OtherName) {
+  FileHelper helper;
+  const auto sent = helper.CreateTempFile("mine.txt", "data");
+  const auto want = FilePath(helper.TempDir(), "up.bin");
+  EXPECT_TRUE(move_received_file({sent}, want));
+  EXPECT_FALSE(File::Exists(sent));
+  EXPECT_EQ("data", helper.ReadFile(want));
+}
+
+TEST(ReceivedFilesTest, MoveReceivedFile_PrefersSameName) {
+  FileHelper helper;
+  const auto other = helper.CreateTempFile("other.bin", "other");
+  ASSERT_TRUE(helper.Mkdir("sent"));
+  const auto sent = helper.CreateTempFile("sent/UP.BIN", "data");
+  const auto want = FilePath(helper.TempDir(), "up.bin");
+  EXPECT_TRUE(move_received_file({other, sent}, want));
+  EXPECT_EQ("data", helper.ReadFile(want));
+  EXPECT_TRUE(File::Exists(other));
+}
+
+TEST(ReceivedFilesTest, MoveReceivedFile_NotMoved) {
+  FileHelper helper;
+  const auto one = helper.CreateTempFile("one.bin", "1");
+  const auto two = helper.CreateTempFile("two.bin", "2");
+  const auto want = FilePath(helper.TempDir(), "up.bin");
+  EXPECT_FALSE(move_received_file({}, want));
+  // It can't tell which one the caller meant.
+  EXPECT_FALSE(move_received_file({one, two}, want));
+  EXPECT_FALSE(move_received_file({one}, FilePath(helper.TempDir(), "missing/up.bin")));
+  EXPECT_FALSE(File::Exists(want));
+  EXPECT_TRUE(File::Exists(one));
+}
+
 #ifndef _WIN32
 TEST(ReceivedFilesTest, LowercaseReceivedFiles) {
   FileHelper helper;

@@ -91,7 +91,7 @@ static std::filesystem::path ready_reply_packet(const std::string& packet_name, 
   cl.args(quote_arg_for_command(archiver.arce, 1, packet_name),
           quote_arg_for_command(archiver.arce, 2, msg_name));
 
-  ExecuteExternalProgram(cl, EFLAG_QWK_DIR);
+  ExecuteExternalProgram(cl, EFLAG_QWK_DIR | EFLAG_NO_DROPFILE);
 
   const auto mask = FilePath(a()->sess().dirs().qwk_directory(), msg_name);
   FindFiles ff(mask, FindFiles::FindFilesType::files);
@@ -510,7 +510,10 @@ void qwk_inmsg(const char* text, messagerec* m1, const std::string& aux, const s
   if (message_text.back() != CZ) {
     message_text.push_back(CZ);
   }
-  savefile(message_text, &m, aux);
+  // On failure savefile sets stored_as to 0xffffffff, which the callers check.
+  if (!savefile(message_text, &m, aux)) {
+    bout.outstr("\r\n|#6Unable to save the message.\r\n");
+  }
   *m1 = m;
 }
 

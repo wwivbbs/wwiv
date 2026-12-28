@@ -29,9 +29,15 @@ bool iscan1(int si);
 int iscan(int b);
 postrec* get_post(int mn);
 void delete_message(int mn);
+// Deletes post p from the current sub, looking for it from *msgnum, which is set to its
+// number. The sub must not be open. Returns false, deleting nothing, if p isn't there.
+[[nodiscard]] bool delete_post(int* msgnum, const postrec& p);
 void write_post(int mn, postrec * pp);
 void add_post(postrec * pp);
-void resynch(int *msgnum, postrec * pp);
+// Sets msgnum to where post pp of the current sub is now, since another node may have added or
+// deleted posts. If pp is null, looks for the post that was last read, if that was msgnum.
+// Returns false if the post is gone, with msgnum set to the post before it, or 0.
+bool resynch(int* msgnum, const postrec* pp);
 
 namespace wwiv::bbs {
 

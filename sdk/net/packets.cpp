@@ -307,7 +307,7 @@ bool NetPacket::UpdateRouting(const Network& net) {
 
   const auto routing_information = ss.str();
 
-  if (nh.length + routing_information.size() >= (32 * 1024)) {
+  if (nh.length + routing_information.size() >= kMaxRoutedPacketLength) {
     LOG(INFO) << "Can't updating routing information, already have 32k of message.";
     return false;
   }
@@ -499,8 +499,12 @@ void rename_pend(const std::filesystem::path& directory, const std::string& file
   for (int i = 0; i < 1000; i++) {
     const auto new_basename = fmt::format("p{}-{}-{:03}.net", prefix, network_app_id, i);
     const auto new_filename = FilePath(directory, new_basename);
-    if (File::Rename(pend_filename, new_filename)) {
+    if (File::RenameNoReplace(pend_filename, new_filename)) {
       LOG(INFO) << "renamed file: '" << pend_filename << "' to: '" << new_filename << "'";
+      return;
+    }
+    if (!File::Exists(pend_filename)) {
+      // Another process renamed it first.
       return;
     }
   }
@@ -705,6 +709,14 @@ static std::string change_subtype_to(const std::string& org_text, const std::str
 
 bool write_wwivnet_packet_or_log(const Network& net, char network_app_id,
                                  const NetPacket& p) {
+  if (net.type == network_type_t::wwivnet && p.text().size() > kMaxNetworkPacketLength) {
+    // Such as a post gated from FTN, which has no limit like this.
+    LOG(WARNING) << "Message truncated by " << p.text().size() - kMaxNetworkPacketLength
+                 << " bytes for network: " << net.name;
+    auto cut = p;
+    cut.set_text(p.text().substr(0, kMaxNetworkPacketLength));
+    return write_wwivnet_packet_or_log(net, network_app_id, cut);
+  }
   const auto fn = create_pend(net.dir, false, network_app_id);
   if (!write_wwivnet_packet(FilePath(net.dir, fn), p)) {
     LOG(ERROR) << "Error writing NetPacket: " << net.dir << " " << fn;

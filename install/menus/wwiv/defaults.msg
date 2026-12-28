@@ -8,6 +8,7 @@
 |#19|#9) Message editor    : |#2|{user.editorname, "<16"} |#1A|#9) Extended colors   : |#2|{yesno "user.extcolors == true"}
 |#1B|#9) Optional lines    : |#2|{user.optional_lines}                |#1C|#9) Conferencing      : |#2|{yesno "user.conferencing == true"}
 |#1D|#9) Show Hidden Lines : |#2|{yesno "user.show_controlcodes == true", "<16"} |#1G|#9) Message Reader    : |#2|{if "user.fs_reader == true", "Full-Screen", "Traditional"}
+|#1H|#9) Multi-user chat   : |#2|{if "user.fs_chat == true", "Full-Screen", "Line by line"}
 |#1I|#9) Internet Address  : |#2|{user.email}
 |#1O|#9) Personal info
 |#1K|#9) Configure Menus

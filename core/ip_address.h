@@ -39,6 +39,10 @@ public:
 
   /** True if this IP Address is an empty address (i.e. 0.0.0.0 or ::) */
   [[nodiscard]] bool empty() const;
+  /** True if this is an IPv4 address (stored as ::ffff:a.b.c.d). */
+  [[nodiscard]] bool is_ipv4() const;
+  /** This address with all but its first bits bits (of 128) cleared. */
+  [[nodiscard]] ip_address network(int bits) const;
   [[nodiscard]] static std::optional<ip_address> from_string(const std::string&);
   friend inline bool operator==(const ip_address& lhs, const ip_address& rhs);
   friend inline bool operator!=(const ip_address& lhs, const ip_address& rhs);

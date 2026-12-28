@@ -26,4 +26,7 @@ enum class MsgScanOption {
 
 void scan(int msgnum, MsgScanOption scan_option, bool &next_sub, bool title_scan);
 
+// Asks which sub to move post msg_num of the current sub to, and moves it there.
+void HandleMessageMove(int& msg_num);
+
 #endif  // __INCLUDED_BBS_MSGSCAN_H__

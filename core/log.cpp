@@ -207,8 +207,8 @@ void Logger::Init(int argc, char** argv, LoggerConfig& c) {
   config_.exit_filename = filename;
 
   // Setup the default appenders.
-  console_appender.reset(new ConsoleAppender{});
-  logfile_appender.reset(new LogFileAppender{config_.log_filename});
+  console_appender = std::make_shared<ConsoleAppender>();
+  logfile_appender = std::make_shared<LogFileAppender>(config_.log_filename);
 
   if (config_.register_console_destinations) {
     config_.add_appender(LoggerLevel::error, console_appender);

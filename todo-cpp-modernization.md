@@ -10,16 +10,10 @@ Line numbers are as of commit 11adbaf.
 
 ## Open
 
-### Phase 1: Bugs
-
-- [ ] **`to_number<float>` truncates and mangles zero** (`sdk/net/connect.cpp:55`, the only caller). The signed overload parses with `strtoll`, so `"1.50"` is 1, and because `numeric_limits<float>::min()` is the smallest *positive* float, 0 comes back as about 1.2e-38. Fix: a floating-point overload using `strtod`, or have `connect.cpp` parse the cost itself. This changes how WWIVnet route costs are read, so check what values `connect.net` files use first.
-  - Afterwards, switch the signed `to_number` from `requires std::is_signed_v<T>` to `std::signed_integral` (see Phase 3, `enable_if` → concepts).
-
 ### Phase 2: High-traffic helpers
 
 - [ ] **`to_char_array`: decide on `[[nodiscard]]`.** It flags every caller that ignores truncation. Either fix the callers or cast to `void` where truncation is intended.
 - [ ] **Use `from_char_array`** in place of `std::string(rec.field)`, which reads past the end when a field fills all `N` bytes.
-- [ ] **Convert the `atoi` calls** to `to_number`/`parse_number` (see `todo-c-isms.md`: `core/datetime.cpp:63,65`).
 
 ### Phase 3: Standard library versions
 
@@ -67,6 +61,9 @@ Finished phases (0 and 4) are in `docs/done/todo-cpp-modernization.md`.
   - Also `core/command_line.cpp`, `core/datetime.cpp`, `core/uuid.cpp`, `core/parser/ast.cpp` and `core/parser/lexer.cpp`.
 - [x] **`core/strings.cpp:401` `char* stripcolors(const char*)`** returns a `static char[255]`. It is not thread-safe (wwivd runs threads), and long input overflows it. Fixed with a `thread_local std::string`; the C-string API itself is still tracked in `todo-c-isms.md`.
 
+- [x] **`to_number<float>` truncated** (`sdk/net/connect.cpp`, the only caller): `"1.50"` was 1 and every cost under 1 was 0. `connect.net` costs are dollars per minute, mostly 0.00, 0.01 or 0.10 (`net38tec.txt`), and net38 reads them with `atof`, so every route looked free. Now a `std::floating_point` overload using `std::from_chars`, which ignores the locale; the signed one takes `std::signed_integral`. (#1915)
+- [x] **`FileEntry::size` was the directory entry's size on Unix** (`d_reclen`), so `networkf` never skipped empty bundles. (#1915)
+
 ### Phase 2: High-traffic helpers (same signatures, safer insides)
 
 - [x] **`to_char_array` family on `std::string::copy`** (`to_char_array`, `to_char_array_no_null`, and `to_char_array_trim`, which became the same as `to_char_array`). Take `std::string_view`, copy with a bound, then zero-pad the rest like `strncpy` does, so `vardec.h` records written to disk carry no stale bytes. Same behaviour on every platform; about 140 call sites keep compiling.
@@ -95,6 +92,7 @@ Finished phases (0 and 4) are in `docs/done/todo-cpp-modernization.md`.
   - **Not a drop-in change for manipulators.** Before, each argument after the first went into its own stream, so stream state didn't carry over: `StrCat(std::hex, 255)` gave `"255"`, but a single stream gives `"ff"`. The same applies to any `operator<<` that changes stream flags.
   - Checked first: no caller passes a manipulator and no `operator<<` in the tree changes stream flags, so no output changes. `StrCat_Manipulators` documents the new behaviour.
   - Don't swap it for `fmt::format("{}{}")` either: `char`/`int8_t` and types with only `operator<<` print differently.
+- [x] **`atoi`** in `core/datetime.cpp` → `to_number`. (#1915)
 
 ### Phase 3: Use the standard library's versions
 

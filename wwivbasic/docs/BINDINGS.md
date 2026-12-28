@@ -67,6 +67,8 @@ than the caller's data, so they're off until the sysop turns them on.
 | `CLS()` | Clears the screen |
 | `PAUSE()` | Shows the "pause" prompt and waits for a key |
 | `PRINTFILE(name)` | Shows the text file `name` from gfiles, as the BBS shows its menus and other text files |
+| `SHOWIMAGE(name)` | Shows the Sixel image `name` (a `.six` file, found as `PRINTFILE` finds files) if the caller's terminal can draw it; true if it was shown |
+| `SIXEL()` | True if the caller's terminal can draw Sixel images |
 | `GETS(n)` | Reads a line of at most `n` characters (254 at most) and returns it; `""` without `n` |
 | `GETKEY()` | Waits for a key and returns it, as a one-character string |
 | `YN(prompt...)` | Writes the prompt and asks Yes or No, defaulting to No; 1 for yes, 0 for no |
@@ -330,9 +332,9 @@ BBS:
 - In networked areas, the post goes out on all of the area's networks. In
   an area that needs network validation, it waits for the sysop to validate
   it, as the BBS's posts do: a co-sysop's new post goes out right away, but
-  their replies still wait. A post that's too long for the network (more
-  than 32755 bytes, counting the title and the author and date lines) is
-  an error, where the BBS would cut it short.
+  their replies still wait. In an area on a WWIVnet network, a post that's too
+  long (more than 32755 bytes, counting the title and the author and date
+  lines) is an error, where the BBS would cut it short.
 - `WRITE_POST` and `REPLY` open the editor the caller uses in the BBS. A
   script with a full-screen layout open should close it first, since the
   editor has the whole screen.

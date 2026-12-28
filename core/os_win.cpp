@@ -77,12 +77,18 @@ bool set_environment_variable(const std::string& variable_name, const std::strin
 std::string environment_variable(const std::string& variable_name) {
   // See http://techunravel.blogspot.com/2011/08/win32-env-variable-pitfall-of.html
   // Use Win32 functions to get since we do to set...
-  char buffer[4096];
-  if (const auto size = GetEnvironmentVariable(variable_name.c_str(), buffer, 4096); size == 0) {
-    // error or does not exits.
+  const auto needed = GetEnvironmentVariable(variable_name.c_str(), nullptr, 0);
+  if (needed == 0) {
+    // error or does not exist.
     return "";
   }
-  return std::string(buffer);
+  std::string buffer(needed, '\0');
+  const auto written = GetEnvironmentVariable(variable_name.c_str(), buffer.data(), needed);
+  if (written == 0 || written >= needed) {
+    return "";
+  }
+  buffer.resize(written);
+  return buffer;
 }
 
 std::string stacktrace() {

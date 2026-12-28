@@ -246,8 +246,8 @@ void Application::CreateComm(unsigned int nHandle, unsigned int /* parent_pid*/,
                              CommunicationType type) {
   switch (type) {
   case CommunicationType::SSH: {
-#ifdef WWIV_HAS_SSH_CRYPTLIB
-    const auto key_fn = FilePath(config_->datadir(), "wwiv.key");
+#ifdef WWIV_HAS_SSH
+    const auto key_fn = FilePath(config_->datadir(), wwiv::bbs::Key::FILENAME);
     const File key_file(key_fn);
     const auto system_password = config()->system_password();
     wwiv::bbs::Key key(key_fn.string(), system_password);
@@ -322,10 +322,16 @@ bool Application::ReadCurrentUser() {
 
 bool Application::ReadCurrentUser(int user_number) {
   DCHECK_GE(user_number, 1);
+  if (user_number != last_read_user_number_) {
+    // A different user: don't carry over this call's screen size.
+    user()->clear_session_screen_size();
+  }
   if (!users()->readuser(user(), user_number)) {
     return false;
   }
   last_read_user_number_ = user_number;
+  user_on_disk_ = *user();
+  user_on_disk_number_ = user_number;
   // Update all other session variables that are dependent.
   sess().load_menu_set(config_->menudir(), user()->menu_set());
   sess().num_screen_lines(sess().using_modem() ? user()->screen_lines()
@@ -339,6 +345,8 @@ void Application::reset_effective_sl() {
 
 bool Application::WriteCurrentUser() {
   DCHECK_GE(sess().user_num(), 1);
+  // This write would otherwise overwrite them.
+  MergeSysopEdits();
   return WriteCurrentUser(sess().user_num()); 
 }
 
@@ -351,7 +359,27 @@ bool Application::WriteCurrentUser(int user_number) {
   }
   // Update any possibly changed session variables.
   sess().load_menu_set(config_->menudir(), user()->menu_set());
-  return users()->writeuser(user(), user_number);
+  if (!users()->writeuser(user(), user_number)) {
+    return false;
+  }
+  if (users()->user_writes_allowed()) {
+    user_on_disk_ = *user();
+    user_on_disk_number_ = user_number;
+  }
+  return true;
+}
+
+void Application::MergeSysopEdits() {
+  const auto user_number = sess().user_num();
+  if (user_number < 1 || user_number != user_on_disk_number_) {
+    return;
+  }
+  User disk;
+  if (!users()->readuser(&disk, user_number)) {
+    return;
+  }
+  user()->copy_sysop_edits(user_on_disk_, disk);
+  user_on_disk_ = disk;
 }
 
 void Application::tleft(bool check_for_timeout) {
@@ -1431,6 +1459,10 @@ void Application::frequent_init() {
   // Context Globals in Application
   set_extratimecall(seconds(0));
   ReadCurrentUser(1);
+  // The call is over. ReadCurrentUser() keeps the session screen size when it
+  // reloads the same user, so drop it here; otherwise user #1 would keep the
+  // previous call's screen size when user #1 calls again.
+  user()->clear_session_screen_size();
   sess().reset();
   bin.charbufferpointer_ = 0;
   received_short_message(false);

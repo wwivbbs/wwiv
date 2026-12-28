@@ -69,6 +69,68 @@ TEST_F(FidoUtilTest, BundleName_NoExtension) {
   EXPECT_EQ("0000ffdc.mo3", actual);
 }
 
+// Bundle names are the 16-bit difference of the net numbers followed by the
+// 16-bit difference of the node numbers, each as four hex digits.  A negative
+// difference must not be sign-extended to eight digits.
+TEST_F(FidoUtilTest, BundleName_NegativeNetDiff) {
+  // 109 - 229 = -120 = 0xff88, 568 - 426 = 142 = 0x008e
+  const FidoAddress source("1:109/568");
+  const FidoAddress dest("1:229/426");
+
+  EXPECT_EQ("ff88008e.sa0", bundle_name(source, dest, "sa0"));
+  EXPECT_EQ("ff88008e.sa0", bundle_name(source, dest, 6, 0));
+}
+
+TEST_F(FidoUtilTest, BundleName_NegativeNodeDiff) {
+  // 229 - 109 = 120 = 0x0078, 426 - 568 = -142 = 0xff72
+  const FidoAddress source("1:229/426");
+  const FidoAddress dest("1:109/568");
+
+  EXPECT_EQ("0078ff72.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_NegativeNetAndNodeDiff) {
+  // 109 - 229 = -120 = 0xff88, 426 - 568 = -142 = 0xff72
+  const FidoAddress source("1:109/426");
+  const FidoAddress dest("1:229/568");
+
+  EXPECT_EQ("ff88ff72.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_PositiveDiffs) {
+  // 229 - 109 = 120 = 0x0078, 568 - 426 = 142 = 0x008e
+  const FidoAddress source("1:229/568");
+  const FidoAddress dest("1:109/426");
+
+  EXPECT_EQ("0078008e.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_HighNetAndNode) {
+  // Net and node numbers above 32767 are stored as negative int16_t values.
+  // 100 - 40000 = -39900 = 0x6424, 1 - 50000 = -49999 = 0x3cb1 (16-bit)
+  const FidoAddress source("1:100/1");
+  const FidoAddress dest("1:40000/50000");
+
+  EXPECT_EQ("64243cb1.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, BundleName_HighSourceNet) {
+  // 40000 - 100 = 39900 = 0x9bdc, which is negative when stored in int16_t.
+  const FidoAddress source("1:40000/50000");
+  const FidoAddress dest("1:100/1");
+
+  EXPECT_EQ("9bdcc34f.sa0", bundle_name(source, dest, "sa0"));
+}
+
+TEST_F(FidoUtilTest, NetNodeNames_HighNetAndNode) {
+  // 40000 = 0x9c40, 50000 = 0xc350
+  const FidoAddress dest("1:40000/50000");
+
+  EXPECT_EQ("9c40c350.flo", flo_name(dest, fido_bundle_status_t::normal));
+  EXPECT_EQ("9c40c350.hlo", control_file_name(dest, fido_bundle_status_t::hold));
+  EXPECT_EQ("9c40c350.bsy", net_node_name(dest, "bsy"));
+}
+
 TEST_F(FidoUtilTest, DowExtension) {
   EXPECT_EQ("mo0", dow_extension(1, 0));
   EXPECT_EQ("sa9", dow_extension(6, 9));

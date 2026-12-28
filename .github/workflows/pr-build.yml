@@ -44,6 +44,13 @@ jobs:
             # ccache, not sccache: sccache runs the MSVC preprocessor on every
             # cache hit, while ccache's direct mode skips it.
             compiler_cache: ccache
+          # The same builds with libssh in place of cryptlib.
+          - os: ubuntu-26.04
+            preset: linux-debug-libssh
+            compiler_cache: ccache
+          - os: windows-2022
+            preset: windows-x86-debug-libssh
+            compiler_cache: ccache
     runs-on: ${{ matrix.os }}
     env:
       # Only pushes to main save caches; see "Cache safety" above.
@@ -79,6 +86,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libncurses-dev zlib1g-dev pkg-config zip mold
+          # SSH clients for ssh_clients_test.
+          sudo apt-get install -y openssh-client putty-tools python3-paramiko
 
       - name: Set up Visual Studio x86 environment (Windows)
         if: runner.os == 'Windows'

@@ -17,946 +17,866 @@
 /*                                                                        */
 /**************************************************************************/
 
+#include "bbs/chat.h"
+
+#include "bbs/application.h"
 #include "bbs/bbs.h"
 #include "bbs/bbsutl.h"
+#include "bbs/chat_config.h"
+#include "bbs/chat_users.h"
+#include "bbs/chat_view.h"
 #include "bbs/instmsg.h"
 #include "bbs/multinst.h"
 #include "common/input.h"
 #include "common/output.h"
 #include "common/pause.h"
+#include "core/datetime.h"
 #include "core/file.h"
 #include "core/inifile.h"
+#include "core/log.h"
+#include "core/scope_exit.h"
+#include "core/stl.h"
 #include "core/strings.h"
-#include "fmt/printf.h"
+#include "fmt/format.h"
 #include "local_io/keycodes.h"
+#include "sdk/chat_line.h"
 #include "sdk/filenames.h"
+#include "sdk/instance.h"
+#include "sdk/instance_message.h"
+#include "sdk/irc_bridge.h"
+#include "sdk/names.h"
 #include "sdk/user.h"
-#include "sdk/usermanager.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::local::io;
-using namespace wwiv::strings;
 using namespace wwiv::sdk;
+using namespace wwiv::stl;
+using namespace wwiv::strings;
 
-struct ch_type {
-  char name[60];
-  int sl;
-  char ar;
-  char sex;
-  uint8_t min_age;
-  uint8_t max_age;
+namespace {
+
+// How many of the people on IRC to list.
+constexpr size_t MAX_IRC_NICKS_SHOWN = 20;
+
+// How many lines of a channel's history to show when the user enters it, and
+// for /history. Only for a view that doesn't scroll back, since the others show
+// all of it.
+constexpr int HISTORY_ON_JOINING = 10;
+constexpr int HISTORY_LINES_SHOWN = 50;
+
+class ChatRoom {
+public:
+  ChatRoom(Application& app, Output& out, Input& in, ChatConfig config, irc_bridge_config_t irc)
+      : app_(app), out_(out), in_(in), config_(std::move(config)), irc_(std::move(irc)),
+        users_(app), view_(std::make_unique<LineChatView>(out, in, app.context().u())) {}
+
+  void Run();
+
+private:
+  typedef void (ChatRoom::*CommandFn)(const std::string& args);
+  struct Command {
+    std::string_view word;
+    CommandFn fn;
+  };
+  static const std::vector<Command> commands_;
+
+  // Handles a line the user typed. Returns false to leave the chatroom.
+  bool HandleLine(const std::string& line);
+  // Handles a message for this node, which may arrive while the user is typing.
+  void HandleMessage(const instance_message_t& m);
+  std::string Prompt() const;
+
+  // The commands. args is what follows the word.
+  void Help(const std::string& args);
+  void Join(const std::string& args);
+  void List(const std::string& args);
+  void Who(const std::string& args);
+  void Me(const std::string& args);
+  void Msg(const std::string& args);
+  void Reply(const std::string& args);
+  void Page(const std::string& args);
+  void Lock(const std::string& args);
+  void Unlock(const std::string& args);
+  void ListActions(const std::string& args);
+  void History(const std::string& args);
+
+  // The channel to start in, or 0 if the user can't enter it or doesn't pick one.
+  int AskForFirstChannel();
+  // Lists the channels and asks for one. Returns 0 if the user doesn't pick one.
+  int AskForChannel();
+  bool MayEnter(int channel);
+  void EnterChannel(int channel);
+  bool CanEnter(const ChatChannel& channel) const;
+  // Pauses after each screen if the user has that on, even in line mode.
+  void ListChannels();
+  void ShowIntro() const;
+  // Shows the last lines said in this channel, up to max of them.
+  void ShowHistory(int max);
+
+  void RemoveUnusedLocks() const;
+  std::filesystem::path LockFile(int channel) const;
+
+  void Whisper(const ChatUser& to, const std::string& text);
+  bool HandleAction(const std::string& word, const std::string& args);
+  bool RefuseWhilePrivate() const;
+  void ShowActionHelp(const ChatAction& action) const;
+  void AnnounceMove(bool arriving) const;
+  chat_line_t NewLine(chat_line_type_t type, const std::string& text) const;
+  // Shows what the user said, and sends it to the channel.
+  void Say(chat_line_type_t type, const std::string& text) const;
+  // Sends line to everyone else in this channel.
+  void SendToChannel(const chat_line_t& line) const;
+
+  // Is this channel linked to IRC? The link may be down.
+  bool OnIrc() const { return irc_.enabled && channel_ == irc_.chat_channel; }
+  void ShowIrcNotice() const;
+  // Empty if the channel isn't linked to IRC.
+  std::string IrcNicks() const;
+  // Sends line to IRC, if this channel is linked to it and isn't secured.
+  void SendToIrc(const chat_line_t& line) const;
+
+  // The user's name, as others see it.
+  std::string Name() const { return properize(user().name()); }
+
+  // Finds who a command is for. Tells the user if there's no such person.
+  std::optional<ChatRecipient> FindRecipient(const std::string& text, int channel) const;
+
+  Context& context() const { return app_.context(); }
+  User& user() const { return context().u(); }
+  int node() const { return context().session_context().instance_number(); }
+  bool chatop() const { return user().sl() >= config_.chatop_sl; }
+
+  Application& app_;
+  Output& out_;
+  Input& in_;
+  const ChatConfig config_;
+  const irc_bridge_config_t irc_;
+  const ChatUsers users_;
+  std::unique_ptr<ChatView> view_;
+  // Set in line mode, except while ListChannels runs.
+  std::optional<TempDisablePause> disable_pause_;
+  // The channel the user is in, or 0 for none.
+  int channel_{0};
+  // While set, what the user types goes only to them.
+  std::optional<ChatUser> private_to_;
+  // Who sent the last private message, for /reply.
+  std::optional<ChatUser> last_whisper_;
+  // Did last_whisper_ change to someone else while the user was typing? They
+  // may be answering the one before.
+  bool reply_changed_{false};
+  // The lines that the last ShowHistory showed.
+  std::vector<chat_line_t> shown_history_;
 };
 
-struct ch_action {
-  int r;
-  char aword[12];
-  char toprint[80];
-  char toperson[80];
-  char toall[80];
-  char singular[80];
+const std::vector<ChatRoom::Command> ChatRoom::commands_{
+    {"?", &ChatRoom::Help},          {"help", &ChatRoom::Help}, {"join", &ChatRoom::Join},
+    {"c", &ChatRoom::Join},          {"list", &ChatRoom::List}, {"who", &ChatRoom::Who},
+    {"w", &ChatRoom::Who},           {"me", &ChatRoom::Me},     {"msg", &ChatRoom::Msg},
+    {"reply", &ChatRoom::Reply},     {"r", &ChatRoom::Reply},   {"page", &ChatRoom::Page},
+    {"p", &ChatRoom::Page},          {"lock", &ChatRoom::Lock}, {"s", &ChatRoom::Lock},
+    {"unlock", &ChatRoom::Unlock},   {"u", &ChatRoom::Unlock},  {"actions", &ChatRoom::ListActions},
+    {"history", &ChatRoom::History},
 };
 
-static int g_nChatOpSecLvl;
-static int g_nNumActions;
-constexpr int MAX_NUM_ACT = 100;
-static ch_action* actions[MAX_NUM_ACT];
-static ch_type channels[11];
-
-int rip_words(int start_pos, const char* cmsg, char* wd, int size, char lookfor);
-int f_action(int start_pos, int end_pos, char* aword);
-int main_loop(const char* message, char* from_message, char* color_string, char* messageSent,
-              bool& bActionMode, int loc, int num_actions);
-std::vector<int> who_online(int loc);
-void intro(int loc);
-void ch_direct(const std::string& message, int loc, char* color_string, int node);
-void ch_whisper(const std::string&, char* color_string, int node);
-int wusrinst(char* n);
-void secure_ch(int ch);
-void cleanup_chat();
-void page_user(int loc);
-void moving(bool bOnline, int loc);
-void load_actions(IniFile* pIniFile);
-void add_action(ch_action act);
-void free_actions();
-void exec_action(const char* message, char* color_string, int loc, int nact);
-void action_help(int num);
-void ga(const char* message, char* color_string, int loc, int type);
-void list_channels();
-int change_channels(int loc);
-bool check_ch(int ch);
-void load_channels(IniFile& pIniFile);
-int userinst(char* user);
-
-static int grabname(const std::string& orig, int channel) {
-  auto node = 0;
-  User u;
-  if (orig.empty() || orig.front() == ' ') {
-    return 0;
-  }
-
-  const auto space = orig.find(' ', 1);
-  const auto message = orig.substr(0, space);
-
-  if (auto n = to_number<int>(message)) {
-    if (n < 1 || n > num_instances()) {
-      bout.printf("%s%d|#1]\r\n", "|#1[|#9There is no user on instance ", n);
-      return 0;
-    }
-    if (const auto ir = a()->instances().at(n); ir.online() && (!ir.invisible() || so())) {
-      if (channel && ir.loc_code() != channel) {
-        bout.outstr("|#1[|#9That user is not in this chat channel|#1]\r\n");
-        return 0;
-      }
-      return n;
-    }
-    bout.printf("%s%d|#1]\r\n", "|#1[|#9There is no user on instance ", n);
-    return 0;
-  }
-  {
-    node = 0;
-    const auto name = ToStringUpperCase(message);
-    for (auto i = 1; i <= num_instances(); i++) {
-      if (auto ir = a()->instances().at(i); ir.online() && (!ir.invisible() || so())) {
-        if (channel && (ir.loc_code() != channel)) {
-          continue;
-        }
-        a()->users()->readuser(&u, ir.user_number());
-        if (name == u.name()) {
-          node = i;
-          break;
-        }
-      }
-    }
-  }
-  if (!node) {
-    if (channel) {
-      bout.outstr("|#1[|#9That user is not in this chat channel|#1]\r\n");
-    } else {
-      bout.outstr("|#1[|#9Specified user is not online|#1]\r\n");
-    }
-  }
-  return node;
-}
-
-static std::string StripName(const std::string& in) {
-  if (in.empty() || in.front() == ' ') {
-    return in;
-  }
-
-  const auto space = in.find(' ', 1);
-  return in.substr(space);
-}
-
-// Sets color_string string for current node
-static void get_colors(char* color_string, const IniFile* pIniFile) {
-  const auto s = pIniFile->value<std::string>(StrCat("C", a()->sess().instance_number()));
-  strcpy(color_string, s.c_str());
-}
-
-void chat_room() {
-  char szColorString[15];
-  bool bShowPrompt;
-
-  g_nNumActions = -1;
-  g_nChatOpSecLvl = 256;
-
-  char szMessageSent[80], szFromMessage[50];
-  strcpy(szMessageSent, "|#1[|#9Message Sent|#1]\r\n");
-  strcpy(szFromMessage, "|#9From %.12s|#1: %s%s");
-  IniFile ini(FilePath(a()->bbspath(), CHAT_INI), "CHAT");
-  if (ini.IsOpen()) {
-    g_nChatOpSecLvl = ini.value<int>("CHATOP_SL");
-    bShowPrompt = ini.value<bool>("CH_PROMPT");
-    load_channels(ini);
-    load_actions(&ini);
-    get_colors(szColorString, &ini);
-    ini.Close();
-  } else {
-    bout.outstr("|#6[CHAT] SECTION MISSING IN CHAT.INI - ALERT THE SYSOP IMMEDIATELY!\r\n");
-    bout.pausescr();
+void ChatRoom::Run() {
+  RemoveUnusedLocks();
+  out_.outstr("\r\n|#2Welcome to the WWIV Chatroom\n\r\n");
+  const auto first_channel = AskForFirstChannel();
+  if (first_channel == 0) {
     return;
   }
-  cleanup_chat();
-  bout.outstr("\r\n|#2Welcome to the WWIV Chatroom\n\r\n");
-  auto loc = 0;
-  if (bShowPrompt) {
-    while (!loc) {
-      bout.nl();
-      bout.outstr("|#1Select a chat channel to enter:\r\n");
-      loc = change_channels(-1);
-      if (loc == -1) {
-        return;
-      }
-    }
+
+  auto& sess = context().session_context();
+  if (user().ansi() && user().full_screen_chat() && FullChatView::Fits(out_, user())) {
+    view_ = std::make_unique<FullChatView>(out_, in_, user());
   } else {
-    if (a()->user()->restrict_iichat() || !check_ch(1)) {
-      bout.outstr("\r\n|#6You may not access inter-instance chat facilities.\r\n");
-      bout.pausescr();
-      return;
-    }
-    loc = INST_LOC_CH1;
-    write_inst(loc, 0, INST_FLAGS_NONE);
-    moving(true, loc);
-    intro(loc);
-    bout.nl();
+    // Notice() would draw the pause prompt again, as if the user had typed it.
+    disable_pause_.emplace(out_);
   }
+  EnterChannel(first_channel);
+  sess.in_chatroom(true);
+  set_inst_msg_handler([this](const instance_message_t& m) { HandleMessage(m); });
+  ScopeExit clear_handler([] { set_inst_msg_handler({}); });
+  const auto saved_iia = setiia(std::chrono::milliseconds(500));
 
-  TempDisablePause disable_pause(bout);
-  a()->sess().chatline(false);
-  a()->sess().in_chatroom(true);
-  auto oiia = setiia(std::chrono::milliseconds(500));
-
-  bool bActionMode = true;
-  while (!a()->sess().hangup()) {
+  while (!sess.hangup()) {
     setiia(std::chrono::milliseconds(500));
-    a()->CheckForHangup();
+    app_.CheckForHangup();
     if (inst_msg_waiting()) {
-      process_inst_msgs(); 
+      process_inst_msgs();
     }
-    bout.ansic(1);
-    bout.outstr(szColorString);
-    a()->tleft(true);
-    a()->sess().chatline(false);
-    auto message = bin.input_text("", false, 255);
-    if (message.empty()) {
-      intro(loc);
-    } else {
-      int c = main_loop(message.c_str(), szFromMessage, szColorString, szMessageSent, bActionMode, loc,
-                        g_nNumActions);
-      if (!c) {
-        break;
-      } else {
-        loc = c;
-      }
-    }
-  }
-  setiia(oiia);
-  moving(false, loc);
-  free_actions();
-  a()->sess().in_chatroom(false);
-}
-
-int rip_words(int start_pos, const char* message, char* wd, int size, char lookfor) {
-  unsigned int nPos;
-  int nSpacePos = -1;
-
-  for (nPos = start_pos; nPos <= strlen(message); nPos++) {
-    if (nSpacePos == -1 && (message[nPos] == ' ')) {
-      continue;
-    }
-    if (message[nPos] != lookfor) {
-      nSpacePos++;
-      if (nSpacePos > size) {
-        break;
-      }
-      wd[nSpacePos] = message[nPos];
-    } else {
-      nSpacePos++;
-      nPos++;
-      wd[nSpacePos] = '\0';
+    app_.tleft(true);
+    sess.chatline(false);
+    reply_changed_ = false;
+    const auto line = StringTrim(view_->ReadLine(Prompt()));
+    if (!line.empty() && !HandleLine(line)) {
       break;
     }
   }
-  wd[nSpacePos] = '\0';
-  return nPos;
+  setiia(saved_iia);
+  AnnounceMove(false);
+  sess.in_chatroom(false);
+  // It uses view_.
+  set_inst_msg_handler({});
+  view_.reset();
+  out_.outstr("\r\n|#2Exiting Chatroom\r\n");
 }
 
-int f_action(int start_pos, int end_pos, char* aword) {
-  int test = ((end_pos - start_pos) / 2) + start_pos;
-  if (!((end_pos - start_pos) / 2)) {
-    test++;
-    if (iequals(aword, actions[test]->aword)) {
-      return test;
-    }
-    if (iequals(aword, actions[test - 1]->aword)) {
-      return test - 1;
+std::string ChatRoom::Prompt() const {
+  return private_to_ ? fmt::format("[to {}] ", private_to_->name) : "> ";
+}
+
+bool ChatRoom::HandleLine(const std::string& line) {
+  if (iequals(line, "/q") || iequals(line, "/quit")) {
+    return false;
+  }
+  if (line.front() != '/') {
+    if (private_to_) {
+      Whisper(*private_to_, line);
     } else {
-      return -1;
-    }
-  }
-  if (StringCompareIgnoreCase(aword, actions[test]->aword) < 0) {
-    end_pos = test;
-  } else if (StringCompareIgnoreCase(aword, actions[test]->aword) > 0) {
-    start_pos = test;
-  } else {
-    return test;
-  }
-  if (start_pos != end_pos) {
-    test = f_action(start_pos, end_pos, aword);
-  }
-  return test;
-}
-
-// Sends out a raw_message to everyone in channel LOC
-static void out_msg(const std::string& message, int loc) {
-  for (auto i = 1; i <= num_instances(); i++) {
-    auto ir = a()->instances().at(i);
-    if (ir.loc_code() == loc && i != a()->sess().instance_number()) {
-      send_inst_str(i, message);
-    }
-  }
-}
-
-// Determines if a word is an action, if so, executes it
-bool check_action(const char* message, char* color_string, int loc) {
-  char s[12];
-
-  unsigned int x = rip_words(0, message, s, 12, ' ');
-  if (iequals("GA", s)) {
-    ga(message + x, color_string, loc, 0);
-    return true;
-  }
-  if (iequals("GA's", s)) {
-    ga(message + x, color_string, loc, 1);
-    return true;
-  }
-  int p = f_action(0, g_nNumActions, s);
-  if (p != -1) {
-    if (strlen(message) <= x) {
-      exec_action("\0", color_string, loc, p);
-    } else {
-      exec_action(message + x, color_string, loc, p);
+      Say(chat_line_type_t::message, line);
     }
     return true;
   }
-  return false;
+  const auto [word, args] = split_word(line.substr(1));
+  for (const auto& c : commands_) {
+    if (iequals(word, c.word)) {
+      (this->*c.fn)(args);
+      return true;
+    }
+  }
+  if (!HandleAction(word, args)) {
+    view_->Notice(fmt::format("|#6There is no command /{}.  Type /help for a list.", word));
+  }
+  return true;
 }
 
-int main_loop(const char* raw_message, char* from_message, char* color_string, char* messageSent,
-              bool& bActionMode, int loc, int num_actions) {
-  User u;
-
-  bool bActionHandled = true;
-  if (bActionMode) {
-    bActionHandled = !check_action(raw_message, color_string, loc);
+void ChatRoom::HandleMessage(const instance_message_t& m) {
+  if (m.message_type == instance_message_type_t::system) {
+    view_->Notice(StrCat("|#6[SYSTEM ANNOUNCEMENT]|#1 ", m.message));
+    return;
   }
-  if (iequals(raw_message, "/w")) {
-    bActionHandled = 0;
+  if (m.message_type == instance_message_type_t::user) {
+    // From outside of chat. It may be to everyone, like "Rob Just logged on!",
+    // so it's not something to /reply to.
+    view_->Notice(fmt::format("|#1{} ({})|#0> |#2{}", app_.names()->UserName(m.from_user),
+                              m.from_instance, m.message));
+    return;
+  }
+  const auto line = chat_line_from_json(m.message);
+  if (!line) {
+    return;
+  }
+  // Sent just before the history was read, so it's in both.
+  if (const auto it = std::ranges::find(shown_history_, *line); it != shown_history_.end()) {
+    shown_history_.erase(it);
+    return;
+  }
+  if (line->type == chat_line_type_t::whisper) {
+    const ChatUser from{m.from_instance, m.from_user, line->from};
+    if (last_whisper_ && !last_whisper_->SameAs(from) && view_->IsTyping()) {
+      reply_changed_ = true;
+    }
+    last_whisper_ = from;
+  }
+  view_->Add(*line);
+}
+
+void ChatRoom::Help(const std::string&) {
+  view_->Run([this] { out_.print_help_file(CHAT_NOEXT); });
+}
+
+void ChatRoom::Who(const std::string&) {
+  view_->Run([this] {
     multi_instance();
-    bout.nl();
-  } else if (iequals(raw_message, "list")) {
-    bout.nl();
-    for (int i2 = 0; i2 <= num_actions; i2++) {
-      bout.printf("%-16.16s", actions[i2]->aword);
+    out_.nl();
+    if (const auto nicks = IrcNicks(); !nicks.empty()) {
+      out_.pl(nicks);
     }
-    bout.nl();
-    bActionHandled = 0;
-  } else if (iequals(raw_message, "/q") || iequals(raw_message, "x")) {
-    bActionHandled = 0;
-    bout.outstr("\r\n|#2Exiting Chatroom\r\n");
+  });
+}
+
+void ChatRoom::List(const std::string&) {
+  view_->Run([this] {
+    RemoveUnusedLocks();
+    ListChannels();
+  });
+}
+
+void ChatRoom::Me(const std::string& args) {
+  if (args.empty()) {
+    view_->Notice("|#6Say what you do, like: /me waves");
+    return;
+  }
+  if (RefuseWhilePrivate()) {
+    return;
+  }
+  Say(chat_line_type_t::action, StrCat(Name(), " ", args));
+}
+
+// Everyone in the channel sees an action, so don't send one while the user has
+// been told that only one person sees what they type.
+bool ChatRoom::RefuseWhilePrivate() const {
+  if (!private_to_) {
+    return false;
+  }
+  view_->Notice(fmt::format("|#6The whole channel would see that, so it wasn't sent.  Type /msg to "
+                            "stop talking privately to {} first.",
+                            private_to_->name));
+  return true;
+}
+
+// "/msg name text" sends one private message. "/msg name" sends all that
+// follows to them, until "/msg".
+void ChatRoom::Msg(const std::string& args) {
+  if (args.empty()) {
+    if (private_to_) {
+      view_->Notice("|#9You're talking to the channel again.");
+      private_to_.reset();
+    } else {
+      view_->Notice("|#6Say who it's for, like: /msg Rob hello");
+    }
+    return;
+  }
+  const auto to = FindRecipient(args, 0);
+  if (!to) {
+    return;
+  }
+  if (!to->text.empty()) {
+    Whisper(to->user, to->text);
+    return;
+  }
+  private_to_ = to->user;
+  view_->Notice(fmt::format("|#9Only |#1{}|#9 sees what you type now.  Type /msg to go back to the "
+                            "channel.",
+                            to->user.name));
+}
+
+void ChatRoom::Reply(const std::string& args) {
+  if (!last_whisper_) {
+    view_->Notice("|#6Nobody has sent you a private message.");
+  } else if (args.empty()) {
+    view_->Notice(fmt::format("|#6Say what to tell {}, like: /reply hello", last_whisper_->name));
+  } else if (reply_changed_) {
+    view_->Notice(fmt::format("|#6{} sent you a private message while you were typing, so this "
+                              "wasn't sent.  Type /reply again to answer them.",
+                              last_whisper_->name));
+  } else {
+    Whisper(*last_whisper_, args);
+  }
+}
+
+int ChatRoom::AskForFirstChannel() {
+  if (config_.prompt_for_channel) {
+    out_.nl();
+    out_.outstr("|#1Select a chat channel to enter:\r\n");
+    const auto channel = AskForChannel();
+    return channel != 0 && MayEnter(channel) ? channel : 0;
+  }
+  if (user().restrict_iichat() || !CanEnter(config_.channels.front())) {
+    out_.outstr("\r\n|#6You may not access inter-instance chat facilities.\r\n");
+    out_.pausescr();
     return 0;
-  } else if (iequals(raw_message, "/a")) {
-    bActionHandled = 0;
-    if (bActionMode) {
-      bout.outstr("|#1[|#9Action mode disabled|#1]\r\n");
-      bActionMode = false;
-    } else {
-      bout.outstr("|#1[|#9Action mode enabled|#1]\r\n");
-      bActionMode = true;
-    }
-  } else if (iequals(raw_message, "/s")) {
-    bActionHandled = 0;
-    secure_ch(loc);
-  } else if (iequals(raw_message, "/u")) {
-    bActionHandled = 0;
-    const auto fn = fmt::format("CHANNEL.{}", (loc + 1 - INST_LOC_CH1));
-    if (File::Exists(fn)) {
-      File::Remove(fn);
-      const auto m = fmt::format("\r\n|#1[|#9{} has unsecured the channel|#1]", a()->user()->name());
-      out_msg(m, loc);
-      bout.outstr("|#1[|#9Channel Unsecured|#1]\r\n");
-    } else {
-      bout.outstr("|#1[|#9Channel not secured!|#1]\r\n");
-    }
-  } else if (iequals(raw_message, "/p")) {
-    bActionHandled = 0;
-    page_user(loc);
-  } else if (iequals(raw_message, "/c")) {
-    int nChannel = change_channels(loc);
-    loc = nChannel;
-    bActionHandled = 0;
-  } else if (iequals(raw_message, "?") || iequals(raw_message, "/?")) {
-    bActionHandled = 0;
-    bout.print_help_file(CHAT_NOEXT);
-  } else if (bActionHandled && raw_message[0] == '>') {
-    bActionHandled = 0;
-    int nUserNum = grabname(raw_message + 1, loc);
-    if (nUserNum) {
-      auto message = StripName(raw_message);
-      ch_direct(message, loc, color_string, nUserNum);
-    }
-  } else if (bActionHandled && raw_message[0] == '/') {
-    int nUserNum = grabname(raw_message + 1, 0);
-    if (nUserNum) {
-      auto message = StripName(raw_message);
-      ch_whisper(message, color_string, nUserNum);
-    }
-    bActionHandled = 0;
-  } else {
-    if (bActionHandled) {
-      bout.outstr(messageSent);
-    }
-    if (!raw_message[0]) {
-      return loc;
-    }
   }
-  if (bActionHandled) {
-    const auto t = fmt::sprintf(from_message, a()->user()->name(), color_string, raw_message);
-    out_msg(t, loc);
-  }
-  return loc;
+  return 1;
 }
 
-// Fills an array with information of who's online.
-std::vector<int> who_online(int loc) {
-  std::vector<int> r{};
-  for (auto i = 1; i <= wwiv::stl::size_int(a()->instances()); i++) {
-    const auto ir = a()->instances().at(i);
-    if (!ir.invisible() || so()) {
-      if (ir.loc_code() == loc && i != a()->sess().instance_number()) {
-        r.emplace_back(i);
-      }
+int ChatRoom::AskForChannel() {
+  RemoveUnusedLocks();
+  out_.nl();
+  ListChannels();
+  out_.nl();
+  for (;;) {
+    app_.CheckForHangup();
+    if (context().session_context().hangup()) {
+      return 0;
     }
-  }
-  return r;
-}
-
-// Displays which channel the user is in, who's in the channel with them,
-// whether or not the channel is secured, and tells the user how to obtain
-// help
-void intro(int loc) {
-
-  bout.print("|#7You are in {} with: \r\n", channels[loc - INST_LOC_CH1 + 1].name);
-  auto users = who_online(loc);
-  if (!users.empty()) {
-    auto first = true;
-    for (const auto& usernum : users) {
-      User u;
-      a()->users()->readuser(&u, usernum);
-      if (!first) {
-        bout.outstr("|#7and ");
-      }
-      bout.print("|#1{} ", u.name());
-      first = false;
+    out_.outstr("|#1Enter a channel's name or number, Q to quit: ");
+    const auto text = StringTrim(in_.input(30));
+    if (text == "Q") {
+      return 0;
     }
-  } else {
-    bout.outstr("|#7You are the only one here.\r\n");
-  }
-  const auto fn = fmt::format("CHANNEL.{}", (loc + 1 - INST_LOC_CH1));
-  if (loc != INST_LOC_CH1 && File::Exists(fn)) {
-    bout.outstr("|#7This channel is |#1secured|#7.\r\n");
-  }
-  bout.outstr("|#7Type ? for help.\r\n");
-}
-
-// This function is called when a > sign is encountered at the beginning of
-//   a line, it's used for directing messages
-
-void ch_direct(const std::string& message, int loc, char* color_string, int node) {
-  if (message.empty()) {
-    bout.outstr("|#1[|#9Message required after using a / or > command.|#1]\r\n");
-    return;
-  }
-
-  auto ir = a()->instances().at(node);
-  if (ir.loc_code() == loc) {
-    User u;
-    a()->users()->readuser(&u, ir.user_number());
-    const auto s = fmt::sprintf("|#9From %.12s|#6 [to %s]|#1: %s%s", a()->user()->name(),
-                                u.name(), color_string, message);
-    for (auto i = 1; i <= num_instances(); i++) {
-      ir = a()->instances().at(i);
-      if (ir.loc_code() == loc && i != a()->sess().instance_number()) {
-        send_inst_str(i, s);
-      }
-    }
-    bout.print("|#1[|#9Message directed to {}|#1\r\n", u.name());
-  } else {
-    bout.outstr(message);
-    bout.nl();
-  }
-}
-
-// This function is called when a / sign is encountered at the beginning of
-//   a raw_message, used for whispering
-void ch_whisper(const std::string& message, char* color_string, int node) {
-  if (message.empty()) {
-    bout.outstr("|#1[|#9Message required after using a / or > command.|#1]\r\n");
-    return;
-  }
-  if (!node) {
-    return;
-  }
-
-  auto text = message;
-  const auto ir = a()->instances().at(node);
-  if (ir.in_channel()) {
-    text = fmt::sprintf("|#9From %.12s|#6 [WHISPERED]|#2|#1:%s%s", a()->user()->name(),
-                        color_string, message);
-  }
-  send_inst_str(node, text);
-  if (auto ou = a()->users()->readuser(ir.user_number())) {
-    bout.print("|#1[|#9Message sent only to {}|#1]\r\n", ou.value().name());
-  }
-}
-
-// This function determines whether or not user N is online
-
-int wusrinst(char* n) {
-
-  for (auto i = 0; i <= num_instances(); i++) {
-    auto ir = a()->instances().at(i);
-    if (ir.online()) {
-      if (auto u = a()->users()->readuser(ir.user_number())) {
-        if (iequals(u.value().name(), n)) {
-          return i;
-        }
-      }
-    }
-  }
-  return 0;
-}
-
-// Secures a channel
-
-void secure_ch(int ch) {
-  if (ch == INST_LOC_CH1) {
-    bout.outstr("|#1[|#9Cannot secure channel 1|#1]\r\n");
-    return;
-  }
-  const auto fn = fmt::format("CHANNEL.{}", (ch + 1 - INST_LOC_CH1));
-  if (File::Exists(fn)) {
-    bout.outstr("|#1[|#9Channel already secured!|#1]\r\n");
-  } else {
-    {
-      File file(fn);
-      if (!file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile |
-                     File::modeText)) {
-        bout.outstr("|#1[|#9Unable to secure channel|#1]\r\n");
-        return;
-      }
-      file.Write(a()->user()->name());
-    }
-    bout.outstr("|#1[|#9Channel Secured|#1]\r\n");
-    const auto msg = fmt::format("\r\n|#1[|#9{} has secured the channel|#1]", a()->user()->name());
-    out_msg(msg, ch);
-  }
-}
-
-// Eliminates unnecessary lockfiles
-
-void cleanup_chat() {
-  for (auto x = INST_LOC_CH2; x <= INST_LOC_CH10; x++) {
-    const auto fn = fmt::format("CHANNEL.%d", (x + 1 - INST_LOC_CH1));
-    if (File::Exists(fn) && who_online(x).empty()) {
-      File::Remove(fn);
+    if (const auto channel = config_.FindChannel(text)) {
+      return *channel;
     }
   }
 }
 
-// Pages a user
-
-void page_user(int loc) {
-  int i = 0;
-
-  loc = loc + 1 - INST_LOC_CH1;
-  bout.nl();
-  multi_instance();
-  bout.nl();
-  while ((i < 1 || i > num_instances()) && !a()->sess().hangup()) {
-    a()->CheckForHangup();
-    bout.print("|#2Which instance would you like to page? (1-{}, Q): ", num_instances());
-    auto s = bin.input(2);
-    if (!s.empty() && s.front() == 'Q') {
+void ChatRoom::Join(const std::string& args) {
+  std::optional<int> channel;
+  if (args.empty()) {
+    view_->Run([&] { channel = AskForChannel(); }, false);
+    if (channel == 0) {
       return;
     }
-    i = to_number<int>(s);
-  }
-  if (i == a()->sess().instance_number()) {
-    bout.outstr("|#1[|#9Cannot page the instance you are on|#1]\r\n");
+  } else if (channel = config_.FindChannel(args); !channel) {
+    view_->Notice(fmt::format("|#6There is no channel {}.  Type /list to see them.", args));
     return;
   }
-  const auto ir = a()->instances().at(i);
-  if (!ir.online() || (!so() && ir.invisible())) {
-    bout.print("|#1[|#9There is no user on instance {}|#1]\r\n", i);
-    return;
-  }
-  if (!ir.available() && !so()) {
-    bout.outstr("|#1[|#9That user is not available for chat!|#1]");
-    return;
-  }
-  const auto s = fmt::format(
-      "{} is paging you from Chatroom channel {}.  Type /C from the MAIN MENU to enter the "
-      "Chatroom.",
-      a()->user()->name(), loc);
-  send_inst_str(i, s);
-  bout.outstr("|#1[|#9Page Sent|#1]\r\n");
-}
-
-// Announces when a user has left a channel
-
-void moving(bool bOnline, int loc) {
-  if (is_chat_invis()) {
-    return;
-  }
-  const auto s = fmt::format("|#6{} {}", a()->user()->name(),
-          (bOnline ? "is on the air." : "has signed off."));
-  out_msg(s, loc);
-}
-
-
-// Loads the actions into memory
-
-void load_actions(IniFile* pIniFile) {
-  int to_read = pIniFile->value<int>("NUM_ACTIONS");
-  if (!to_read) {
-    return;
-  }
-  for (int cn = 1; cn <= to_read; cn++) {
-    ch_action act;
-    memset(&act, 0, sizeof(ch_action));
-    for (int ca = 0; ca <= 5; ca++) {
-      const auto rstr = fmt::format("{}{}", cn, static_cast<char>('A' + ca));
-      std::string s = pIniFile->value<std::string>(rstr);
-      const char* ini_value = s.c_str();
-      switch (ca) {
-      case 0:
-        act.r = to_number<int>((ini_value != nullptr) ? ini_value : "0");
-        break;
-      case 1:
-        strcpy(act.aword, (ini_value != nullptr) ? ini_value : "");
-        break;
-      case 2:
-        strcpy(act.toprint, (ini_value != nullptr) ? ini_value : "");
-        break;
-      case 3:
-        strcpy(act.toperson, (ini_value != nullptr) ? ini_value : "");
-        break;
-      case 4:
-        strcpy(act.toall, (ini_value != nullptr) ? ini_value : "");
-        break;
-      case 5:
-        strcpy(act.singular, (ini_value != nullptr) ? ini_value : "");
-        break;
-      default:
-        // TODO Should an error be displayed here?
-        break;
-      }
-    }
-    add_action(act);
+  if (*channel == channel_) {
+    ShowIntro();
+  } else if (MayEnter(*channel)) {
+    AnnounceMove(false);
+    EnterChannel(*channel);
   }
 }
 
-// Used by load_actions(), adds an action into the array
-void add_action(ch_action act) {
-  if (g_nNumActions < 100) {
-    g_nNumActions++;
-  } else {
+// Also asks the user, if the channel is secured and they can enter it anyway.
+bool ChatRoom::MayEnter(int channel) {
+  RemoveUnusedLocks();
+  if (!CanEnter(config_.channels[channel - 1])) {
+    return false;
+  }
+  if (!File::Exists(LockFile(channel))) {
+    return true;
+  }
+  if (!chatop() && !so()) {
+    view_->Notice("|#1Channel is secured.  You cannot enter it.");
+    return false;
+  }
+  auto sure = false;
+  view_->Run(
+      [&] {
+        out_.outstr("|#9This channel is secured.  Are you |#1SURE|#9 you wish to enter? ");
+        sure = in_.yesno();
+      },
+      false);
+  return sure;
+}
+
+void ChatRoom::EnterChannel(int channel) {
+  channel_ = channel;
+  write_inst(channel_loc(channel), 0, INST_FLAGS_NONE);
+  // A view that scrolls back has room for all of the history, but only shows the
+  // end of it. So that goes first, or the user wouldn't see the rest of this.
+  if (view_->scrolls_back()) {
+    ShowHistory(config_.channels[channel - 1].history_lines);
+  }
+  // Before the user's name is sent there.
+  ShowIrcNotice();
+  AnnounceMove(true);
+  const auto title = config_.channels[channel - 1].title();
+  view_->SetTitle(OnIrc() ? StrCat(title, " (", irc_.irc_channel, " on IRC)") : title);
+  view_->Notice("");
+  ShowIntro();
+  if (!view_->scrolls_back()) {
+    ShowHistory(HISTORY_ON_JOINING);
+  }
+}
+
+void ChatRoom::ShowHistory(int max) {
+  const auto keep = config_.channels[channel_ - 1].history_lines;
+  shown_history_ = read_chat_history(*app_.config(), channel_, std::min(max, keep));
+  // The lines only have the time, so say which day they're from if it isn't today.
+  const auto day = [](const DateTime& dt) { return dt.to_string("%m/%d/%Y"); };
+  auto last_day = day(DateTime::now());
+  for (const auto& line : shown_history_) {
+    if (const auto d = day(DateTime::from_daten(line.when)); d != last_day) {
+      view_->Notice(StrCat("|#9", d));
+      last_day = d;
+    }
+    view_->Add(line);
+  }
+}
+
+// Shows the last lines said in this channel. args is how many, if it's not empty.
+void ChatRoom::History(const std::string& args) {
+  if (view_->scrolls_back()) {
+    view_->Notice("|#9Use PgUp and PgDn to see what was said here before.");
     return;
   }
-  ch_action* addact = static_cast<ch_action*>(calloc(sizeof(ch_action) + 1, 1));
-  addact->r = act.r;
-  strcpy(addact->aword, act.aword);
-  strcpy(addact->toprint, act.toprint);
-  strcpy(addact->toperson, act.toperson);
-  strcpy(addact->toall, act.toall);
-  strcpy(addact->singular, act.singular);
-  actions[g_nNumActions] = addact;
-}
-
-// Removes the actions from memory
-void free_actions() {
-  for (int i = 0; i <= g_nNumActions; i++) {
-    free(actions[i]);
-  }
-}
-
-// "Executes" an action
-
-void exec_action(const char* message, char* color_string, int loc, int nact) {
-  char tmsg[150], final[170];
-
-  bool ok = (strlen(message) == 0) ? false : true;
-  if (iequals(message, "?")) {
-    action_help(nact);
+  const auto max = args.empty() ? std::optional<int>(HISTORY_LINES_SHOWN) : parse_number<int>(args);
+  if (!max || *max < 1) {
+    view_->Notice("|#6Say how many lines to show, like: /history 50");
     return;
   }
-
-  int p = 0;
-  if (ok) {
-    p = grabname(message, loc);
-    if (!p) {
-      return;
-    }
-  }
-  if (ok) {
-    sprintf(tmsg, actions[nact]->toperson, a()->user()->GetName());
-  } else if (actions[nact]->r) {
-    bout.outstr("This action requires a recipient.\r\n");
-    return;
-  } else {
-    sprintf(tmsg, actions[nact]->singular, a()->user()->GetName());
-  }
-  bout.pl(actions[nact]->toprint);
-  sprintf(final, "%s%s", color_string, tmsg);
-  if (!ok) {
-    out_msg(final, loc);
-  } else {
-    send_inst_str(p, final);
-    const auto oa = a()->users()->readuser(a()->instances().at(p).user_number());
-    if (!oa) {
-      return;
-    }
-    sprintf(tmsg, actions[nact]->toall, a()->user()->GetName(), oa.value().GetName());
-    sprintf(final, "%s%s", color_string, tmsg);
-    for (int c = 1; c <= num_instances(); c++) {
-      const auto ir = a()->instances().at(c);
-      if (ir.loc_code() == loc && c != a()->sess().instance_number() && c != p) {
-        send_inst_str(c, final);
-      }
-    }
-  }
-}
-
-// Displays help on an action
-void action_help(int num) {
-  char buffer[150];
-  char ac[13], rec[18];
-
-  strcpy(ac, "|#6[USER]|#1");
-  strcpy(rec, "|#6[RECIPIENT]|#1");
-  bout.print("\r\n|#5Word:|#1 {}\r\n", actions[num]->aword);
-  bout.print("|#5To user:|#1 {}\r\n", actions[num]->toprint);
-  sprintf(buffer, actions[num]->toperson, ac);
-  bout.print("|#5To recipient:|#1 {}\r\n", buffer);
-  sprintf(buffer, actions[num]->toall, ac, rec);
-  bout.print("|#5To everyone else:|#1 {}\r\n", buffer);
-  if (actions[num]->r == 1) {
-    bout.outstr("|#5This action requires a recipient.\n\r\n");
+  if (config_.channels[channel_ - 1].history_lines == 0) {
+    view_->Notice("|#6This channel doesn't keep a history.");
     return;
   }
-  sprintf(buffer, actions[num]->singular, ac);
-  bout.print("|#5Used singular:|#1 {}\r\n", buffer);
-  bout.outstr("|#5This action does not require a recipient.\n\r\n");
-}
-
-// Executes a GA command
-
-void ga(const char* message, char* color_string, int loc, int type) {
-  if (!strlen(message) || message[0] == '\0') {
-    bout.outstr("|#1[|#9A message is required after the GA command|#1]\r\n");
-    return;
-  }
-  char buffer[500];
-  sprintf(buffer, "%s%s%s %s", color_string, a()->user()->GetName(), (type ? "'s" : ""), message);
-  bout.outstr("|#1[|#9Generic Action Sent|#1]\r\n");
-  out_msg(buffer, loc);
-}
-
-// Lists the chat channels
-void list_channels() {
-  int tl = 0, secure[11], check[11];
-  char s[12];
-
-  for (auto i = 1; i <= 10; i++) {
-    sprintf(s, "CHANNEL.%d", i);
-    secure[i] = (File::Exists(s)) ? 1 : 0;
-    check[i] = 0;
-  }
-
-  for (auto i1 = 1; i1 <= num_instances(); i1++) {
-    const auto ir = a()->instances().at(i1);
-    if (!ir.invisible() || so()) {
-      if (ir.in_channel()) {
-        check[ir.loc_code() - INST_LOC_CH1 + 1] = 1;
-      }
-    }
-  }
-
-  for (tl = 1; tl <= 10; tl++) {
-    bout.print("|#1{} |#7-|#9 {}\r\n", tl, channels[tl].name);
-    if (!check[tl]) {
-      continue;
-    }
-    auto users = who_online(tl + INST_LOC_CH1 - 1);
-    if (users.empty()) {
-      continue;
-    }
-    if (tl == 10) {
-      bout.outchr(SPACE);
-    }
-    bout.outstr("    |#9Users in channel: ");
-    auto first = true;
-    for (const auto& usernum : users) {
-      if (auto u = a()->users()->readuser(usernum)) {
-        if (!first) {
-          bout.outstr("|#7and ");
-        }
-        bout.print("|#1{} ", u.value().name());
-        first = false;
-      }
-    }
-    bout.outstr(" ");
-    if (secure[tl]) {
-      bout.outstr("|#6[SECURED]");
-    }
-    bout.nl();
+  ShowHistory(*max);
+  if (shown_history_.empty()) {
+    view_->Notice("|#9Nothing has been said here yet.");
   }
 }
 
-// Calls list_channels() then prompts for a channel to change to.
-int change_channels(int loc) {
-  auto ch_ok = 0, temploc = 0;
-  char szMessage[80];
-
-  cleanup_chat();
-  bout.nl();
-  list_channels();
-  bout.nl();
-  while ((temploc < 1 || temploc > 10) && !a()->sess().hangup()) {
-    a()->CheckForHangup();
-    bout.outstr("|#1Enter a channel number, 1 to 10, Q to quit: ");
-    bin.input(szMessage, 2);
-    if (to_upper_case_char(szMessage[0]) == 'Q') {
-      return loc;
-    }
-    temploc = to_number<int>(szMessage);
+// Checks if the user meets the requirements of channel (SL, AR, sex and age),
+// and says which one if not.
+bool ChatRoom::CanEnter(const ChatChannel& channel) const {
+  const auto& u = user();
+  if (u.sl() < channel.sl && !so()) {
+    view_->Notice(fmt::format("|#9A security level of |#1{}|#9 is required to access this channel.",
+                              channel.sl));
+    view_->Notice(fmt::format("|#9Your security level is |#1{}|#9.", u.sl()));
+    return false;
   }
-  if (check_ch(temploc)) {
-    sprintf(szMessage, "CHANNEL.%d", temploc);
-    if (!File::Exists(szMessage)) {
-      ch_ok = 1;
+  if (const auto ar = to_upper_case_char(channel.ar);
+      ar >= 'A' && ar <= 'P' && !u.has_ar(1 << (ar - 'A'))) {
+    view_->Notice(
+        fmt::format("|#9The \"|#1{}|#9\" AR is required to access this chat channel.", ar));
+    return false;
+  }
+  if (chatop()) {
+    return true;
+  }
+  if (channel.sex != 'A' && u.gender() != channel.sex) {
+    if (channel.sex == 'M') {
+      view_->Notice("|#9Only |#1males|#9 are allowed in this channel.");
+    } else if (channel.sex == 'F') {
+      view_->Notice("|#9Only |#1females|#9 are allowed in this channel.");
     } else {
-      if (a()->user()->sl() >= g_nChatOpSecLvl || so()) {
-        bout.outstr("|#9This channel is secured.  Are you |#1SURE|#9 you wish to enter? ");
-        if (bin.yesno()) {
-          ch_ok = 1;
-        }
-      } else {
-        bout.outstr("|#1Channel is secured.  You cannot enter it.\r\n");
-      }
-    }
-    if (ch_ok) {
-      if (loc != -1) {
-        moving(false, loc);
-      }
-      loc = temploc + (INST_LOC_CH1 - 1);
-      write_inst(loc, 0, INST_FLAGS_NONE);
-      moving(true, loc);
-      bout.nl();
-      intro(loc);
-    }
-  }
-  return loc;
-}
-
-// Checks to see if user has requirements to enter a channel
-//   (SL, AR, Sex, Age, etc)
-
-bool check_ch(int ch) {
-  uint16_t c_ar;
-  char szMessage[80];
-
-  if (static_cast<int>(a()->user()->sl()) < channels[ch].sl && !so()) {
-    bout.print("\r\n|#9A security level of |#1{}"
-               "|#9 is required to access this channel.\r\n",
-               channels[ch].sl);
-    bout.print("|#9Your security level is |#1{}|#9.\r\n", a()->user()->sl());
-    return false;
-  }
-  if (channels[ch].ar != '0') {
-    c_ar = static_cast<uint16_t>(1 << (channels[ch].ar - 65));
-  } else {
-    c_ar = 0;
-  }
-  if (c_ar && !a()->user()->has_ar(c_ar)) {
-    sprintf(szMessage, "\r\n|#9The \"|#1%c|#9\" AR is required to access this chat channel.\r\n",
-            channels[ch].ar);
-    bout.outstr(szMessage);
-    return false;
-  }
-  char gender = channels[ch].sex;
-  if (gender != 65 && a()->user()->gender() != gender &&
-      a()->user()->sl() < g_nChatOpSecLvl) {
-    if (gender == 77) {
-      bout.outstr("\r\n|#9Only |#1males|#9 are allowed in this channel.\r\n");
-    } else if (gender == 70) {
-      bout.outstr("\r\n|#9Only |#1females|#9 are allowed in this channel.\r\n");
-    } else {
-      bout.outstr("\r\n|#6The sysop has configured this channel improperly!\r\n");
+      view_->Notice("|#6The sysop has configured this channel improperly!");
     }
     return false;
   }
-  if (a()->user()->age() < channels[ch].min_age && a()->user()->sl() < g_nChatOpSecLvl) {
-    bout.print("\r\n|#9You must be |#1{}|#9 or older to enter this channel.\r\n", channels[ch].min_age);
+  if (u.age() < channel.min_age) {
+    view_->Notice(
+        fmt::format("|#9You must be |#1{}|#9 or older to enter this channel.", channel.min_age));
     return false;
   }
-  if (a()->user()->age() > channels[ch].max_age && a()->user()->sl() < g_nChatOpSecLvl) {
-    bout.print("\r\n|#9You must be |#1{}|#9 or younger to enter this channel.\r\n", channels[ch].max_age);
+  if (u.age() > channel.max_age) {
+    view_->Notice(
+        fmt::format("|#9You must be |#1{}|#9 or younger to enter this channel.", channel.max_age));
     return false;
   }
   return true;
 }
 
-// Loads channel information into memory
-void load_channels(IniFile& ini) {
-  char buffer[6];
+void ChatRoom::ListChannels() {
+  const auto line_mode = disable_pause_.has_value();
+  disable_pause_.reset();
+  ScopeExit at_exit([this, line_mode] {
+    // If they picked C (continue) at a pause, this turns pausing back on. It
+    // must be before disable_pause_, or the next key they type would do it.
+    in_.resetnsp();
+    if (line_mode) {
+      disable_pause_.emplace(out_);
+    }
+  });
+  in_.resetnsp();
+  for (auto channel = 1; channel <= size_int(config_.channels); channel++) {
+    // They picked Q or N at a pause.
+    if (in_.nsp() == -1) {
+      break;
+    }
+    if (!config_.HasChannel(channel)) {
+      continue;
+    }
+    out_.print("|#1{} |#7-|#9 {}\r\n", channel, config_.channels[channel - 1].title());
+    const auto names = users_.NamesIn(channel);
+    if (names.empty()) {
+      continue;
+    }
+    if (channel >= 10) {
+      out_.outchr(SPACE);
+    }
+    out_.outstr("    |#9Users in channel: ");
+    out_.outstr(StrCat(format_names(names), " "));
+    if (File::Exists(LockFile(channel))) {
+      out_.outstr("|#6[SECURED]");
+    }
+    out_.nl();
+  }
+}
 
-  for (int cn = 1; cn <= 10; cn++) {
-    for (int ca = 0; ca <= 5; ca++) {
-      sprintf(buffer, "CH%d%c", cn, 65 + ca);
-      switch (ca) {
-      case 0:
-        to_char_array(channels[cn].name, ini.value<std::string>(buffer));
-        break;
-      case 1:
-        channels[cn].sl = ini.value<int>(buffer);
-        break;
-      case 2: {
-        std::string temp = ini.value<std::string>(buffer);
-        if (temp.empty() || temp.front() == '0') {
-          channels[cn].ar = 0;
-        } else {
-          channels[cn].ar = temp.front();
-        }
-      } break;
-      case 3: {
-        std::string temp = ini.value<std::string>(buffer);
-        if (!temp.empty()) {
-          channels[cn].sex = temp.front();
-        }
-      } break;
-      case 4:
-        channels[cn].min_age = ini.value<uint8_t>(buffer);
-        break;
-      case 5:
-        channels[cn].max_age = ini.value<uint8_t>(buffer);
-        break;
-      }
+void ChatRoom::ListActions(const std::string&) {
+  view_->Run([this] {
+    out_.nl();
+    for (const auto& action : config_.actions) {
+      out_.print("/{:<15.15}", ToStringLowerCase(action.word));
+    }
+    out_.nl();
+  });
+}
+
+// Displays which channel the user is in, who's in the channel with them,
+// whether or not the channel is secured, and tells the user how to obtain help.
+void ChatRoom::ShowIntro() const {
+  view_->Notice(fmt::format("|#7You are in {} with:", config_.channels[channel_ - 1].title()));
+  const auto names = users_.NamesIn(channel_);
+  view_->Notice(names.empty() ? "|#7You are the only one here." : format_names(names));
+  if (const auto nicks = IrcNicks(); !nicks.empty()) {
+    view_->Notice(nicks);
+  }
+  if (channel_ != 1 && File::Exists(LockFile(channel_))) {
+    view_->Notice("|#7This channel is |#1secured|#7.");
+  }
+  view_->Notice("|#7Type /help for help.");
+}
+
+void ChatRoom::ShowIrcNotice() const {
+  if (!OnIrc()) {
+    return;
+  }
+  view_->Notice("");
+  view_->Notice(fmt::format(
+      "|#6This channel is linked to {} on IRC.  People there see your name and", irc_.irc_channel));
+  view_->Notice("|#6what you say here, and may keep public logs of it.");
+}
+
+std::string ChatRoom::IrcNicks() const {
+  if (!OnIrc()) {
+    return {};
+  }
+  auto status = load_irc_bridge_status(*app_.config());
+  if (!status.connected) {
+    return "|#7The link to IRC is down.";
+  }
+  if (status.nicks.empty()) {
+    return {};
+  }
+  if (const auto count = status.nicks.size(); count > MAX_IRC_NICKS_SHOWN) {
+    status.nicks.resize(MAX_IRC_NICKS_SHOWN);
+    status.nicks.push_back(fmt::format("{} more", count - MAX_IRC_NICKS_SHOWN));
+  }
+  return StrCat("|#7On IRC: ", format_names(status.nicks));
+}
+
+// While this file exists, only chatops may enter the channel.
+std::filesystem::path ChatRoom::LockFile(int channel) const {
+  return chat_channel_lock_file(app_.bbspath(), channel);
+}
+
+void ChatRoom::Lock(const std::string&) {
+  if (channel_ == 1) {
+    view_->Notice("|#6You can't secure channel 1.");
+    return;
+  }
+  const auto fn = LockFile(channel_);
+  if (File::Exists(fn)) {
+    view_->Notice("|#6This channel is already secured.");
+    return;
+  }
+  {
+    File file(fn);
+    if (!file.Open(File::modeReadWrite | File::modeBinary | File::modeCreateFile)) {
+      view_->Notice("|#6Unable to secure this channel.");
+      return;
+    }
+    file.Write(user().name());
+  }
+  const auto line = NewLine(chat_line_type_t::notice, StrCat(Name(), " secured the channel"));
+  view_->AddOwn(line);
+  SendToChannel(line);
+}
+
+void ChatRoom::Unlock(const std::string&) {
+  const auto fn = LockFile(channel_);
+  if (!File::Exists(fn)) {
+    view_->Notice("|#6This channel isn't secured.");
+    return;
+  }
+  File::Remove(fn);
+  const auto line = NewLine(chat_line_type_t::notice, StrCat(Name(), " unsecured the channel"));
+  view_->AddOwn(line);
+  SendToChannel(line);
+}
+
+// Unsecures the channels that everyone has left.
+void ChatRoom::RemoveUnusedLocks() const {
+  for (auto channel = 2; channel <= size_int(config_.channels); channel++) {
+    if (const auto fn = LockFile(channel); File::Exists(fn) && channel != channel_ &&
+        !users_.Occupied(channel)) {
+      File::Remove(fn);
     }
   }
 }
 
-// Determines the node number a user is on
-int userinst(char* user) {
-  if (strlen(user) == 0) {
-    return 0;
-  }
-  auto p = wusrinst(user);
-  if (p) {
-    auto ir = a()->instances().at(p);
-    if (!ir.invisible() || so()) {
-      return p;
+// Invites someone to this channel. Asks for a node if args is empty.
+void ChatRoom::Page(const std::string& args) {
+  auto n = 0;
+  if (!args.empty()) {
+    const auto to = FindRecipient(args, 0);
+    if (!to) {
+      return;
+    }
+    n = to->user.node;
+  } else {
+    view_->Run([&] {
+      multi_instance();
+      out_.nl();
+      while (n < 1 || n > num_instances()) {
+        app_.CheckForHangup();
+        if (context().session_context().hangup()) {
+          n = 0;
+          return;
+        }
+        out_.print("|#2Which instance would you like to page? (1-{}, Q): ", num_instances());
+        const auto s = in_.input(3);
+        if (s.starts_with('Q')) {
+          n = 0;
+          return;
+        }
+        n = to_number<int>(s);
+      }
+    });
+    if (n == 0) {
+      return;
     }
   }
-  p = to_number<int>(user);
-  if (p > 0 && p <= num_instances()) {
-    const auto ir = a()->instances().at(p);
-    if (!ir.online() && (so() || !ir.invisible())) {
-      return p;
-    }
+  if (n == node()) {
+    view_->Notice("|#6You can't page yourself.");
+    return;
   }
-  return 0;
+  const auto ir = app_.instances().at(n);
+  if (!users_.Visible(ir)) {
+    view_->Notice(fmt::format("|#6There is no user on instance {}.", n));
+    return;
+  }
+  if (!ir.available() && !so()) {
+    view_->Notice("|#6That user is not available for chat.");
+    return;
+  }
+  send_inst_str(n, fmt::format("{} is paging you from Chatroom channel {}.  Type /C from the MAIN "
+                               "MENU to enter the Chatroom.",
+                               user().name(), channel_));
+  view_->Notice("|#9Page sent.");
+}
+
+// Sends text to one person, who may be anywhere on the BBS.
+void ChatRoom::Whisper(const ChatUser& to, const std::string& text) {
+  const auto ir = app_.instances().at(to.node);
+  // Someone else may be on that node by now, and mustn't get it.
+  if (!ir.online() || ir.user_number() != to.user_number) {
+    view_->Notice(fmt::format("|#6{} is no longer online, so this wasn't sent.", to.name));
+    if (private_to_ && private_to_->SameAs(to)) {
+      // Don't go back to the channel by itself. They may be typing the next line.
+      view_->Notice("|#9Type /msg to go back to the channel.");
+    }
+    return;
+  }
+  if (ir.in_channel()) {
+    send_chat_line_to_node(*app_.config(), to.node, NewLine(chat_line_type_t::whisper, text),
+                           context().session_context().user_num(), node());
+  } else {
+    send_inst_str(to.node, text);
+  }
+  view_->Notice(fmt::format("|#6[to {}]|#1 {}", to.name, text));
+}
+
+// If word is an action, does it and returns true.
+bool ChatRoom::HandleAction(const std::string& word, const std::string& args) {
+  const auto action =
+      std::find_if(config_.actions.begin(), config_.actions.end(),
+                   [&](const ChatAction& a) { return iequals(word, StringTrim(a.word)); });
+  if (action == config_.actions.end()) {
+    return false;
+  }
+  if (args == "?") {
+    ShowActionHelp(*action);
+    return true;
+  }
+  if (RefuseWhilePrivate()) {
+    return true;
+  }
+  std::string text;
+  if (!args.empty()) {
+    const auto to = FindRecipient(args, channel_);
+    if (!to) {
+      return true;
+    }
+    text = expand_action(action->to_others, {Name(), to->user.name});
+  } else if (action->needs_recipient) {
+    view_->Notice(fmt::format("|#6Say who it's for, like: /{} Rob", ToStringLowerCase(word)));
+    return true;
+  } else {
+    text = expand_action(action->singular, {Name()});
+  }
+  Say(chat_line_type_t::action, text);
+  if (!action->to_user.empty()) {
+    view_->Notice(StrCat("|#9", action->to_user));
+  }
+  return true;
+}
+
+void ChatRoom::ShowActionHelp(const ChatAction& action) const {
+  const std::string name{"|#6[USER]|#1"};
+  const std::string recipient{"|#6[RECIPIENT]|#1"};
+  view_->Run([&] {
+    out_.print("\r\n|#5Word:|#1 {}\r\n", action.word);
+    out_.print("|#5To user:|#1 {}\r\n", action.to_user);
+    out_.print("|#5To everyone:|#1 {}\r\n", expand_action(action.to_others, {name, recipient}));
+    if (action.needs_recipient) {
+      out_.outstr("|#5This action requires a recipient.\n\r\n");
+      return;
+    }
+    out_.print("|#5Used singular:|#1 {}\r\n", expand_action(action.singular, {name}));
+    out_.outstr("|#5This action does not require a recipient.\n\r\n");
+  });
+}
+
+chat_line_t ChatRoom::NewLine(chat_line_type_t type, const std::string& text) const {
+  return {type, daten_t_now(), Name(), chat_source_t::local, text};
+}
+
+// Tells the channel that the user has entered or left it.
+void ChatRoom::AnnounceMove(bool arriving) const {
+  if (is_chat_invis()) {
+    return;
+  }
+  const auto line =
+      NewLine(chat_line_type_t::notice, StrCat(Name(), arriving ? " joined" : " left"));
+  SendToChannel(line);
+  SendToIrc(line);
+}
+
+void ChatRoom::Say(chat_line_type_t type, const std::string& text) const {
+  const auto line = NewLine(type, text);
+  view_->AddOwn(line);
+  SendToChannel(line);
+  SendToIrc(line);
+}
+
+void ChatRoom::SendToChannel(const chat_line_t& line) const {
+  send_chat_line(*app_.config(), channel_, line, config_.channels[channel_ - 1].history_lines,
+                 context().session_context().user_num(), node());
+}
+
+void ChatRoom::SendToIrc(const chat_line_t& line) const {
+  // Nobody reads what's sent while the link is down.
+  if (!OnIrc() || File::Exists(LockFile(channel_)) ||
+      !load_irc_bridge_status(*app_.config()).connected) {
+    return;
+  }
+  send_to_irc_bridge(*app_.config(), context().session_context().user_num(), node(), line);
+}
+
+std::optional<ChatRecipient> ChatRoom::FindRecipient(const std::string& text, int channel) const {
+  auto to = users_.FindRecipient(text, channel);
+  if (!to) {
+    view_->Notice(to.error());
+    return std::nullopt;
+  }
+  return *std::move(to);
+}
+
+} // namespace
+
+void chat_room() {
+  const IniFile ini(FilePath(a()->bbspath(), CHAT_INI), "CHAT");
+  if (!ini.IsOpen()) {
+    bout.outstr("|#6[CHAT] SECTION MISSING IN CHAT.INI - ALERT THE SYSOP IMMEDIATELY!\r\n");
+    bout.pausescr();
+    return;
+  }
+  ChatConfig config(ini);
+  auto irc = load_irc_bridge_config(IniFile(ini.path(), "IRC"));
+  if (irc.enabled && !config.HasChannel(irc.chat_channel)) {
+    LOG(ERROR) << "chat.ini links chat channel " << irc.chat_channel
+               << " to IRC, but that channel doesn't have a name.";
+  }
+  ChatRoom room(*a(), bout, bin, std::move(config), std::move(irc));
+  room.Run();
 }

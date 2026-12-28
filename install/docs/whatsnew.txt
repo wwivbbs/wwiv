@@ -17,6 +17,25 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! The commands in multi-user chat are new, and all start with a slash: /join,
+  /list, /who, /msg, /reply, /me, /page, /lock and /unlock.  /help lists them.
+  Private messages are "/msg name text" instead of "/name text", and actions
+  are "/agree Rob" instead of "agree Rob".  /q leaves chat, and x no longer
+  does.  Get the new chat.msg from gfiles.zip.  C1, C2, etc. in chat.ini are
+  no longer used, since each person has their own color now.
++ Multi-user chat uses the full screen for callers with ANSI.  What people say
+  scrolls in the middle, and what you type stays in two rows at the bottom.
+  PgUp, PgDn and the up and down arrows go back and forward.  To have it line
+  by line as before, use H in the defaults menu (user:fs_chat in your own
+  menus).  Get the new defaults menu from menus.zip.
++ Multi-user chat can have up to 100 channels instead of 10.  Add CH11A, CH11B
+  and so on to chat.ini, and remove those you don't use.  Channels can have a
+  short name too, like CH1H = general, so that /join general works.
++ Each channel in multi-user chat keeps its last 200 lines.  You see the last
+  few when you enter it, and /history shows more.  HISTORY_LINES in chat.ini
+  changes how many are kept, and 0 turns it off.
+* Multi-user chat shows the time, your own lines, and what others say while
+  you're still typing.
 ! Every display file (gfiles, menu sets, and menus) can now have random
   versions and terminal-size versions, named
   <base>[.<n>][.c<cols>[x<lines>]].<ext>. For example logoff.ans,
@@ -41,6 +60,14 @@ What's New in WWIV 5.10.0 (2026)
   for aren't offered any more.
 - The built-in Xmodem (checksum) protocol, which wasn't offered, and the
   unused "error correcting" and "BiModem" protocol settings are gone.
++ A chat channel can be linked to a channel on an IRC server. wwivd makes
+  the connection, and everyone on the BBS shares its nickname. It's off
+  until you set it up in the new [IRC] section of chat.ini; copy that
+  section to your chat.ini if you're upgrading, then restart wwivd.
+  Callers are told when a channel is linked. Whispers, other channels and
+  secured channels aren't sent.
+* Messages between nodes, like the ones in chat, are shown in the order
+  they were sent.
 + Each protocol has its own exec mode, like chains. An external program
   can run in a socket mode (%Z), for example FDSZ under DOSBox-X through
   WWIVFOSS, next to native ones like sexyz (%h). Socket modes always run
@@ -129,6 +156,18 @@ What's New in WWIV 5.10.0 (2026)
   /etc/systemd/system/wwivd.service (or merge in wwivd.service.new) and
   run "systemctl daemon-reload". Without it systemd signals every node
   itself, which still logs callers off but doesn't wait for wwivd.
++ wwivd warns callers before it stops (#1790). Each node gets a message that
+  the system is shutting down, and callers have 30 seconds to finish. wwivd
+  takes no new calls meanwhile, and stops as soon as everyone is off.
+  - To change the time, set "Shutdown Wait" under wwivd in wwivconfig (at
+    most 3600, an hour; 0 hangs up at once, as before). With systemd,
+    TimeoutStopSec in /etc/systemd/system/wwivd.service has to be at least
+    that plus 20 seconds; it's 90 if it isn't there.
+  - Stop wwivd a second time (Ctrl-C again, say) to hang up without waiting.
+  - Like other messages between nodes, it isn't shown to a caller who is
+    logging on, writing a message, at a "More?" prompt or in a door. Callers
+    on other BBSes (@telnet:, @rlogin: or another program) aren't warned.
+    They all get the same time.
 ! Linux: when started as root, wwivd now exits if it can't switch to the
   user named by --wwiv_user (or WWIV_USER, default "wwiv"), instead of
   logging an error and running as root. It also takes on that user's
@@ -152,11 +191,49 @@ What's New in WWIV 5.10.0 (2026)
   from laston.txt, instead of the highest user number on any node.
 * wwivd: SIGHUP reloads only the network callout and beginday settings.
   Restart wwivd for any other change in wwivd.json.
+! wwivd: the HTTP status server listens only on this computer (127.0.0.1)
+  when no address is set in wwivconfig. It used to listen on every
+  address, and it has no login and shows callers' addresses and names. If
+  another computer reads it, set "Status Address" to 0.0.0.0 (or to one of
+  this computer's addresses). wwivd now logs an error if it can't listen.
+* wwivd: names and other text with high ASCII characters no longer make
+  the /laston, /instances and /sysop HTTP endpoints fail.
+* wwivd: in goodip.txt and badip.txt, a comment can follow the address
+  directly (1.2.3.4#note) or after a tab, and lines starting with # are
+  comments. Such addresses used to be ignored.
++ wwivd takes telnet, SSH and BinkP calls over IPv6 too, when the computer
+  has it. Set "Use IPv6?" to No under wwivd in wwivconfig to turn it off.
+  - Check that your firewall's IPv6 rules allow only what you want.
+  - goodip.txt and badip.txt can have IPv6 addresses, and networks written
+    as 2001:db8:1:2::/64. Auto-blocking and the limit on calls at once count
+    a whole /64 as one caller, since a home usually has that many. Computers
+    on your own network still count separately for the limit.
+  - Country blocking only knows IPv4 addresses.
++ wwivd: the telnet command of a matrix entry can be @rlogin:HOST[:PORT] to
+  send callers to another system with rlogin, like @telnet: (#1594, #1421).
+  The port is 513 if you leave it out. @rlogin:USER@HOST also sends a user
+  name; without it, the other system asks. It doesn't work as an SSH command.
+* wwivd: @telnet: tells the caller when it can't connect, works with an IPv6
+  address (@telnet:[2001:db8::1]:23), and works when the entry is set to use
+  pipes.
+- wwivd: the use_dns_rbl and dns_rbl_server settings in wwivd.json are
+  gone. They never did anything.
+* WWIVnet: connection costs below 1 in connect.net (such as 0.10) are no
+  longer read as 0, so network3 takes them into account when it picks routes.
+* Linux: networkf skips empty bundles and packets, as it does on Windows.
 * cryptlib (used for SSH) updated from 3.4.5 to 3.4.9.6. It's now a git
   submodule (deps/cryptlib) of https://github.com/wwivbbs/cryptlib.
 ! Linux: the SSH server now offers aes128-ctr/aes256-ctr, so current
   OpenSSH clients connect without enabling legacy CBC ciphers (-c aes128-cbc).
   Windows still uses cryptlib's prebuilt DLL, which only offers CBC.
+* File uploads over SSH no longer fail or get damaged when the file has
+  bytes with value 0 or 255, and bytes with value 255 are no longer sent
+  twice to SSH callers.
++ The BBS can be built with libssh in place of cryptlib for SSH (configure
+  with -DWWIV_SSH=libssh). cryptlib is still the default. SyncTERM 1.9
+  can log on to a libssh build without a saved password, which cryptlib
+  doesn't allow. A libssh build makes a new host key (wwiv_ssh.key), so
+  SSH clients will warn callers that the BBS's key has changed.
 ! Windows: NetFoss is no longer included with WWIV, since antivirus
   programs often flag it as malware (a false positive). If you use
   NetFoss doors, download NETF125.ZIP from the WWIV source tree (its
@@ -192,6 +269,16 @@ What's New in WWIV 5.10.0 (2026)
   an assertion instead of carrying on with bad data. Release builds and the
   release packages are unchanged. The new linux-asan preset builds with
   AddressSanitizer and UndefinedBehaviorSanitizer.
+* The voting booth now counts votes. It saved who voted for what, but not
+  the number of votes for each answer, so the results always showed 0%.
+  To add the votes from before this version, run wwivutil votes recount
+  once, right after you upgrade and before you bring the BBS back up. You can also pick answers 10 and up now, and
+  deleting a user no longer makes the number of votes jump to 65535.
++ wwivutil votes recount sets the number of votes for each answer from the
+  user records. It makes a backup of voting.dat first, unless you add
+  --backup=N.
+* VotePrint starts gfiles/voting.txt with the date instead of the file's
+  own name, and no longer leaves the end of a longer, older report in it.
 * The ListPlus search help (gfiles/lpsearch) is now lpsearch.msg instead of
   lpsearch.ans. The old .ans drew its box by relying on the terminal
   wrapping at column 80, so it came out garbled in a wider window (#1870).
@@ -199,6 +286,62 @@ What's New in WWIV 5.10.0 (2026)
   lpsearch.ans into your gfiles, delete it (and any lpsearch.ans in a menu
   set's gfiles directory), because an .ans is shown to ANSI callers ahead
   of an .msg.
+* The text of mail sent to a network, including QWK replies, is now freed
+  from msgs/email.dat once it's sent. It used to stay there, so the file
+  grew with each one (#1908).
++ wwivutil email pack removes the text that no mail uses from
+  msgs/email.dat, such as what's left of network mail sent before this
+  version. It makes a backup first, unless you add --backup=N. Take the
+  BBS down before you run it. The backup still has the removed text.
+! wwivutil messages pack mixed up the sub's text: it threw away the packed
+  text but kept the new list of posts, so posts showed the text of other
+  posts, or none. If you packed a sub with an earlier version, its
+  .sub.backup and .dat.backup files have the sub from before that.
+* Carbon copies and private mail in QWK reply packets now follow the same
+  limits as other mail: network and e-mail restrictions, the daily limit,
+  and full or closed mailboxes. Carbon copies now follow mail forwarding
+  too.
+* Fixed a hang when sending mail to more people than fit on one "Carbon
+  Copy:" line, with the recipients shown in the message.
+* Fixed the sysop's reader for all mail, which never ended after the oldest
+  mail, or after deleting mail whose attached file is not on record.
+* Deleting mail that you sent shows who it was sent to. It showed your own
+  name.
+* Fixed QWK downloads with the option to delete mail: mail that came in
+  during the download was deleted too, and so was all mail if the packet
+  was set to leave mail out.
+* QWK packets include multi-mail and mail with a verified source. Such mail
+  was left out, but still deleted. Mail that can't be read or saved to the
+  packet is no longer deleted either.
+* Replying to mail works on a BBS without networks. It said "Deleted
+  network."
+* Reading new mail at logon starts at the message picked from the list. The
+  number was ignored.
+* Purging mail in the mail reader deletes the attached files too.
+* The mail reader shows "Source Verified" again for mail that is marked so.
+* Answering mail with a form letter no longer tells the sender who read
+  mail that was sent to an anonymous user. It also finds form letters on
+  Linux, and a long gfiles path no longer crashes it.
+* Multi-mail can load mailing lists (*.mml in the data directory) again. It
+  looked for the file without the .mml, so it never found one.
+* Multi-mail with "Show all recipients" lists all of them again. It showed
+  only the last name on each line.
+* Files can be attached to mail again, by upload or, for sysops, from a
+  file on the BBS's disk. Neither attached the file. Files with names too
+  long for attach.dat (more than 12 characters) are refused.
+* Choosing a file to attach with a wildcard no longer crashes the BBS or
+  picks another file, and paths keep their case, which matters on Linux.
+* The mail file is no longer kept open, which locked out other nodes, while
+  someone chooses a file to attach.
+* Editing a user in wwivconfig, with the ! validator or with wwivutil users
+  asv changes only what the sysop changed. It used to write back the whole
+  record as it was when it was opened, which could undo a password change
+  or lose the count of waiting mail. If the user is online, the change
+  reaches every node they're on, and it's no longer lost when they leave
+  Defaults or change a setting from a menu. A user who is online can no
+  longer be deleted there; logging off brought the record back (#1831).
+* Scanning all subs, or making a QWK packet, no longer leaves you in another
+  sub when that sub's file is in use.
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -96,6 +96,8 @@ namespace wwiv::sdk {
   constexpr int INST_LOC_CH8 = 5007;
   constexpr int INST_LOC_CH9 = 5008;
   constexpr int INST_LOC_CH10 = 5009;
+  /** The channels of multi-user chat start at INST_LOC_CH1. */
+  constexpr int MAX_CHAT_CHANNELS = 100;
   constexpr int INST_LOC_WFC = 65535;
 
 
@@ -166,6 +168,9 @@ constexpr char sINST_LOC_CH9[] = "INST_LOC_CH9";
 constexpr char sINST_LOC_CH10[] = "INST_LOC_CH10";
 constexpr char sINST_LOC_WFC[] = "INST_LOC_WFC";
 
+/** Is loc one of the channels of multi-user chat? */
+[[nodiscard]] bool is_chat_channel_loc(int loc) noexcept;
+
 class Instance final {
 public:
   Instance(std::filesystem::path root_dir, std::filesystem::path data_dir, instancerec ir);
@@ -223,9 +228,7 @@ public:
    */
   [[nodiscard]] int loc_code() const noexcept;
 
-  /**
-   * Is the caller in a numbered channel
-   */
+  /** Is it in a channel of multi-user chat? */
   [[nodiscard]] bool in_channel() const noexcept;
 
   /**
@@ -255,6 +258,12 @@ private:
   std::filesystem::path data_dir_;
   instancerec ir_;
 };
+
+/**
+ * Name of the semaphore file, in a node's scratch directory, that tells the
+ * node a sysop changed the record of the user who is online there.
+ */
+constexpr char READUSER_SEMAPHORE[] = "readuser.wwiv";
 
 class Instances final {
 public:
@@ -297,6 +306,16 @@ private:
   const std::filesystem::path data_dir_;
   std::vector<Instance> instances_;
 };
+
+/**
+ * Tells every node where user_number is online to merge the sysop's changes
+ * from the user's record on disk. Call this after the record was written.
+ * Returns the number of nodes told.
+ */
+int signal_user_changed(const Config& config, int user_number);
+
+/** Is user_number online on any node? */
+[[nodiscard]] bool is_user_online(const Config& config, int user_number);
 
 } // namespace wwiv::sdk
 

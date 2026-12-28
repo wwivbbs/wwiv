@@ -19,17 +19,17 @@
 #include "bbs/bbs.h"
 #include "bbs/prot/zmodem.h"
 #include "bbs/prot/zmutil.h"
+#include "bbs/received_files.h"
 #include "bbs/srsend.h"
 #include "common/input.h"
 #include "common/output.h"
 #include "common/remote_io.h"
 #include "core/file.h"
-#include "core/findfiles.h"
 #include "core/os.h"
+#include "core/stl.h"
 #include "core/strings.h"
 #include "fmt/format.h"
 #include "local_io/local_io.h"
-#include "sdk/files/file_record.h"
 
 #include <chrono>
 #include <cstring>
@@ -182,20 +182,8 @@ bool NewZModemReceiveFile(const std::filesystem::path& path){
   info.zrinitflags = CANFDX|CANOVIO|CANBRK|CANFC32;
 
   ZmodemRInit(&info);
-  const auto ret = doIO(&info) == ZmDone;
-  if (ret) {
-    const auto fn = wwiv::sdk::files::unalign(path.filename().string());
-    const auto old_fn = FilePath(a()->sess().dirs().temp_directory(), fn);
-
-    if (auto o = FindFile(old_fn)) {
-      // make case match.
-      LOG(INFO) << "Move file: " << o.value().string();
-      LOG(INFO) << "Move to  : " << path;
-      File::Move(o.value(), path);
-    }
-
-  }
-  return ret;
+  // The file has the name that the sender uses, which doesn't have to be the one in path.
+  return doIO(&info) == ZmDone && wwiv::bbs::move_received_file(info.received_files, path);
 }
 
 static constexpr int ZMODEM_RECEIVE_BUFFER_SIZE = 8132;
@@ -365,8 +353,17 @@ void ZStatus(int type, int value, char* msg) {
   }
 }
 
-FILE* ZOpenFile(char* file_name, uint32_t /* crc */, ZModem* /* info */) {
-  const auto tfn = FilePath(a()->sess().dirs().temp_directory(), file_name).string();
+FILE* ZOpenFile(char* file_name, uint32_t /* crc */, ZModem* info) {
+  // The sender can put a path in the name. Ignore it, so the file can't go anywhere else.
+  std::string name(file_name);
+  if (const auto pos = name.find_last_of("/\\:"); pos != std::string::npos) {
+    name.erase(0, pos + 1);
+  }
+  if (name.empty() || name == "." || name == "..") {
+    return nullptr;
+  }
+  info->open_path = FilePath(a()->sess().dirs().temp_directory(), name);
+  const auto tfn = info->open_path.string();
 #if defined(_DEBUG)
   zmodemlog("ZOpenFile filename='{}' [full path: {}]\r\n", file_name, tfn);
 #endif
@@ -533,8 +530,11 @@ int ZWriteFile(u_char* buffer, int len, FILE* file, ZModem* info) {
   return fwrite(buffer, 1, len, file) == static_cast<unsigned int>(len) ? 0 : ZmErrSys;
 }
 
+// Only called once the whole file is here.
 int ZCloseFile(ZModem* info) {
-  fclose(info->file);
+  if (fclose(info->file) == 0 && !wwiv::stl::contains(info->received_files, info->open_path)) {
+    info->received_files.push_back(info->open_path);
+  }
   //	struct timeval tvp[2];
   //	fclose(info->file);
   //#ifdef	TODO

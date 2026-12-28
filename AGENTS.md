@@ -4,7 +4,7 @@ WWIV is a C++23 BBS with its own networking stack (WWIVnet, FidoNet/FTN, BinkP).
 
 ## Build and test
 
-Required submodules (`vcpkg`, `deps/pdcurses`, `deps/cryptlib`): `git submodule update --init --recursive`. First configure builds vcpkg deps (fmt, cereal, cpp-httplib, nlohmann-json, gtest) and takes several minutes—not hung.
+Required submodules (`vcpkg`, `deps/pdcurses`, `deps/cryptlib`): `git submodule update --init --recursive`. First configure builds vcpkg deps (fmt, cereal, cpp-httplib, mbedtls, nlohmann-json, gtest) and takes several minutes—not hung.
 
 ```bash
 cmake --preset linux-debug                 # configure into _build/linux-debug
@@ -20,8 +20,8 @@ Windows uses `windows-x86-debug` / `windows-x86-release` from an *x86* Native To
 
 - Test binaries (`_build/<preset>/<dir>/`): `core_tests`, `sdk_tests`, `common_tests`, `bbs_tests`, `fsed_tests`, `net_core_tests`, `binkp_tests`, `networkf_tests`, `wwivconfig_tests`, `wwivd_tests`, plus `wwivbasic_tests` (when `WWIV_WWIVBASIC` is on).
 - Unit tests sit next to code as `*_test.cpp` and must be added to that directory's `CMakeLists.txt`. When running `core_tests` or `sdk_tests` directly, pass `--wwiv_testdata=<repo>/<dir>/testdata` (ctest passes it; without it, testdata tests skip).
-- Key CMake options: `WWIV_SSH_CRYPTLIB=OFF` (skip cryptlib/SSH), `WWIV_WWIVBASIC` (build `wwivbasic/` and `bbs/basic/next/`; on by default except on OS/2—turn it off to skip the ANTLR runtime, and the BBS can't run scripts), `WWIV_INSTALL=ON` + `WWIV_ZIP_INSTALL_FILES=ON` (packaging and `data.zip`/`inifiles.zip` for wwivconfig; on in `*-release` presets).
-- CI (`.github/workflows/pr-build.yml`) builds and tests `linux-debug` and `windows-x86-debug` with `-DWWIVBASIC_GENERATE_PARSER=OFF`. Windows is 32-bit x86—watch `size_t`/`int64_t` assumptions.
+- Key CMake options: `WWIV_SSH=cryptlib|libssh|off` (SSH library, default cryptlib; the `*-debug-libssh` presets build with libssh, and `bbs/ssh.cpp` is shared by `ssh_cryptlib.cpp` and `ssh_libssh.cpp`), `WWIV_WWIVBASIC` (build `wwivbasic/` and `bbs/basic/next/`; on by default except on OS/2—turn it off to skip the ANTLR runtime, and the BBS can't run scripts), `WWIV_INSTALL=ON` + `WWIV_ZIP_INSTALL_FILES=ON` (packaging and `data.zip`/`inifiles.zip` for wwivconfig; on in `*-release` presets).
+- CI (`.github/workflows/pr-build.yml`) builds and tests `linux-debug`, `windows-x86-debug` and their `-libssh` variants with `-DWWIVBASIC_GENERATE_PARSER=OFF`. Windows is 32-bit x86—watch `size_t`/`int64_t` assumptions.
 - Style & gotchas: `.clang-format` (LLVM, 2-space indent, 100 cols, left-aligned pointers); most targets use `-Wall -Wextra` / `/W4` (`set_max_warnings`). Include `"core/wwiv_windows.h"` instead of `<windows.h>`. Preserve each file's existing line endings—some files (e.g. `CMakeLists.txt`, `core/command_line.h`) use CRLF.
 
 ## TODO files
@@ -53,7 +53,10 @@ Includes are rooted at the repo root (`#include "core/strings.h"`). Libraries, r
 
 See `todo-claude.md` and `todo-c-isms.md`. When touching `bbs/`:
 
-- Pass `Context&` (and an output/input interface) to new/refactored functions instead of calling `a()`, `bout`, or `bin`—incrementally, file by file.
+- Call `a()` only in top-level code, such as menu commands. Pass new/refactored functions below that what they use (`const Config&`, `User&`, `const Network&`, …) and an output/input interface, instead of having them call `a()`, `bout`, or `bin`—incrementally, file by file.
+  - Pass `Context&` to code that also runs outside the BBS (`common/`, `fsed/`). Don't add to `Context` just to avoid `a()`; it would become a second `Application`.
+  - Prefer an argument to changing the "current" net, sub or dir on `a()`. If you must change one, restore it with `finally()` (`core/scope_exit.h`), so that an early return can't skip that.
+  - For a feature that keeps state, use a small class that takes `Application&`, `Output&` and `Input&` once, like `ChatRoom` in `chat.cpp`.
 - Don't extend `bbs/` copies of `sdk/` data-layer code (`message_file.cpp`/`subacc.cpp` vs `sdk/msgapi/type2_text`; `readmail.cpp`/`email.cpp`/`attach.cpp`/`multmail.cpp` vs `sdk/msgapi/email_wwiv`). Migrate callers onto `sdk/msgapi`, and keep raw `Read(&rec, sizeof rec)` of `vardec.h` structs inside `sdk/`.
 - When changing how `sdk/msgapi` (or the BBS's reader) reads message text, keep `bbs/msgapi_legacy_compare_test.cpp` passing, and if you have a real BBS, run `_build/<preset>/bbs/msgcompare <bbsdir>`. It reads every post with both the BBS's reader and `sdk/msgapi` and reports where they differ. It works on a copy, so `<bbsdir>` is never modified.
 - Add characterization tests before refactoring a `bbs/` module.

@@ -135,6 +135,24 @@ TEST_F(PacketsTest, UpdateRouting_Smoke) {
                                             "0R"));
 }
 
+// As net38: no routing line is added that would make the packet 32760 bytes or
+// longer. At 32767, net38's network1 would drop it.
+TEST_F(PacketsTest, UpdateRouting_NearLimit) {
+  Network net{network_type_t::wwivnet, "My Network", "", 2};
+  auto routed = CreatePacket("MYSUB", "Title", "Sysop #1", std::string(32000, 'x'));
+  const auto before = routed.nh.length;
+  ASSERT_TRUE(routed.UpdateRouting(net));
+  const auto line = routed.nh.length - before;
+
+  auto p = CreatePacket("MYSUB", "Title", "Sysop #1", "");
+  const auto room = kMaxRoutedPacketLength - line - p.nh.length;
+  auto fits = CreatePacket("MYSUB", "Title", "Sysop #1", std::string(room - 1, 'x'));
+  EXPECT_TRUE(fits.UpdateRouting(net));
+  EXPECT_EQ(kMaxRoutedPacketLength - 1, +fits.nh.length);
+  auto full = CreatePacket("MYSUB", "Title", "Sysop #1", std::string(room, 'x'));
+  EXPECT_FALSE(full.UpdateRouting(net));
+}
+
 TEST_F(PacketsTest, GetMessageField) {
   char raw[] = {'a', '\0', 'b', 'c', '\r', '\n', 'd'};
   std::string text(raw, 7);
@@ -310,4 +328,17 @@ TEST_F(FlushBbsInstanceFileTest, PaddedSequenceNumbersSortInWriteOrder) {
     EXPECT_EQ(fmt::format("packet {}", i), Read(name));
     i++;
   }
+}
+
+class RenamePendTest : public FlushBbsInstanceFileTest {};
+
+TEST_F(RenamePendTest, DoesNotOverwriteExistingPendingFile) {
+  Create("p1.001", "first");
+  rename_pend(dir_.TempDir() / "net", "p1.001", 'c');
+  Create("p1.002", "second");
+  rename_pend(dir_.TempDir() / "net", "p1.002", 'c');
+
+  EXPECT_EQ("first", Read("p1-c-000.net"));
+  EXPECT_EQ("second", Read("p1-c-001.net"));
+  EXPECT_FALSE(File::Exists(Path("p1.002")));
 }

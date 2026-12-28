@@ -34,7 +34,6 @@ class wwivd_config_t;
 namespace wwiv::wwivd {
 class NodeManager;
 class Sessions;
-}
 
 void BeforeStartServer();
 void signal_handler(int mysignal);
@@ -65,9 +64,11 @@ void signal_handler(int mysignal);
  * pid and its id in sessions (0 without sessions).
  */
 bool ExecCommandAndWait(
-    const wwiv::sdk::wwivd_config_t& wc, wwiv::wwivd::NodeManager& node_manager,
+    const wwiv::sdk::wwivd_config_t& wc, NodeManager& node_manager,
     const std::string& cmd, const std::string& pid, int node_number, wwiv::core::SocketHandle sock,
-    const std::filesystem::path& working_dir = {}, wwiv::wwivd::Sessions* sessions = nullptr,
-    const std::function<void(int pid, wwiv::wwivd::child_id_t child)>& started = {});
+    const std::filesystem::path& working_dir = {}, Sessions* sessions = nullptr,
+    const std::function<void(int pid, child_id_t child)>& started = {});
+
+} // namespace wwiv::wwivd
 
 #endif

@@ -78,7 +78,7 @@ void move_file() {
     auto f = a()->current_file_area()->ReadFile(nCurRecNum);
     const auto dir = a()->dirs()[a()->current_user_dir().subnum];
     bout.nl();
-    printfileinfo(&f.u(), dir);
+    printfileinfo(f, dir);
     bout.nl();
     bout.outstr("|#5Move this (Y/N/Q)? ");
     const auto ch = bin.ynq();
@@ -208,7 +208,7 @@ void rename_file() {
     auto f = a()->current_file_area()->ReadFile(nRecNum);
     const auto& dir = a()->dirs()[a()->current_user_dir().subnum];
     bout.nl();
-    printfileinfo(&f.u(), dir);
+    printfileinfo(f, dir);
     bout.nl();
     bout.outstr("|#5Change info for this file (Y/N/Q)? ");
     const char ch = bin.ynq();
@@ -300,8 +300,8 @@ static bool upload_file(const std::string& file_name, uint16_t directory_num,
   const auto temp_filename = aligns(file_name);
   files::FileRecord f{};
   f.set_filename(temp_filename);
-  f.u().ownerusr = static_cast<uint16_t>(a()->sess().user_num());
-  if (!(d.mask & mask_cdrom) && !check_ul_event(directory_num, &f.u())) {
+  f.set_ownerusr(a()->sess().user_num());
+  if (!(d.mask & mask_cdrom) && !check_ul_event(directory_num, f)) {
     bout.print("{} was deleted by upload event.\r\n", file_name);
   } else {
     const auto unaligned_filename = files::unalign(file_name);
@@ -319,7 +319,7 @@ static bool upload_file(const std::string& file_name, uint16_t directory_num,
     const auto fs = fileUpload.length();
     f.set_numbytes(static_cast<int>(fs));
     fileUpload.Close();
-    to_char_array(f.u().upby, a()->user()->name_and_number());
+    f.set_uploaded_by(a()->user()->name_and_number());
     f.set_date(DateTime::now());
 
     auto t = DateTime::from_time_t(File::last_write_time(full_path));
@@ -392,7 +392,7 @@ bool maybe_upload(const std::string& file_name, int directory_num, const std::st
     auto f = a()->current_file_area()->ReadFile(i);
     const auto ocd = a()->current_user_dir_num();
     a()->set_current_user_dir_num(directory_num);
-    printinfo(&f.u(), &abort);
+    printinfo(f, &abort);
     a()->set_current_user_dir_num(ocd);
     if (abort) {
       return false;
@@ -543,16 +543,15 @@ void relist() {
   bout.clear_lines_listed();
   bout.pl(std::string(78, '-'));
   for (size_t i = 0; i < a()->filelist.size() && !abort; i++) {
-    const auto& f = a()->filelist[i];
-    files::FileName fn(f.u.filename);
+    const auto& f = a()->filelist[i].file;
     const auto s =
-        fmt::format("|#{}{:<2} |#1{}", a()->batch().contains_file(f.u.filename) ? 6 : 0, i + 1,
-          fn.aligned_filename());
+        fmt::format("|#{}{:<2} |#1{}", a()->batch().contains_file(f.filename()) ? 6 : 0, i + 1,
+          f.aligned_filename());
     bout.outstr(s, &abort, &next);
 
     const auto width = a()->user()->screen_width() - 28;
     const auto bd = fmt::format(" |#2{:>5} |#2{:>5} |#1{}", 
-      humanize(f.u.numbytes), f.u.numdloads, trim_to_size_ignore_colors(f.u.description, width));
+      humanize(f.numbytes()), f.downloads(), trim_to_size_ignore_colors(f.description(), width));
     bout.bpla(bd, &abort);
   }
   bout.ansic(FRAME_COLOR);
@@ -858,7 +857,7 @@ void finddescription() {
             }
           }
 
-          printinfo(&f.u(), &abort);
+          printinfo(f, &abort);
         } else if (bin.bkbhit()) {
           bin.checka(&abort);
         }

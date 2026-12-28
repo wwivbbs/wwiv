@@ -2,6 +2,7 @@
 Include(FindWWIVCurses)
 
 set(COMMON_SOURCES
+  "archiver_check.cpp"
   "archivers.cpp"
   "autoval.cpp"
   "colors.cpp"
@@ -32,6 +33,7 @@ target_link_libraries(wwivconfig_lib localui common core sdk ${CURSES_LIBRARIES}
 if (WWIV_BUILD_TESTS)
 
   set(wwivconfig_test_sources
+    archiver_check_test.cpp
     convert_test.cpp
     wwivconfig_test_main.cpp
   )
