@@ -19,6 +19,7 @@
 #include "bbs/bbs_helper.h"
 #include "bbs/message_file.h"
 #include "bbs/msgbase1.h"
+#include "bbs/netsup.h"
 #include "common/message_editor_data.h"
 #include "core/file.h"
 #include "core/stl.h"
@@ -163,4 +164,28 @@ TEST_F(SendNetPostTest, TwoNetworks_SentOnBoth) {
   EXPECT_EQ(1, pk.nh.fromuser);
   // The name line keeps its line break.
   EXPECT_EQ("TB\0Hello\0"s + kText, pk.text());
+}
+
+
+// Gating a post rewrites its From name, which can be longer than before, so a
+// post already cut to the network's limit is cut again to fit in the longest
+// packet net38 handles. See #1802.
+TEST_F(SendNetPostTest, Gated_LongerName_FitsInPacket) {
+  auto text = "Hello\0JOE #1 @5\r\nFri Jan 01 12:00:00 1999\r\n"s;
+  text.resize(kMaxNetworkPostLength, 'x');
+  net_header_rec nh{};
+  nh.tosys = 20;
+  nh.fromsys = 5;
+  nh.fromuser = 1;
+  nh.main_type = main_type_new_post;
+  nh.length = kMaxNetworkPostLength;
+  gate_msg(&nh, text.data(), 1, "GENERAL", {}, 0);
+
+  const auto b_packets = packets(1);
+  ASSERT_EQ(1u, b_packets.size());
+  const auto& pk = b_packets.front();
+  EXPECT_EQ(kMaxNetworkPacketLength, +pk.nh.length);
+  // All of the packet was written, so the next one starts where it should.
+  EXPECT_EQ(kMaxNetworkPacketLength, pk.text().size());
+  EXPECT_TRUE(pk.text().starts_with("GENERAL\0Hello\0``JOE`` #1@5.NetA\r\n"s));
 }

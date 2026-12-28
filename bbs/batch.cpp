@@ -123,7 +123,7 @@ static void downloaded(const std::string& file_name, long lCharsPerSecond) {
         auto f = area->ReadFile(nRecNum);
         a()->user()->increment_downloaded();
         a()->user()->set_dk(a()->user()->dk() + bytes_to_k(f.numbytes()));
-        ++f.u().numdloads;
+        f.set_downloads(f.downloads() + 1);
         if (area->UpdateFile(f, nRecNum)) {
           area->Save();
         }
@@ -133,11 +133,11 @@ static void downloaded(const std::string& file_name, long lCharsPerSecond) {
           sysoplog(fmt::format("Downloaded '{}'.", f));
         }
         if (a()->config()->sysconfig_flags() & sysconfig_log_dl) {
-          if (const auto user = a()->users()->readuser(f.u().ownerusr, UserManager::mask::non_deleted);
+          if (const auto user = a()->users()->readuser(f.ownerusr(), UserManager::mask::non_deleted);
               user.has_value() && !user->deleted()) {
-            if (date_to_daten(user->firston()) < f.u().daten) {
+            if (date_to_daten(user->firston()) < f.daten()) {
               const auto user_name_number = a()->user()->name_and_number();
-              ssm(f.u().ownerusr) << user_name_number << " downloaded|#1 \"" << f << "\" |#7on "
+              ssm(f.ownerusr()) << user_name_number << " downloaded|#1 \"" << f << "\" |#7on "
                                   << fulldate();
             }
           }
@@ -210,7 +210,7 @@ static void uploaded(const std::string& file_name, long cps) {
           if (file.Open(File::modeBinary | File::modeReadOnly)) {
             if (!a()->upload_cmd.empty()) {
               file.Close();
-              if (!check_ul_event(b.dir(), &f.u())) {
+              if (!check_ul_event(b.dir(), f)) {
                 didnt_upload(b);
               } else {
                 // IsOpen() below checks whether this worked.
@@ -559,7 +559,7 @@ static std::string make_ul_batch_list() {
     if (b.sending()) {
       continue;
     }
-    auto line = FilePath(a()->dirs()[b.dir()].path, files::FileName(b.aligned_filename()));
+    auto line = FilePath(a()->dirs()[b.dir()].path, b.filename());
     tf.WriteLine(line.string());
   }
   return list_filename.string();
@@ -582,14 +582,14 @@ static std::filesystem::path make_dl_batch_list() {
     std::string filename_to_send;
     if (a()->dirs()[b.dir()].mask & mask_cdrom) {
       const auto fileToSend =
-          FilePath(a()->sess().dirs().temp_directory(), files::FileName(b.aligned_filename()));
+          FilePath(a()->sess().dirs().temp_directory(), b.filename());
       if (!File::Exists(fileToSend)) {
-        auto sourceFile = FilePath(a()->dirs()[b.dir()].path, files::FileName(b.aligned_filename()));
+        auto sourceFile = FilePath(a()->dirs()[b.dir()].path, b.filename());
         File::Copy(sourceFile, fileToSend);
       }
       filename_to_send = fileToSend.string();
     } else {
-      filename_to_send = FilePath(a()->dirs()[b.dir()].path, files::FileName(b.aligned_filename())).string();
+      filename_to_send = FilePath(a()->dirs()[b.dir()].path, b.filename()).string();
     }
     bool ok = true;
     if (nsl() < b.time(a()->modem_speed_) + at) {
@@ -905,11 +905,9 @@ std::chrono::seconds time_to_transfer(int32_t file_size, int32_t modem_speed) {
 }
 
 BatchEntry::BatchEntry(std::string fn, int d, int l, bool s)
-: filename_(std::move(fn)), dir_(static_cast<int16_t>(d)), len_(l), sending_(s) {}
+: BatchEntry(files::FileName(std::move(fn)), d, l, s) {}
 BatchEntry::BatchEntry(const files::FileName& fn, int d, int l, bool s)
-: BatchEntry(fn.aligned_filename(), d, l, s) {}
-
-BatchEntry::BatchEntry() = default;
+: filename_(fn), dir_(static_cast<int16_t>(d)), len_(l), sending_(s) {}
 
 int32_t BatchEntry::time(int modem_speed) const {
   const auto d = time_to_transfer(len(), modem_speed);

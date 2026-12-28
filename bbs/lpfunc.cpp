@@ -43,7 +43,6 @@ using namespace wwiv::stl;
 using namespace wwiv::strings;
 
 // Local function prototypes
-int  compare_criteria(search_record * sr, uploadsrec * ur);
 bool lp_compare_strings(const char *raw, const char *formula);
 bool lp_compare_strings_wh(const char *raw, const char *formula, unsigned *pos, int size);
 int  lp_get_token(const char *formula, unsigned *pos);
@@ -117,7 +116,7 @@ int listfiles_plus_function(int type) {
   std::vector<std::string> menu_items;
   prep_menu_items(&menu_items);
 
-  std::vector<uploadsrec> file_recs(a()->user()->screen_lines() + 20);
+  std::vector<wwiv::sdk::files::FileRecord> file_recs(a()->user()->screen_lines() + 20);
   // File number and row (relative to first_file_pos()) of each file on the
   // current page.  Every file uses at least one row, so a page never holds more
   // than max_lines (< screen_lines) files; size these like file_recs.  The row
@@ -170,19 +169,18 @@ int listfiles_plus_function(int type) {
         if (a()->current_file_area()->number_of_files()) {
           changedir = 0;
           bool force_menu = false;
-          auto f = a()->current_file_area()->ReadFile(first_file + amount);
-          file_recs[matches] = f.u();
-          if (compare_criteria(&search_rec, &file_recs[matches])) {
+          file_recs[matches] = a()->current_file_area()->ReadFile(first_file + amount);
+          if (compare_criteria(&search_rec, file_recs[matches])) {
             int lines_left = max_lines - lines;
-            int needed = check_lines_needed(&file_recs[matches]);
+            int needed = check_lines_needed(file_recs[matches]);
             if (needed <= lines_left && matches + 1 < ssize(file_recs)) {
               if (!matches) {
                 printtitle_plus();
               }
               file_handle[matches] = first_file + amount;
               vert_pos[matches] = lines;
-              auto marked = a()->batch().contains_file(file_recs[matches].filename);
-              int lines_used = printinfo_plus(&file_recs[matches], file_handle[matches], marked,
+              auto marked = a()->batch().contains_file(file_recs[matches].filename());
+              int lines_used = printinfo_plus(file_recs[matches], file_handle[matches], marked,
                                               lines_left, &search_rec);
               if (lines_used > 1 && lines_used < lines_left) {
                 bout.nl();
@@ -284,14 +282,14 @@ int listfiles_plus_function(int type) {
                     break;
                   case 2:
                     if (sysop_mode) {
-                      do_batch_sysop_command(SYSOP_DELETE, file_recs[file_pos].filename);
+                      do_batch_sysop_command(SYSOP_DELETE, file_recs[file_pos].aligned_filename());
                       menu_done = true;
                       save_file_pos = file_pos = 0;
                       amount = lines = matches = 0;
                     } else {
 ADD_OR_REMOVE_BATCH:
-                      if (a()->batch().FindBatch(file_recs[file_pos].filename) > -1) {
-                        a()->batch().RemoveBatch(file_recs[file_pos].filename);
+                      if (a()->batch().FindBatch(file_recs[file_pos].aligned_filename()) > -1) {
+                        a()->batch().RemoveBatch(file_recs[file_pos].aligned_filename());
                         redraw = false;
                       }
                       else if (!ratio_ok() && !sysop_mode) {
@@ -304,24 +302,24 @@ ADD_OR_REMOVE_BATCH:
                         if (!(a()->dirs()[a()->current_user_dir().subnum].mask & mask_cdrom) && !sysop_mode) {
                           auto tf =
                               FilePath(a()->dirs()[a()->current_user_dir().subnum].path,
-                                             wwiv::sdk::files::unalign(file_recs[file_pos].filename));
+                                             file_recs[file_pos].unaligned_filename());
                           if (sysop_mode || !a()->sess().using_modem() || File::Exists(tf)) {
-                            lp_add_batch(file_recs[file_pos].filename, a()->current_user_dir().subnum,
-                                         file_recs[file_pos].numbytes);
+                            lp_add_batch(file_recs[file_pos].aligned_filename(),
+                                         a()->current_user_dir().subnum, file_recs[file_pos].numbytes());
                           } else if (lp_config.request_file) {
                             menu_done = true;
                             amount = lines = matches = 0;
-                            request_file(file_recs[file_pos].filename);
+                            request_file(file_recs[file_pos].aligned_filename());
                           }
                         } else {
-                          lp_add_batch(file_recs[file_pos].filename, a()->current_user_dir().subnum,
-                                       file_recs[file_pos].numbytes);
+                          lp_add_batch(file_recs[file_pos].aligned_filename(),
+                                       a()->current_user_dir().subnum, file_recs[file_pos].numbytes());
                         }
                       }
                       bout.goxy(1, first_file_pos() + vert_pos[file_pos]);
                       bout.printf(
                           "|%02d %c ", lp_config.tagged_color,
-                          a()->batch().contains_file(file_recs[file_pos].filename) ? '\xFE' : ' ');
+                          a()->batch().contains_file(file_recs[file_pos].filename()) ? '\xFE' : ' ');
                       undrawfile(vert_pos[file_pos], file_handle[file_pos]);
                       ++file_pos;
                       if (file_pos >= matches) {
@@ -333,12 +331,12 @@ ADD_OR_REMOVE_BATCH:
                     break;
                   case 3:
                     if (!sysop_mode) {
-                      show_fileinfo(&file_recs[file_pos]);
+                      show_fileinfo(file_recs[file_pos]);
                       menu_done = true;
                       save_file_pos = file_pos;
                       amount = lines = matches = 0;
                     } else {
-                      do_batch_sysop_command(SYSOP_RENAME, file_recs[file_pos].filename);
+                      do_batch_sysop_command(SYSOP_RENAME, file_recs[file_pos].aligned_filename());
                       menu_done = true;
                       save_file_pos = file_pos;
                       amount = lines = matches = 0;
@@ -347,12 +345,12 @@ ADD_OR_REMOVE_BATCH:
                     break;
                   case 4:
                     if (!sysop_mode) {
-                      view_file(file_recs[file_pos].filename);
+                      view_file(file_recs[file_pos].aligned_filename());
                       menu_done = true;
                       save_file_pos = file_pos;
                       amount = lines = matches = 0;
                     } else {
-                      do_batch_sysop_command(SYSOP_MOVE, file_recs[file_pos].filename);
+                      do_batch_sysop_command(SYSOP_MOVE, file_recs[file_pos].aligned_filename());
                       menu_done = true;
                       save_file_pos = file_pos = 0;
                       amount = lines = matches = 0;
@@ -378,25 +376,25 @@ ADD_OR_REMOVE_BATCH:
                           if (!(a()->dirs()[a()->current_user_dir().subnum].mask & mask_cdrom) && !sysop_mode) {
                             auto tf =
                                 FilePath(a()->dirs()[a()->current_user_dir().subnum].path,
-                                             wwiv::sdk::files::unalign(file_recs[file_pos].filename));
+                                             file_recs[file_pos].unaligned_filename());
                             if (sysop_mode || !a()->sess().using_modem() || File::Exists(tf)) {
-                              lp_add_batch(file_recs[file_pos].filename, a()->current_user_dir().subnum,
-                                           file_recs[file_pos].numbytes);
+                              lp_add_batch(file_recs[file_pos].aligned_filename(),
+                                           a()->current_user_dir().subnum, file_recs[file_pos].numbytes());
                             } else if (lp_config.request_file) {
                               menu_done = true;
                               amount = lines = matches = 0;
-                              request_file(file_recs[file_pos].filename);
+                              request_file(file_recs[file_pos].aligned_filename());
                             }
                           } else {
-                            lp_add_batch(file_recs[file_pos].filename, a()->current_user_dir().subnum,
-                                         file_recs[file_pos].numbytes);
+                            lp_add_batch(file_recs[file_pos].aligned_filename(),
+                                         a()->current_user_dir().subnum, file_recs[file_pos].numbytes());
                           }
-                          download_plus(file_recs[file_pos].filename);
+                          download_plus(file_recs[file_pos].aligned_filename());
                         }
                       }
                       dliscan();
                     } else if (!sysop_mode) {
-                      do_batch_sysop_command(SYSOP_MOVE, file_recs[file_pos].filename);
+                      do_batch_sysop_command(SYSOP_MOVE, file_recs[file_pos].aligned_filename());
                       menu_done = true;
                       save_file_pos = file_pos = 0;
                       amount = lines = matches = 0;
@@ -564,10 +562,10 @@ static constexpr char STR_NOT = '!';
 static constexpr char STR_OPEN_PAREN = '(';
 static constexpr char STR_CLOSE_PAREN = ')';
 
-int compare_criteria(search_record * sr, uploadsrec * ur) {
+int compare_criteria(search_record * sr, const wwiv::sdk::files::FileRecord& f) {
   // "        .   "
   if (sr->filemask != "        .   ") {
-    if (!wwiv::sdk::files::aligned_wildcard_match(sr->filemask, ur->filename)) {
+    if (!wwiv::sdk::files::aligned_wildcard_match(sr->filemask, f.aligned_filename())) {
       return 0;
     }
   }
@@ -575,7 +573,7 @@ int compare_criteria(search_record * sr, uploadsrec * ur) {
 
 
   if (sr->nscandate) {
-    if (ur->daten < sr->nscandate) {
+    if (f.daten() < sr->nscandate) {
       return 0;
     }
   }
@@ -592,8 +590,10 @@ int compare_criteria(search_record * sr, uploadsrec * ur) {
   // and one is located in the description and two is in the
   // extended description, then it will properly find the search
   std::string buff;
-  if (sr->search_extended && ur->mask & mask_extended) {
-    buff = a()->current_file_area()->ReadExtendedDescriptionAsString(ur->filename).value_or("");
+  if (sr->search_extended && f.has_extended_description()) {
+    buff = a()->current_file_area()
+               ->ReadExtendedDescriptionAsString(f.aligned_filename())
+               .value_or("");
   }
 
   if (buff.empty()) {
@@ -603,7 +603,7 @@ int compare_criteria(search_record * sr, uploadsrec * ur) {
 
   // tag the file name and description on to the end of the extended
   // description (if there is one)
-  buff += StrCat(" ", ur->filename, " ", ur->description);
+  buff += StrCat(" ", f.aligned_filename(), " ", f.description());
 
   if (lp_compare_strings(buff.c_str(), sr->search.c_str())) {
     return 1;

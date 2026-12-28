@@ -64,7 +64,11 @@ class RemoteSocketIO final : public RemoteIO {
 
   static bool Initialize();
 
-  RemoteSocketIO(SOCKET socket_handle, bool telnet);
+  // telnet: the other side speaks telnet, so it sends commands and doubles 0xFF
+  // bytes. False for SSH.
+  // send_telnet_options: open() sends the telnet options we want. False for
+  // wwivfsed, since the BBS already sent them.
+  RemoteSocketIO(SOCKET socket_handle, bool telnet, bool send_telnet_options = true);
   ~RemoteSocketIO() override;
 
   bool open() override;
@@ -88,6 +92,7 @@ class RemoteSocketIO final : public RemoteIO {
 
   void set_binary_mode(bool b) override;
   std::optional<ScreenPos> screen_position() override;
+  [[nodiscard]] bool can_probe_terminal() const override { return true; }
 
 private:
   void HandleTelnetIAC(unsigned char nCmd, unsigned char nParam);
@@ -101,6 +106,7 @@ private:
   std::atomic<bool> stop_;
   bool threads_started_{false};
   bool telnet_{true};
+  bool send_telnet_options_{true};
   bool skip_next_{false};
 };
 

@@ -74,6 +74,9 @@ std::optional<std::string> input_new_password(bool confirm, bool allow_cancel);
  * characters, and writes the user record.
  */
 bool save_current_user_password(const std::string& password);
+// Logon only: uses the measured screen size for this call, without asking
+// and without saving it to the user record.
+void use_detected_screensize_for_session();
 void input_ansistat();
 void input_callsign();
 void newuser();

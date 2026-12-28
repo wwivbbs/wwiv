@@ -683,6 +683,11 @@
         },
         {
             "cat": "System",
+            "cmd": "ShowImage",
+            "help": "<filename>\n\n  Shows a Sixel image (.six) to callers whose terminals support it. Does\n  nothing for other callers. The file is found like PrintFile finds files,\n  and the .six extension is optional."
+        },
+        {
+            "cat": "System",
             "cmd": "SystemInfo",
             "help": "View the system info"
         },
@@ -835,6 +840,11 @@
             "cat": "User",
             "cmd": "user:extra_color",
             "help": "Toggles Extra Colors"
+        },
+        {
+            "cat": "User",
+            "cmd": "user:fs_chat",
+            "help": "Toggles If multi-user chat uses the full screen"
         },
         {
             "cat": "User",

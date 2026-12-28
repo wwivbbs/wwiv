@@ -17,6 +17,25 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! The commands in multi-user chat are new, and all start with a slash: /join,
+  /list, /who, /msg, /reply, /me, /page, /lock and /unlock.  /help lists them.
+  Private messages are "/msg name text" instead of "/name text", and actions
+  are "/agree Rob" instead of "agree Rob".  /q leaves chat, and x no longer
+  does.  Get the new chat.msg from gfiles.zip.  C1, C2, etc. in chat.ini are
+  no longer used, since each person has their own color now.
++ Multi-user chat uses the full screen for callers with ANSI.  What people say
+  scrolls in the middle, and what you type stays in two rows at the bottom.
+  PgUp, PgDn and the up and down arrows go back and forward.  To have it line
+  by line as before, use H in the defaults menu (user:fs_chat in your own
+  menus).  Get the new defaults menu from menus.zip.
++ Multi-user chat can have up to 100 channels instead of 10.  Add CH11A, CH11B
+  and so on to chat.ini, and remove those you don't use.  Channels can have a
+  short name too, like CH1H = general, so that /join general works.
++ Each channel in multi-user chat keeps its last 200 lines.  You see the last
+  few when you enter it, and /history shows more.  HISTORY_LINES in chat.ini
+  changes how many are kept, and 0 turns it off.
+* Multi-user chat shows the time, your own lines, and what others say while
+  you're still typing.
 ! Every display file (gfiles, menu sets, and menus) can now have random
   versions and terminal-size versions, named
   <base>[.<n>][.c<cols>[x<lines>]].<ext>. For example logoff.ans,
@@ -41,6 +60,14 @@ What's New in WWIV 5.10.0 (2026)
   for aren't offered any more.
 - The built-in Xmodem (checksum) protocol, which wasn't offered, and the
   unused "error correcting" and "BiModem" protocol settings are gone.
++ A chat channel can be linked to a channel on an IRC server. wwivd makes
+  the connection, and everyone on the BBS shares its nickname. It's off
+  until you set it up in the new [IRC] section of chat.ini; copy that
+  section to your chat.ini if you're upgrading, then restart wwivd.
+  Callers are told when a channel is linked. Whispers, other channels and
+  secured channels aren't sent.
+* Messages between nodes, like the ones in chat, are shown in the order
+  they were sent.
 + Each protocol has its own exec mode, like chains. An external program
   can run in a socket mode (%Z), for example FDSZ under DOSBox-X through
   WWIVFOSS, next to native ones like sexyz (%h). Socket modes always run
@@ -199,6 +226,14 @@ What's New in WWIV 5.10.0 (2026)
 ! Linux: the SSH server now offers aes128-ctr/aes256-ctr, so current
   OpenSSH clients connect without enabling legacy CBC ciphers (-c aes128-cbc).
   Windows still uses cryptlib's prebuilt DLL, which only offers CBC.
+* File uploads over SSH no longer fail or get damaged when the file has
+  bytes with value 0 or 255, and bytes with value 255 are no longer sent
+  twice to SSH callers.
++ The BBS can be built with libssh in place of cryptlib for SSH (configure
+  with -DWWIV_SSH=libssh). cryptlib is still the default. SyncTERM 1.9
+  can log on to a libssh build without a saved password, which cryptlib
+  doesn't allow. A libssh build makes a new host key (wwiv_ssh.key), so
+  SSH clients will warn callers that the BBS's key has changed.
 ! Windows: NetFoss is no longer included with WWIV, since antivirus
   programs often flag it as malware (a false positive). If you use
   NetFoss doors, download NETF125.ZIP from the WWIV source tree (its
@@ -266,6 +301,27 @@ What's New in WWIV 5.10.0 (2026)
   limits as other mail: network and e-mail restrictions, the daily limit,
   and full or closed mailboxes. Carbon copies now follow mail forwarding
   too.
+* Fixed a hang when sending mail to more people than fit on one "Carbon
+  Copy:" line, with the recipients shown in the message.
+* Fixed the sysop's reader for all mail, which never ended after the oldest
+  mail, or after deleting mail whose attached file is not on record.
+* Deleting mail that you sent shows who it was sent to. It showed your own
+  name.
+* Fixed QWK downloads with the option to delete mail: mail that came in
+  during the download was deleted too, and so was all mail if the packet
+  was set to leave mail out.
+* QWK packets include multi-mail and mail with a verified source. Such mail
+  was left out, but still deleted. Mail that can't be read or saved to the
+  packet is no longer deleted either.
+* Replying to mail works on a BBS without networks. It said "Deleted
+  network."
+* Reading new mail at logon starts at the message picked from the list. The
+  number was ignored.
+* Purging mail in the mail reader deletes the attached files too.
+* The mail reader shows "Source Verified" again for mail that is marked so.
+* Answering mail with a form letter no longer tells the sender who read
+  mail that was sent to an anonymous user. It also finds form letters on
+  Linux, and a long gfiles path no longer crashes it.
 * Multi-mail can load mailing lists (*.mml in the data directory) again. It
   looked for the file without the .mml, so it never found one.
 * Multi-mail with "Show all recipients" lists all of them again. It showed
@@ -284,6 +340,8 @@ What's New in WWIV 5.10.0 (2026)
   reaches every node they're on, and it's no longer lost when they leave
   Defaults or change a setting from a menu. A user who is online can no
   longer be deleted there; logging off brought the record back (#1831).
+* Scanning all subs, or making a QWK packet, no longer leaves you in another
+  sub when that sub's file is in use.
 
 What's New in WWIV 5.9.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

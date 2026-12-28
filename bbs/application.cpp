@@ -246,8 +246,8 @@ void Application::CreateComm(unsigned int nHandle, unsigned int /* parent_pid*/,
                              CommunicationType type) {
   switch (type) {
   case CommunicationType::SSH: {
-#ifdef WWIV_HAS_SSH_CRYPTLIB
-    const auto key_fn = FilePath(config_->datadir(), "wwiv.key");
+#ifdef WWIV_HAS_SSH
+    const auto key_fn = FilePath(config_->datadir(), wwiv::bbs::Key::FILENAME);
     const File key_file(key_fn);
     const auto system_password = config()->system_password();
     wwiv::bbs::Key key(key_fn.string(), system_password);
@@ -322,6 +322,10 @@ bool Application::ReadCurrentUser() {
 
 bool Application::ReadCurrentUser(int user_number) {
   DCHECK_GE(user_number, 1);
+  if (user_number != last_read_user_number_) {
+    // A different user: don't carry over this call's screen size.
+    user()->clear_session_screen_size();
+  }
   if (!users()->readuser(user(), user_number)) {
     return false;
   }
@@ -1458,6 +1462,10 @@ void Application::frequent_init() {
   // Context Globals in Application
   set_extratimecall(seconds(0));
   ReadCurrentUser(1);
+  // The call is over. ReadCurrentUser() keeps the session screen size when it
+  // reloads the same user, so drop it here; otherwise user #1 would keep the
+  // previous call's screen size when user #1 calls again.
+  user()->clear_session_screen_size();
   sess().reset();
   bin.charbufferpointer_ = 0;
   received_short_message(false);

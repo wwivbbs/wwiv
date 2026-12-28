@@ -521,21 +521,64 @@ TEST_F(MsgApiNetTest, TwoNetworks_SentOnBoth) {
   EXPECT_EQ(a_packets.front().text().substr(2), b_packets.front().text().substr(2));
 }
 
-// AddMessage doesn't check a post's length: one longer than the BBS's
-// network limit is sent whole, where the BBS's send_net_post would cut it
-// short. See #1802.
-TEST_F(MsgApiNetTest, LongerThanNetworkLimit_SentWhole) {
+// A post that just fits is sent whole, and one a byte longer is refused, with
+// nothing saved or sent. See #1802.
+TEST_F(MsgApiNetTest, NetworkLimit) {
   auto area = CreateArea(net::network_type_t::wwivnet, 0);
+  EXPECT_TRUE(area->has_network_post_limit());
+  MessageAreaOptions o{};
+  o.send_post_to_network = true;
+  auto fits = NewPost(*area, "Title", "Rushfan");
+  fits.set_text("");
+  const std::string body(net::kMaxNetworkPostLength - area->network_post_length(fits, o), 'x');
+  auto too_long = NewPost(*area, "Title", "Rushfan");
+  too_long.set_text(body + "x");
+  EXPECT_FALSE(area->AddMessage(too_long, o));
+  EXPECT_EQ(0, area->number_of_messages());
+  EXPECT_EQ(0, packets_sent());
+
+  fits.set_text(body);
+  ASSERT_TRUE(area->AddMessage(fits, o));
+  const auto sent = packets();
+  ASSERT_EQ(1u, sent.size());
+  // The packet has the subtype and a NUL too.
+  EXPECT_EQ(net::kMaxNetworkPostLength + 5, +sent.front().nh.length);
+  EXPECT_TRUE(sent.front().text().ends_with(body));
+}
+
+// One held for validation would be sent later, so it's refused too.
+TEST_F(MsgApiNetTest, NetworkLimit_ValNet) {
+  auto area = CreateArea(net::network_type_t::wwivnet, anony_val_net);
   MessageAreaOptions o{};
   o.send_post_to_network = true;
   auto m = NewPost(*area, "Title", "");
-  const std::string body(net::kMaxNetworkPostLength, 'x');
+  m.set_text(std::string(net::kMaxNetworkPostLength, 'x'));
+  EXPECT_FALSE(area->AddMessage(m, o));
+  EXPECT_EQ(0, area->number_of_messages());
+  EXPECT_EQ(0, ssms_sent());
+}
+
+// A post that isn't being sent, such as one that came from a network, has no
+// limit.
+TEST_F(MsgApiNetTest, NetworkLimit_NotSent) {
+  auto area = CreateArea(net::network_type_t::wwivnet, 0);
+  auto m = NewPost(*area, "Title", "");
+  m.set_text(std::string(40000, 'x'));
+  EXPECT_TRUE(area->AddMessage(m, {}));
+}
+
+// Nor does one on an FTN network.
+TEST_F(MsgApiNetTest, NetworkLimit_Ftn) {
+  auto area = CreateArea(net::network_type_t::ftn, 0);
+  EXPECT_FALSE(area->has_network_post_limit());
+  MessageAreaOptions o{};
+  o.send_post_to_network = true;
+  auto m = NewPost(*area, "Title", "");
+  const std::string body(40000, 'x');
   m.set_text(body);
   ASSERT_TRUE(area->AddMessage(m, o));
-
   const auto sent = packets();
   ASSERT_EQ(1u, sent.size());
-  EXPECT_GT(+sent.front().nh.length, net::kMaxNetworkPostLength);
   EXPECT_TRUE(sent.front().text().ends_with(body));
 }
 
@@ -554,4 +597,70 @@ TEST_F(MsgApiNetTest, Ftn_FidoAddr) {
   const auto r2 = area->ReadMessage(2);
   ASSERT_TRUE(r2);
   EXPECT_EQ(std::string::npos, r2->text().string().find("FidoAddr"));
+}
+
+// Max Msgs 0 means no limit, not that every post is one too many.
+TEST_F(MsgApiTest, DeleteExcess_NoLimit) {
+  MessageApiOptions options;
+  options.overflow_strategy = OverflowStrategy::delete_all;
+  api = std::make_unique<WWIVMessageApi>(options, helper.config(), std::vector<net::Network>{},
+                                         new NullLastReadImpl());
+  subboard_t sub{};
+  sub.filename = "a1";
+  sub.storage_type = 2;
+  sub.maxmsgs = 0;
+  ASSERT_TRUE(api->Create(sub, -1));
+  auto area = api->Open(sub, -1);
+  for (const auto* title : {"One", "Two"}) {
+    auto m = CreateMessage(*area, 1, "From", title, "Text\r\n");
+    ASSERT_TRUE(area->AddMessage(m, {}));
+  }
+  EXPECT_EQ(2, area->number_of_messages());
+}
+
+// User 0 is everyone without a user number, so it can't identify a post.
+TEST_F(MsgApiTest, Exists_UserZero) {
+  subboard_t sub{};
+  sub.filename = "a1";
+  sub.storage_type = 2;
+  sub.maxmsgs = 50;
+  ASSERT_TRUE(api->Create(sub, -1));
+  auto area = api->Open(sub, -1);
+  for (const uint16_t user : {0, 1}) {
+    auto m = CreateMessage(*area, user, "From", "Title", "Text\r\n");
+    m.header().set_from_system(5);
+    ASSERT_TRUE(area->AddMessage(m, {}));
+    EXPECT_EQ(user != 0, area->Exists(m.header().daten(), "Title", 5, user));
+  }
+}
+
+TEST_F(MsgApiTest, SeveralPosts) {
+  subboard_t sub{};
+  sub.filename = "a1";
+  sub.storage_type = 2;
+  sub.maxmsgs = 50;
+  ASSERT_TRUE(api->Create(sub, -1));
+  auto area = api->Open(sub, -1);
+  for (const auto* title : {"1", "2", "3", "4", "5"}) {
+    auto m = CreateMessage(*area, 1, "From", title, "Text\r\n");
+    ASSERT_TRUE(area->AddMessage(m, {}));
+  }
+
+  // Searching forward finds the post, not just the next one.
+  auto four = area->ReadMessage(4);
+  ASSERT_TRUE(four);
+  auto n = 1;
+  EXPECT_TRUE(area->ResyncMessage(n, *four));
+  EXPECT_EQ(4, n);
+
+  // There's nothing past the end.
+  EXPECT_FALSE(area->ReadMessage(6));
+  EXPECT_FALSE(area->ReadMessageHeader(6));
+
+  // The last post's record stays in the file when it's deleted.
+  const auto five = area->ReadMessageHeader(5);
+  ASSERT_TRUE(five);
+  EXPECT_TRUE(area->Exists(five->daten(), "5", 0, 1));
+  ASSERT_TRUE(area->DeleteMessage(5));
+  EXPECT_FALSE(area->Exists(five->daten(), "5", 0, 1));
 }

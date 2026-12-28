@@ -153,6 +153,19 @@ void RegisterWwivIo(wwivbasic::Interpreter& interp, const WwivBindings& b) {
     return Value();
   });
 
+  // SHOWIMAGE(name) shows the Sixel image name (a .six file, found like
+  // PRINTFILE finds files) if the caller's terminal can draw it. Returns
+  // whether it was shown.
+  m.native_functionl("SHOWIMAGE", [b](const Args& args) {
+    if (args.size() != 1) {
+      throw BasicError(fmt::format("SHOWIMAGE: expected 1 argument(s), got {}", args.size()));
+    }
+    return Value(b.out.show_image(wwivbasic::from_value<std::string>(args[0])));
+  });
+
+  // SIXEL() is true if the caller's terminal can draw Sixel images.
+  m.native_function("SIXEL", [b]() { return Value(b.out.sess().sixel_enabled()); });
+
   // GETS([max_length]) reads a line of at most max_length characters. With no
   // length (or one that isn't positive) it reads nothing and returns "".
   m.native_functionl("GETS", [b](const Args& args) {

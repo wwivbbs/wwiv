@@ -18,13 +18,13 @@
 #ifndef INCLUDED_BBS_TAG_H
 #define INCLUDED_BBS_TAG_H
 
-#include "sdk/vardec.h"
+#include "sdk/files/file_record.h"
 #include <cstdint>
 
 // Holds information about tagged files.
 struct tagrec_t {
   // file information
-  uploadsrec u;
+  wwiv::sdk::files::FileRecord file;
   // directory number
   int16_t directory;
   // directory mask

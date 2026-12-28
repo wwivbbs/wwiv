@@ -260,6 +260,9 @@ public:
   bool checka(bool* abort);
   bool checka(bool* abort, bool* next);
 
+  /** Is the caller typing a line that has text in it now? */
+  [[nodiscard]] bool has_typed() const noexcept { return has_typed_; }
+
   // Used for macros.  TODO: Make this private
   int charbufferpointer_{0};
   char charbuffer[255]{};
@@ -286,6 +289,7 @@ private:
   // Set when a remote 0x08 (BS) is received. Used to treat a later 0x7F as
   // Delete on ANSI-BBS terminals such as SyncTERM (see translate_cbackspace).
   bool remote_sent_bs_{false};
+  bool has_typed_{false};
 
   std::chrono::duration<double> non_sysop_key_timeout_ = std::chrono::minutes(3);
   std::chrono::duration<double> default_key_timeout_ = std::chrono::minutes(3);

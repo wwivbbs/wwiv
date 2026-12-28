@@ -581,7 +581,8 @@ struct messagerec {
 struct source_verified_message_t {
   // network number for the message
   uint8_t net_number;
-  // Type for a verified message. (same as minor type)
+  // Type for a verified message: net_header_rec.method, which is 1 for the NC and 256 + the group
+  // number for a GC.
   uint16_t source_verified_type;
 };
 
@@ -811,6 +812,7 @@ struct usersubrec {
 #define sysstatus_auto_quote 0x00020000
 #define sysstatus_24hr_clock 0x00040000
 #define sysstatus_msg_priority 0x00080000
+#define sysstatus_chat_line_mode 0x00200000
 
 // slrec.ability
 #define ability_post_anony 0x0001
@@ -980,6 +982,9 @@ constexpr uint32_t EFLAG_UNIX_SOCK = 0x8000;
 // so carrier and DTR travel in-band in the socket data, and WWIV sends
 // heartbeats (see bbs/wwivfoss_inband.h).
 constexpr uint32_t EFLAG_WWIVFOSS = 0x10000;
+// Don't create the door dropfiles (chain.txt, door.sys, and the others)
+// before running the program.
+constexpr uint32_t EFLAG_NO_DROPFILE = 0x20000;
 // The flags that say how a program reaches the caller (a chain or protocol exec mode).
 constexpr uint32_t EFLAG_CONNECTION_MASK = EFLAG_COMIO | EFLAG_SYNC_FOSSIL | EFLAG_NETFOSS |
                                            EFLAG_STDIO | EFLAG_LISTEN_SOCK | EFLAG_UNIX_SOCK |

@@ -199,9 +199,9 @@ ScriptFile to_script_file(const ScriptFileArea& a, const sdk::files::directory_t
   s.name = f.unaligned_filename();
   s.description = f.description();
   s.uploaded_by = f.uploaded_by();
-  s.date = f.u().daten;
+  s.date = f.daten();
   s.size = f.numbytes();
-  s.downloads = f.u().numdloads;
+  s.downloads = f.downloads();
   s.has_extended = f.has_extended_description();
   s.cdrom = (dir.mask & mask_cdrom) != 0;
   return s;

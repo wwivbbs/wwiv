@@ -33,6 +33,7 @@
 #include "bbs/utility.h"
 #include "bbs/xferovl1.h"
 #include "common/datetime.h"
+#include "common/image_preview.h"
 #include "common/input.h"
 #include "common/output.h"
 #include "core/numbers.h"
@@ -43,11 +44,12 @@
 #include "sdk/config.h"
 #include "sdk/files/arc.h"
 #include "sdk/files/files.h"
+#include <algorithm>
 
 #include <string>
 #include <vector>
 
-using wwiv::sdk::files::FileName;
+using wwiv::sdk::files::FileRecord;
 using namespace wwiv::common;
 using namespace wwiv::core;
 using namespace wwiv::stl;
@@ -59,7 +61,7 @@ daten_t this_date;
 /**
  * returns true if everything is ok, false if the file
  */
-bool check_ul_event(int directory_num, uploadsrec * u) {
+bool check_ul_event(int directory_num, const FileRecord& f) {
   if (a()->upload_cmd.empty()) {
     return true;
   }
@@ -67,13 +69,14 @@ bool check_ul_event(int directory_num, uploadsrec * u) {
   const auto& d = a()->dirs()[directory_num];
   const auto dir_path = File::absolute(a()->bbspath(), d.path);
   wwiv::bbs::CommandLine cl(a()->upload_cmd);
-  cl.args(create_chain_file(), dir_path.string(), FileName(u->filename).unaligned_filename(),
+  cl.args(create_chain_file(), dir_path.string(), f.unaligned_filename(),
           comport);
   ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_ULCHK));
 
-  if (const auto file = FilePath(dir_path, FileName(u->filename)); !File::Exists(file)) {
-    sysoplog(fmt::format("File \"{}\" to {} deleted by UL event.", u->filename, a()->dirs()[directory_num].name));
-    bout.print("{} was deleted by the upload event.\r\n", u->filename);
+  if (const auto file = FilePath(dir_path, f); !File::Exists(file)) {
+    sysoplog(fmt::format("File \"{}\" to {} deleted by UL event.", f.aligned_filename(),
+                         d.name));
+    bout.print("{} was deleted by the upload event.\r\n", f.aligned_filename());
     return false;
   }
   return true;
@@ -124,6 +127,58 @@ void print_devices() {
 }
 
 
+namespace {
+
+// Shows an image file from a transfer area to the caller as Sixel, for (V)iew
+// in ListPlus, (V)iew in the full screen file listing, and (L)ist archive.
+// Returns true if the file was an image and was handled here.
+bool view_image_file(const std::filesystem::path& path) {
+  const auto type = wwiv::common::PreviewImageType(path);
+  if (type == wwiv::common::preview_image_type_t::none || !File::Exists(path)) {
+    return false;
+  }
+  const auto name = path.filename().string();
+  bout.cls();
+  if (!a()->sess().sixel_enabled()) {
+    bout.print("\r\nSixel graphics required to view image files ({}).\r\n", name);
+  } else {
+    auto shown = false;
+    if (type == wwiv::common::preview_image_type_t::sixel) {
+      // Only a valid Sixel stream of a reasonable size is sent on.
+      if (const auto data = wwiv::common::ReadAndValidateSixelFile(path)) {
+        shown = bout.print_sixel_data(data.value(), name);
+      }
+    } else if (const auto image = wwiv::common::DecodeImageFile(path)) {
+      // Fit the image to the caller's screen, leaving two lines for the pause
+      // prompt. Use the terminal's character cell size when it reported one.
+      // EncodeImageAsSixel() also caps the size at 1920x1080.
+      const auto& caps = a()->sess().terminal_caps();
+      const int cell_w = std::clamp(caps.cell_width_px > 0 ? caps.cell_width_px : 10, 1, 32);
+      const int cell_h = std::clamp(caps.cell_height_px > 0 ? caps.cell_height_px : 20, 1, 64);
+      const int cols = std::clamp(a()->user()->screen_width(), 1, 255);
+      const int lines = std::clamp(a()->user()->screen_lines() - 2, 1, 255);
+      const auto sixel =
+          wwiv::common::EncodeImageAsSixel(image.value(), cols * cell_w, lines * cell_h);
+      if (!sixel.empty()) {
+        shown = bout.print_sixel_data(sixel, name);
+      }
+    }
+    if (!shown) {
+      bout.print("\r\nUnable to display image: {}\r\n", name);
+    }
+  }
+  // Let the caller look before the next screen replaces this one. ListPlus
+  // (V)iew and the full screen listing's (V)iew call pausescr() after
+  // list_arc_out(), and that one is skipped so the caller isn't paused twice.
+  // (L)ist archive doesn't pause afterwards, so this is its only pause.
+  bout.nl();
+  bout.pausescr();
+  a()->sess().sixel_pause_pending(true);
+  return true;
+}
+
+} // namespace
+
 int list_arc_out(const std::string& file_name, const std::string& dir) {
   std::string name_to_delete;
 
@@ -135,6 +190,12 @@ int list_arc_out(const std::string& file_name, const std::string& dir) {
     }
   }
   const auto full_pathname = FilePath(dir, file_name);
+  if (okfn(file_name) && view_image_file(full_pathname)) {
+    if (!name_to_delete.empty()) {
+      File::Remove(name_to_delete);
+    }
+    return 0;
+  }
   auto opt_cmd = get_arc_cmd(full_pathname.string(), arc_command_type_t::list, "");
   if (!okfn(file_name)) {
     opt_cmd.reset();
@@ -227,33 +288,32 @@ std::string aligns(const std::string& file_name) {
   return wwiv::sdk::files::align(file_name);
 }
 
-void printinfo(uploadsrec* u, bool *abort) {
+void printinfo(const FileRecord& f, bool *abort) {
   bool next;
 
   {
     tagrec_t t{};
-    t.u = *u;
+    t.file = f;
     const auto subnum = a()->current_user_dir().subnum;
     t.directory = subnum;
     t.dir_mask = a()->dirs()[subnum].mask;
     a()->filelist.emplace_back(t);
-    const FileName fn(u->filename);
-    const auto s = fmt::format("\r|#{}{:<2} |#1{} ", a()->batch().contains_file(u->filename) ? 6 : 0,
-                               size_int(a()->filelist), fn.aligned_filename());
+    const auto s = fmt::format("\r|#{}{:<2} |#1{} ", a()->batch().contains_file(f.filename()) ? 6 : 0,
+                               size_int(a()->filelist), f.aligned_filename());
     bout.outstr(s, abort, &next);
   }
 
-  auto size = humanize(u->numbytes);
+  auto size = humanize(f.numbytes());
 
   if (const auto& dir = a()->dirs()[a()->udir[a()->current_user_dir_num()].subnum];
       !(dir.mask & mask_cdrom)) {
     if (const auto dir_path = File::absolute(a()->bbspath(), dir.path);
-        !File::Exists(FilePath(dir_path, FileName(u->filename)))) {
+        !File::Exists(FilePath(dir_path, f))) {
       size = "N/A";
     }
   }
-  const auto desc = trim_to_size_ignore_colors(u->description, a()->user()->screen_width() - 28);
-  const auto s = fmt::format("|#2{:>5} {:>4} |#1{}", size, u->numdloads, desc);
+  const auto desc = trim_to_size_ignore_colors(f.description(), a()->user()->screen_width() - 28);
+  const auto s = fmt::format("|#2{:>5} {:>4} |#1{}", size, f.downloads(), desc);
   bout.bpla(s, abort);
 
   if (*abort) {
@@ -322,7 +382,7 @@ void listfiles() {
         need_title = false;
       }
 
-      printinfo(&f.u(), &abort);
+      printinfo(f, &abort);
 
       // Moved to here from bputch.cpp
       if (bout.lines_listed() >= a()->sess().num_screen_lines() - 3) {
@@ -356,7 +416,7 @@ void nscandir(uint16_t nDirNum, bool& need_title, bool *abort) {
     for (auto i = 1; i <= a()->current_file_area()->number_of_files() && !*abort && !a()->sess().hangup();
          i++) {
       a()->CheckForHangup();
-      if (auto f = area->ReadFile(i); f.u().daten >= a()->sess().nscandate()) {
+      if (auto f = area->ReadFile(i); f.daten() >= a()->sess().nscandate()) {
         if (need_title) {
           if (bout.lines_listed() >= a()->sess().num_screen_lines() - 7 && !a()->filelist.empty()) {
             tag_files(need_title);
@@ -367,7 +427,7 @@ void nscandir(uint16_t nDirNum, bool& need_title, bool *abort) {
           }
         }
 
-        printinfo(&f.u(), abort);
+        printinfo(f, abort);
       } else if (bin.bkbhit()) {
         bin.checka(abort);
       }
@@ -528,7 +588,7 @@ void searchall() {
               need_title = false;
             }
           }
-          printinfo(&f.u(), &abort);
+          printinfo(f, &abort);
         } else if (bin.bkbhit()) {
           bin.checka(&abort);
         }
@@ -558,22 +618,22 @@ static long xfer_time_in_seconds(long b) {
   return (b + 127) * 10 / a()->modem_speed_;
 }
 
-int printfileinfo(const uploadsrec* u, const wwiv::sdk::files::directory_t& dir) {
-  const auto d = xfer_time_in_seconds(u->numbytes);
-  bout.print("|#9Filename:    |#2{}\r\n", FileName(u->filename).unaligned_filename());
-  bout.print("|#9Description: |#2{}\r\n", u->description);
-  bout.print("|#9File size:   |#2{}\r\n", humanize(u->numbytes));
+int printfileinfo(const FileRecord& f, const wwiv::sdk::files::directory_t& dir) {
+  const auto d = xfer_time_in_seconds(f.numbytes());
+  bout.print("|#9Filename:    |#2{}\r\n", f.unaligned_filename());
+  bout.print("|#9Description: |#2{}\r\n", f.description());
+  bout.print("|#9File size:   |#2{}\r\n", humanize(f.numbytes()));
   bout.print("|#9Apprx. time: |#2{}\r\n", ctim(d));
-  bout.print("|#9Uploaded on: |#2{}\r\n", u->date);
-  if (u->actualdate[2] == '/' && u->actualdate[5] == '/') {
-    bout.print("|#9File date:  |#2 {}\r\n", u->actualdate);
+  bout.print("|#9Uploaded on: |#2{}\r\n", f.upload_date());
+  if (f.has_actual_date()) {
+    bout.print("|#9File date:  |#2 {}\r\n", f.actual_date());
   }
-  bout.print("|#9Uploaded by: |#2{}\r\n", u->upby);
-  bout.print("|#9Times D/L'd: |#2{}\r\n", u->numdloads);
+  bout.print("|#9Uploaded by: |#2{}\r\n", f.uploaded_by());
+  bout.print("|#9Times D/L'd: |#2{}\r\n", f.downloads());
   bout.nl();
-  if (u->mask & mask_extended) {
+  if (f.has_extended_description()) {
     bout.outstr("|#9Extended Description: \r\n");
-    print_extended(u->filename, 255, -1, wwiv::sdk::Color::YELLOW, nullptr);
+    print_extended(f.aligned_filename(), 255, -1, wwiv::sdk::Color::YELLOW, nullptr);
 
   }
 
@@ -582,7 +642,7 @@ int printfileinfo(const uploadsrec* u, const wwiv::sdk::files::directory_t& dir)
     bout.outstr("|#3CD ROM DRIVE\r\n");
   } else {
     if (const auto dir_path = File::absolute(a()->bbspath(), dir.path);
-        !File::Exists(FilePath(dir_path, FileName(u->filename)))) {
+        !File::Exists(FilePath(dir_path, f))) {
       bout.outstr("\r\n-=>FILE NOT THERE<=-\r\n\n");
       return -1;
     }
@@ -598,7 +658,7 @@ void remlist(const std::string& file_name) {
     return;
   }
   for (auto b = a()->filelist.begin(); b != a()->filelist.end(); ++b) {
-    if (const auto list_fn = aligns(b->u.filename); fn == list_fn) {
+    if (const auto list_fn = b->file.aligned_filename(); fn == list_fn) {
       a()->filelist.erase(b);
       return;
     }

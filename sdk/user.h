@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -116,12 +117,16 @@ class User final {
   static constexpr int autoQuote                  = 0x00020000;
   static constexpr int twentyFourHourClock        = 0x00040000;
   static constexpr int msgPriority                = 0x00080000;  // not used?
+  static constexpr int chatLineMode               = 0x00200000;  // 0x00100000 was save_sub in 4.31
 
   //
   // Data
   //
   struct userrec data{};
   int user_number_{-1};
+  // Screen size for this call only, not saved. See screen_width().
+  std::optional<int> session_screen_width_;
+  std::optional<int> session_screen_lines_;
 
   //
   // Member Functions
@@ -229,6 +234,8 @@ class User final {
   [[nodiscard]] bool auto_quote() const {
     return has_flag(autoQuote);
   }
+  /** Does the user want multi-user chat to be full screen? It also needs ANSI. */
+  [[nodiscard]] bool full_screen_chat() const { return !has_flag(chatLineMode); }
   [[nodiscard]] bool twentyfour_clock() const {
     return has_flag(twentyFourHourClock);
   }
@@ -542,19 +549,86 @@ class User final {
     data.defed = static_cast<uint8_t>(n);
   }
 
+  // Limits for set_session_screen_size(): the minimums that
+  // Input::screen_size() accepts, and the largest size a uint8_t can hold.
+  static constexpr int kMinSessionScreenWidth = 20;
+  static constexpr int kMinSessionScreenLines = 10;
+  static constexpr int kMaxSessionScreenSize = 255;
+
+  // screen_width() and screen_lines() return the size for this call: the
+  // session size if one was set at logon, otherwise the saved size. Only the
+  // saved size is written to user.lst, since writeuser writes `data`. Setting
+  // either one (defaults menu, new user) saves it and drops the session size.
   [[nodiscard]] int screen_width() const {
-    return data.screenchars == 0 ? 80 : data.screenchars;
+    if (session_screen_width_) {
+      return *session_screen_width_;
+    }
+    return saved_screen_width();
   }
   void screen_width(int n) {
     data.screenchars = static_cast<uint8_t>(n);
+    clear_session_screen_size();
   }
 
   [[nodiscard]] int screen_lines() const {
-    return data.screenlines == 0 ? 25 : data.screenlines;
+    if (session_screen_lines_) {
+      return *session_screen_lines_;
+    }
+    return saved_screen_lines();
   }
   void screen_lines(int n) {
     data.screenlines = static_cast<uint8_t>(n);
+    clear_session_screen_size();
   }
+
+  /** The screen width saved in the user record. */
+  [[nodiscard]] int saved_screen_width() const {
+    return data.screenchars == 0 ? 80 : data.screenchars;
+  }
+  /** The screen height saved in the user record. */
+  [[nodiscard]] int saved_screen_lines() const {
+    return data.screenlines == 0 ? 25 : data.screenlines;
+  }
+
+  /**
+   * Uses this screen size for the rest of this call only. It isn't saved to
+   * the user record.
+   */
+  void set_session_screen_size(int width, int lines) {
+    // Ignore sizes the saved record can't hold, or that are too small to use,
+    // so screen_width() and screen_lines() never return 0.
+    if (width < kMinSessionScreenWidth || width > kMaxSessionScreenSize ||
+        lines < kMinSessionScreenLines || lines > kMaxSessionScreenSize) {
+      return;
+    }
+    session_screen_width_ = width;
+    session_screen_lines_ = lines;
+  }
+  void clear_session_screen_size() {
+    session_screen_width_.reset();
+    session_screen_lines_.reset();
+  }
+
+  /**
+   * Temporarily changes the width returned by screen_width(), for as long as
+   * this object exists, without changing the saved width, the session size, or
+   * screen_lines(). Use this instead of screen_width(n) to narrow the screen
+   * for a while, since screen_width(n) saves n and drops the session size.
+   */
+  class ScopedScreenWidth final {
+  public:
+    ScopedScreenWidth(User& user, int width)
+        : user_(user), session_screen_width_(user.session_screen_width_) {
+      user_.session_screen_width_ = width;
+    }
+    ~ScopedScreenWidth() { user_.session_screen_width_ = session_screen_width_; }
+    ScopedScreenWidth(const ScopedScreenWidth&) = delete;
+    ScopedScreenWidth& operator=(const ScopedScreenWidth&) = delete;
+
+  private:
+    User& user_;
+    std::optional<int> session_screen_width_;
+  };
 
   [[nodiscard]] int GetNumExtended() const {
     return data.num_extended;

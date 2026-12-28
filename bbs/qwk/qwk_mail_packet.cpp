@@ -179,8 +179,9 @@ void build_qwk_packet() {
 
   qwk_info.abort = false;
 
+  MailList mail;
   if (!a()->user()->data.qwk_dont_scan_mail && !qwk_info.abort) {
-    qwk_gather_email(&qwk_info);
+    mail = qwk_gather_email(&qwk_info);
   }
 
   bin.checka(&qwk_info.abort);
@@ -245,7 +246,8 @@ void build_qwk_packet() {
     }
   }
   if (a()->user()->data.qwk_delete_mail && !qwk_info.abort) {
-    qwk_remove_email();  // Delete email
+    // Only what is in the packet. Other mail may have come in since.
+    qwk_remove_email(mail);
   }
 
   if (save_conf) {
@@ -269,6 +271,7 @@ void qwk_gather_sub(uint16_t bn, qwk_state* qwk_info) {
   if (!sd || sd > qscnptrx) {
     const auto os = a()->current_user_sub_num();
     a()->set_current_user_sub_num(bn);
+    auto restore_sub = finally([=] { a()->set_current_user_sub_num(os); });
     int i;
 
     // Get total amount of messages in base
@@ -320,7 +323,6 @@ void qwk_gather_sub(uint16_t bn, qwk_state* qwk_info) {
 
     const auto status = a()->status_manager()->get_status();
     a()->sess().qsc_p[a()->sess().GetCurrentReadMessageArea()] = status->qscanptr() - 1;
-    a()->set_current_user_sub_num(os);
   } 
   bout.ansic(0);
 }
@@ -489,10 +491,10 @@ static void qwk_remove_null(char *memory, int size) {
   }
 }
 
-void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
+bool put_in_qwk(postrec* m1, const char* fn, int msgnum, qwk_state* qwk_info) {
   if (m1->status & (status_unvalidated | status_delete)) {
     if (!lcs()) {
-      return;
+      return false;
     }
   }
   memset(&qwk_info->qwk_rec, ' ', sizeof(qwk_info->qwk_rec));
@@ -501,14 +503,14 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
   if (!o) {
     bout.outstr("File not found.");
     bout.nl();
-    return;
+    return false;
   }
   auto& m = o.value();
   int cur = 0;
   auto len = m.message_text.length();
   if (len <= 0) {
     std::cout << "we have no text for this message." << std::endl;
-    return;
+    return false;
   }
   auto ss = m.message_text;
   auto n = m.from_user_name;
@@ -568,6 +570,7 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
     qwk_info->abort = true; // Must be out of disk space
     bout.outstr("Write error");
     bout.pausescr();
+    return false;
   }
 
   // Save Qwk NDX
@@ -596,6 +599,7 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
   // Setup next NDX position
   qwk_info->qwk_rec_pos += static_cast<uint16_t>(amount_blocks);
 
+  auto ok = true;
   int cur_block = 2;
   while (cur_block <= amount_blocks && !a()->sess().hangup()) {
     size_t this_pos;
@@ -607,13 +611,19 @@ void put_in_qwk(postrec *m1, const char *fn, int msgnum, qwk_state *qwk_info) {
       memmove(&qwk_info->qwk_rec, ss.data() + cur + this_pos, size);
     }
     // Save this block
-    qwk_info->file->Write(&qwk_info->qwk_rec);
+    if (!qwk_info->file->Write(&qwk_info->qwk_rec)) {
+      qwk_info->abort = true;
+      ok = false;
+      break;
+    }
 
     this_pos += sizeof(qwk_info->qwk_rec);
     ++cur_block;
   }
   // Global variable on total amount of records saved
   ++qwk_info->qwk_rec_num;
+  // A hangup leaves the message incomplete.
+  return ok && cur_block > amount_blocks;
 }
 
 static void qwk_send_file(const std::string& fn, bool *sent, bool *abort) {
@@ -701,7 +711,7 @@ void finish_qwk(qwk_state *qwk_info) {
     wwiv::bbs::CommandLine cl(add_cmd);
     cl.args(quote_arg_for_command(add_cmd, 1, parem1.string()),
             quote_arg_for_command(add_cmd, 2, parem2.string()));
-    ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_ARCH_A));
+    ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_ARCH_A) | EFLAG_NO_DROPFILE);
 
     qwk_file_to_send = FilePath(a()->sess().dirs().qwk_directory(), qwkname).string();
 
