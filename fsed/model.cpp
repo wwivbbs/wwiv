@@ -690,6 +690,18 @@ bool FsedModel::cursor_doc_end() {
   return true;
 }
 
+bool FsedModel::cursor_to(int line, int x) {
+  if (lines_.empty()) {
+    return true;
+  }
+  const auto previous_line = curli;
+  curli = std::clamp(line, 0, wwiv::stl::size_int(lines_) - 1);
+  const auto right_max = std::min<int>(max_line_len(), wwiv::stl::size_int(curline()));
+  cx = std::clamp(x, 0, right_max);
+  settle_cursor(previous_line);
+  return true;
+}
+
 // Toggles the internal state if the editor is in INSERT or OVERWRITE mode. This
 // matters on add, bs, and del
 
