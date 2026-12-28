@@ -257,6 +257,9 @@ ListBoxResult ListBox::RunDialogInner() {
     case 27: // ESCAPE_KEY
       return ListBoxResult{ListBoxResultType::NO_SELECTION, 0, 0, 0};
     case '/': {  // Filter
+      if (hotkeys_.find('/') != std::string::npos) {
+        return ListBoxResult{ListBoxResultType::HOTKEY, selected_, '/', 0};
+      }
       selected_ = 0;
       window_top_ = window_top_min_;
       window_->PutsXY(1, window_top_, "Enter Mask: ");

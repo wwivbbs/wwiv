@@ -18,27 +18,15 @@
 #ifndef INCLUDED_BBS_SUBREQ_H
 #define INCLUDED_BBS_SUBREQ_H
 
-#include <cstdint>
-#include <optional>
-#include <string>
+#include "sdk/net/subs_lst.h"
 
-constexpr int OPTION_AUTO = 0x0001;
-constexpr int OPTION_NO_TAG = 0x0002;
-constexpr int OPTION_GATED = 0x0004;
-constexpr int OPTION_NETVAL = 0x0008;
-constexpr int OPTION_ANSI = 0x0010;
-
-/** A sub in a network's subs.lst: "type host options description". */
-struct subs_lst_entry_t {
-  std::string stype;
-  int16_t host{0};
-  // OPTION_* flags
-  int options{0};
-  std::string description;
-};
-
-/** Parses a line of subs.lst. Returns nullopt if it isn't a sub. */
-std::optional<subs_lst_entry_t> parse_subs_lst_line(const std::string& line);
+using wwiv::sdk::net::OPTION_ANSI;
+using wwiv::sdk::net::OPTION_AUTO;
+using wwiv::sdk::net::OPTION_GATED;
+using wwiv::sdk::net::OPTION_NETVAL;
+using wwiv::sdk::net::OPTION_NO_TAG;
+using wwiv::sdk::net::parse_subs_lst_line;
+using wwiv::sdk::net::subs_lst_entry_t;
 
 void sub_xtr_del(int n, int nn, int f);
 /**

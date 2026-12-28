@@ -33,6 +33,8 @@
 #include "sdk/filenames.h"
 #include "sdk/subxtr.h"
 #include "sdk/net/networks.h"
+#include "sdk/net/packets.h"
+#include "sdk/net/sub_subscribe.h"
 #include "sdk/net/subscribers.h"
 
 #include <algorithm>
@@ -84,23 +86,8 @@ static bool display_sub_categories(const Network& net) {
 
 static void sub_req(uint16_t main_type, int tosys, const std::string& stype,
                     const Network& net) {
-  net_header_rec nh{};
-
-  nh.tosys = static_cast<uint16_t>(tosys);
-  nh.touser = 1;
-  nh.fromsys = net.sysnum;
-  nh.fromuser = 1;
-  nh.main_type = main_type;
-  // always use 0 since we use the "stype" field
-  nh.minor_type = 0;
-  nh.list_len = 0;
-  nh.daten = daten_t_now();
-  nh.method = 0;
-  // This is an alphanumeric sub type.
-  auto text = stype;
-  text.push_back(0);
-  nh.length = size_as<uint32_t>(text);
-  send_net(&nh, {}, text, "");
+  auto packet = make_sub_request_packet(main_type, tosys, stype, net);
+  send_net(&packet.nh, {}, packet.text(), "");
 
   bout.nl();
   if (main_type == main_type_sub_add_req) {
@@ -111,94 +98,29 @@ static void sub_req(uint16_t main_type, int tosys, const std::string& stype,
   bout.pausescr();
 }
 
-std::optional<subs_lst_entry_t> parse_subs_lst_line(const std::string& line) {
-  if (line.empty() || static_cast<unsigned char>(line.front()) <= ' ') {
-    return std::nullopt;
-  }
-  constexpr std::string_view blank = " \t";
-  const std::string_view s{line};
-  const auto type_end = s.find_first_of(blank);
-  const auto host_start = s.find_first_not_of(blank, type_end);
-  if (host_start == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto host_end = s.find_first_of(blank, host_start);
-  if (host_end == std::string_view::npos || host_end + 1 == s.size()) {
-    return std::nullopt;
-  }
-
-  subs_lst_entry_t e{};
-  e.stype = s.substr(0, type_end);
-  e.host = to_number<int16_t>(std::string(s.substr(host_start, host_end - host_start)));
-
-  auto rest = s.substr(host_end + 1);
-  const auto skip_blanks = [&] {
-    const auto n = std::min(rest.find_first_not_of(blank), rest.size());
-    rest.remove_prefix(n);
-    return n;
-  };
-  // With 4 or more blanks here the options column is empty.
-  if (skip_blanks() < 4) {
-    const auto options = rest.substr(0, rest.find_first_of(blank));
-    for (const auto c : options) {
-      switch (c) {
-      case 'T':
-        e.options |= OPTION_NO_TAG;
-        break;
-      case 'R':
-        e.options |= OPTION_AUTO;
-        break;
-      case 'G':
-        e.options |= OPTION_GATED;
-        break;
-      case 'N':
-        e.options |= OPTION_NETVAL;
-        break;
-      case 'A':
-        e.options |= OPTION_ANSI;
-        break;
-      default:
-        break;
-      }
-    }
-    rest.remove_prefix(options.size());
-    skip_blanks();
-  }
-  e.description = rest;
-  return e;
-}
-
 // Finds the entry for the sub type in the subs.lst files of net. If host is 0,
 // asks if each one found is the right one, otherwise it has to be for host.
 static std::optional<subs_lst_entry_t> find_hostfor(const Network& net, const std::string& type,
                                                     int16_t host) {
-  for (auto i = 0; i < 256; i++) {
-    const std::string name = i ? StrCat(SUBS_NOEXT, ".", i) : SUBS_LST;
-    TextFile file(FilePath(net.dir, name), "r");
-    if (!file) {
-      return std::nullopt;
+  const auto list = load_subs_lst(net.dir);
+  for (const auto& entry : list.entries) {
+    if (!iequals(entry.stype, type)) {
+      continue;
     }
-    std::string line;
-    while (file.ReadLine(&line)) {
-      const auto entry = parse_subs_lst_line(line);
-      if (!entry || !iequals(entry->stype, type)) {
-        continue;
-      }
-      if (host) {
-        if (host == entry->host) {
-          return entry;
-        }
-        continue;
-      }
-      bout.nl();
-      bout.print("Type: {}\r\n", type);
-      bout.print("Host: {}\r\n", entry->host);
-      bout.print("Sub : {}\r\n", entry->description);
-      bout.nl();
-      bout.outstr("|#5Is this the sub you want? ");
-      if (bin.yesno()) {
+    if (host) {
+      if (host == entry.host) {
         return entry;
       }
+      continue;
+    }
+    bout.nl();
+    bout.print("Type: {}\r\n", type);
+    bout.print("Host: {}\r\n", entry.host);
+    bout.print("Sub : {}\r\n", entry.description);
+    bout.nl();
+    bout.outstr("|#5Is this the sub you want? ");
+    if (bin.yesno()) {
+      return entry;
     }
   }
   return std::nullopt;

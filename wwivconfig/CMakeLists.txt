@@ -10,6 +10,7 @@ set(COMMON_SOURCES
   "editors.cpp"
   "levels.cpp"
   "menus.cpp"
+  "network_subs.cpp"
   "networks.cpp"
   "new_user.cpp"
   "newinit.cpp"
