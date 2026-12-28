@@ -336,3 +336,54 @@ TEST(UserTest, CopySysopEdits) {
   EXPECT_EQ("NEWHANDLE", user.name());
   EXPECT_EQ(2, user.email_waiting());
 }
+
+TEST(UserTest, SessionScreenSize_NotSaved) {
+  User u{};
+  u.screen_width(80);
+  u.screen_lines(25);
+
+  u.set_session_screen_size(100, 40);
+  EXPECT_EQ(100, u.screen_width());
+  EXPECT_EQ(40, u.screen_lines());
+  // The saved record is unchanged, and that's what gets written.
+  EXPECT_EQ(80, u.saved_screen_width());
+  EXPECT_EQ(25, u.saved_screen_lines());
+  EXPECT_EQ(80, u.data.screenchars);
+  EXPECT_EQ(25, u.data.screenlines);
+
+  // Copies keep the session size.
+  const User copy(u);
+  EXPECT_EQ(100, copy.screen_width());
+  EXPECT_EQ(40, copy.screen_lines());
+
+  // Setting a size (defaults menu, new user) saves it and drops the session size.
+  u.screen_lines(50);
+  EXPECT_EQ(80, u.screen_width());
+  EXPECT_EQ(50, u.screen_lines());
+  EXPECT_EQ(50, u.data.screenlines);
+
+  u.set_session_screen_size(100, 40);
+  u.clear_session_screen_size();
+  EXPECT_EQ(80, u.screen_width());
+  EXPECT_EQ(50, u.screen_lines());
+}
+
+TEST(UserTest, SessionScreenSize_RejectsUnusableSizes) {
+  User u{};
+  u.screen_width(80);
+  u.screen_lines(25);
+
+  u.set_session_screen_size(100, 40);
+  for (const auto& [w, h] :
+       {std::pair{0, 0}, std::pair{-1, 40}, std::pair{100, 0}, std::pair{19, 40}, std::pair{100, 9},
+        std::pair{256, 40}, std::pair{100, 256}}) {
+    u.set_session_screen_size(w, h);
+    EXPECT_EQ(100, u.screen_width()) << w << "x" << h;
+    EXPECT_EQ(40, u.screen_lines()) << w << "x" << h;
+  }
+
+  // The smallest sizes detection accepts are fine.
+  u.set_session_screen_size(20, 10);
+  EXPECT_EQ(20, u.screen_width());
+  EXPECT_EQ(10, u.screen_lines());
+}

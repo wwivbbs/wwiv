@@ -711,7 +711,7 @@ void finish_qwk(qwk_state *qwk_info) {
     wwiv::bbs::CommandLine cl(add_cmd);
     cl.args(quote_arg_for_command(add_cmd, 1, parem1.string()),
             quote_arg_for_command(add_cmd, 2, parem2.string()));
-    ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_ARCH_A));
+    ExecuteExternalProgram(cl, a()->spawn_option(SPAWNOPT_ARCH_A) | EFLAG_NO_DROPFILE);
 
     qwk_file_to_send = FilePath(a()->sess().dirs().qwk_directory(), qwkname).string();
 

@@ -226,6 +226,9 @@ What's New in WWIV 5.10.0 (2026)
 ! Linux: the SSH server now offers aes128-ctr/aes256-ctr, so current
   OpenSSH clients connect without enabling legacy CBC ciphers (-c aes128-cbc).
   Windows still uses cryptlib's prebuilt DLL, which only offers CBC.
+* File uploads over SSH no longer fail or get damaged when the file has
+  bytes with value 0 or 255, and bytes with value 255 are no longer sent
+  twice to SSH callers.
 + The BBS can be built with libssh in place of cryptlib for SSH (configure
   with -DWWIV_SSH=libssh). cryptlib is still the default. SyncTERM 1.9
   can log on to a libssh build without a saved password, which cryptlib
