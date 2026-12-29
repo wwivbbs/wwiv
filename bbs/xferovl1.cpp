@@ -209,7 +209,8 @@ static std::optional<std::filesystem::path> PathToTempdDiz(const std::filesystem
     return std::nullopt;
   }
 
-  const auto cmd = get_arc_cmd(p.string(), arc_command_type_t::extract, "FILE_ID.DIZ DESC.SDI");
+  const auto cmd = get_arc_cmd(p.string(), arc_command_type_t::extract,
+                               "FILE_ID.DIZ file_id.diz DESC.SDI desc.sdi");
   if (!cmd.has_value() || cmd->internal) {
     // Can't handle internal extract
     return std::nullopt;

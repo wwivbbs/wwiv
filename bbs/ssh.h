@@ -109,6 +109,9 @@ public:
   unsigned int GetHandle() const override;
   unsigned int GetDoorHandle() const override;
   void set_binary_mode(bool b) override;
+  [[nodiscard]] bool can_probe_terminal() const override {
+    return initialized_ && io_ && io_->can_probe_terminal();
+  }
 
 private:
   std::thread ssh_receive_thread_;

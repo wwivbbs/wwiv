@@ -229,13 +229,19 @@ static std::string::size_type color_code_length(const std::string& s, std::strin
 // "x > 5" or "We saw DM)", are not skipped.
 static std::string quote_prefix(const std::string& text) {
   const auto quote_end = text.find_first_of(">)]");
-  if (quote_end == std::string::npos || quote_end >= 10) {
+  if (quote_end == std::string::npos) {
     return {};
   }
   // Skip leading spaces and tabs only.  The first non-blank character may be
   // the marker itself, as in "> quoted" or "  > quoted".
   const auto quote_start = text.find_first_not_of(" \t");
   if (quote_start == std::string::npos || quote_start > quote_end) {
+    return {};
+  }
+  // The marker must be within the first 10 characters after the leading
+  // blanks, so an indented quote with color codes, such as
+  // " |11WvV|09>", is still recognized.
+  if (quote_end - quote_start >= 10) {
     return {};
   }
   const auto possible_quote = text.substr(quote_start, quote_end - quote_start + 1);

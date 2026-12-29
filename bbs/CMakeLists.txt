@@ -252,6 +252,7 @@ if (WWIV_BUILD_TESTS)
       instmsg_test.cpp
       make_abs_test.cpp
       message_file_test.cpp
+      mouse_input_test.cpp
       msgapi_legacy_compare_test.cpp
       msgbase1_test.cpp
       msgscan_test.cpp
@@ -268,6 +269,7 @@ if (WWIV_BUILD_TESTS)
       qwk_test.cpp
       readmail_test.cpp
       received_files_test.cpp
+      reload_dirs_test.cpp
       reload_subs_test.cpp
       sr_test.cpp
       subreq_test.cpp
