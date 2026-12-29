@@ -810,3 +810,29 @@ TEST(WWIVParsedMessageTest, SoftWrap_HyphenMarkWithHeartCodes) {
   EXPECT_THAT(split_wwiv_style_message_text("\x03" "1a well-\x03" "0\x03\x06\x01\r\n\x03" "1known\x03" "0\r\n", true),
               ElementsAre("\x03" "1a well-\x03" "0\x03" "1known\x03" "0"));
 }
+
+// Review: an indented quote that keeps its pipe color codes, such as
+// " |11WvV|09>", has its '>' past index 9 because of the leading space, but
+// it is still a quote, so wrapped lines repeat the prefix.
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_IndentedColoredPrefix) {
+  const auto lines = ReattributeLines(
+      " |11WvV|09> |10This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  for (size_t i = 1; i < lines.size(); i++) {
+    EXPECT_THAT(lines[i], HasSubstr("|11WvV|09>")) << JoinStrings(lines, "\n");
+  }
+}
+
+// Two leading spaces before a colored prefix are still skipped.
+TEST(WWIVParsedMessageTest, ToLines_ReattributeQuote_TwoSpacesBeforeColoredPrefix) {
+  const auto lines = ReattributeLines(
+      "  |11WvV|09> This is a long quoted line of text that goes on and on and on and should be "
+      "reattributed on each wrapped continuation line here.",
+      40);
+  ASSERT_GE(lines.size(), 2u) << JoinStrings(lines, "\n");
+  for (size_t i = 1; i < lines.size(); i++) {
+    EXPECT_THAT(lines[i], HasSubstr("|11WvV|09>")) << JoinStrings(lines, "\n");
+  }
+}
