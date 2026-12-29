@@ -244,9 +244,36 @@ enum class SixelLogonResult {
     int min_password_len = 3,
     int max_password_len = 8);
 
+/** Where the WWIV logo goes above the Log On card, if it fits. */
+struct SixelLogonLogoPlan {
+  bool show{false};
+  // Whole rows to move the Log On card down to make room for the logo.
+  int row_shift{0};
+};
+
+/**
+ * Decides whether the classic WWIV logo fits above the Log On card.
+ *
+ * The logo is drawn at 2x or 1x when that fits, otherwise it is scaled down to
+ * the space above the card. When the two rows above the card are not enough,
+ * the card is moved down by whole rows into the unused rows below it. If the
+ * logo would have to shrink below half size, or the card would pass row 24,
+ * the logo is not shown and the card stays where it is.
+ */
+[[nodiscard]] SixelLogonLogoPlan PlanSixelLogonLogo(const LogonCardLayout& layout,
+                                                   int cell_width_px = 10,
+                                                   int cell_height_px = 20,
+                                                   int canvas_width_px = 0,
+                                                   int canvas_height_px = 0);
+
+/** Moves every row of a Log On card layout down by row_shift rows. */
+void OffsetLogonCardLayout(LogonCardLayout& layout, int row_shift);
+
 /**
  * Generates (or retrieves from the in-memory cache) the 80x24 minimalist Sixel
- * background image for the Log On card.
+ * background image for the Log On card. When show_logo is true, the classic
+ * WWIV logo is drawn centered above layout.card, if it fits there. Move the
+ * card down first with PlanSixelLogonLogo() and OffsetLogonCardLayout().
  */
 [[nodiscard]] std::string RenderLogonCardSixel(SixelLogonTheme theme,
                                                std::string_view system_name,
@@ -255,7 +282,8 @@ enum class SixelLogonResult {
                                                int cell_width_px = 10,
                                                int cell_height_px = 20,
                                                int canvas_width_px = 0,
-                                               int canvas_height_px = 0);
+                                               int canvas_height_px = 0,
+                                               bool show_logo = false);
 
 /**
  * Generates (or retrieves from the in-memory cache) the 80x24 minimalist Sixel

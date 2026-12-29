@@ -18,10 +18,13 @@
 /**************************************************************************/
 #include "gtest/gtest.h"
 
+#include "bbs/sixel_logon_logo.h"
 #include "bbs/sixel_logon_ui.h"
 #include "common/image_preview.h"
 #include "common/terminal_caps.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -450,5 +453,114 @@ TEST(SixelLogonUiTest, CardCacheStaysBounded) {
     EXPECT_FALSE(sixel.empty());
   }
   EXPECT_LE(SixelLogonCardCacheSize(), 32u);
+  ClearSixelLogonCardCache();
+}
+
+TEST(SixelLogonUiTest, EmbeddedLogoDecodes) {
+  const auto& logo = GetSixelLogonLogo();
+  EXPECT_EQ(270, logo.width);
+  EXPECT_EQ(127, logo.height);
+  const auto pixels = static_cast<size_t>(logo.width) * static_cast<size_t>(logo.height);
+  EXPECT_EQ(pixels, logo.opaque.size());
+  EXPECT_EQ(pixels * 3u, logo.rgb.size());
+  // The corners were the black background, which is keyed out.
+  ASSERT_EQ(pixels, logo.opaque.size());
+  EXPECT_EQ(0, logo.opaque.front());
+  EXPECT_EQ(0, logo.opaque.back());
+  const auto opaque = std::count(logo.opaque.begin(), logo.opaque.end(), uint8_t{1});
+  EXPECT_GT(opaque, 0);
+  EXPECT_LT(static_cast<size_t>(opaque), pixels);
+}
+
+TEST(SixelLogonUiTest, LogoMovesLogonCardDownOn80x24) {
+  const auto layout = BuildLogonCardLayout(false);
+  for (const auto& cell : {CellSize{8, 16}, CellSize{10, 20}}) {
+    const auto plan = PlanSixelLogonLogo(layout, cell.width, cell.height);
+    EXPECT_TRUE(plan.show) << cell.width << "x" << cell.height;
+    EXPECT_EQ(3, plan.row_shift) << cell.width << "x" << cell.height;
+    auto moved = layout;
+    OffsetLogonCardLayout(moved, plan.row_shift);
+    EXPECT_EQ(layout.card.row + 3, moved.card.row);
+    EXPECT_EQ(24, moved.card.row + moved.card.height - 1);
+    EXPECT_EQ(layout.handle_field.row + 3, moved.handle_field.row);
+    EXPECT_EQ(layout.password_field.row + 3, moved.password_field.row);
+    EXPECT_EQ(layout.btn_logon.row + 3, moved.btn_logon.row);
+    EXPECT_EQ(layout.hint_line.row + 3, moved.hint_line.row);
+    EXPECT_EQ(layout.handle_label_row + 3, moved.handle_label_row);
+    EXPECT_EQ(layout.card.col, moved.card.col);
+    EXPECT_EQ(layout.handle_field.col, moved.handle_field.col);
+  }
+}
+
+TEST(SixelLogonUiTest, LogoKeepsBothLogonCardsWithin24Rows) {
+  // The card is a fixed {14, 3, 54, 19} with or without the System Password
+  // field. That field fits inside the card, and the other controls move only
+  // within it, so shifting the card for the logo stays on the 24-row screen.
+  for (const bool show_sysop_password : {false, true}) {
+    for (const auto& cell : {CellSize{8, 16}, CellSize{10, 20}}) {
+      SCOPED_TRACE(show_sysop_password);
+      SCOPED_TRACE(cell.width);
+      auto layout = BuildLogonCardLayout(show_sysop_password);
+      EXPECT_EQ(14, layout.card.col);
+      EXPECT_EQ(3, layout.card.row);
+      EXPECT_EQ(54, layout.card.width);
+      EXPECT_EQ(19, layout.card.height);
+      const auto plan = PlanSixelLogonLogo(layout, cell.width, cell.height);
+      EXPECT_TRUE(plan.show);
+      EXPECT_EQ(3, plan.row_shift);
+      OffsetLogonCardLayout(layout, plan.row_shift);
+      EXPECT_LE(layout.card.row + layout.card.height - 1, 24);
+      EXPECT_LE(layout.status_line.row, 24);
+      EXPECT_LE(layout.hint_line.row, 24);
+      EXPECT_LE(layout.btn_logon.row, 24);
+      EXPECT_LE(layout.btn_newuser.row, 24);
+      EXPECT_EQ(show_sysop_password, layout.sysop_password_field.has_value());
+      if (layout.sysop_password_field.has_value()) {
+        EXPECT_LE(layout.sysop_password_field->row, 24);
+      }
+    }
+  }
+}
+
+TEST(SixelLogonUiTest, LogoKeepsCardAlignmentWhenShifted) {
+  // Shifting by whole rows must not change the card's columns, so the ANSI
+  // text stays inside the Sixel wells.
+  auto layout = BuildLogonCardLayout(true);
+  const auto before = layout;
+  OffsetLogonCardLayout(layout, 3);
+  EXPECT_EQ(before.header.row + 3, layout.header.row);
+  ASSERT_TRUE(layout.sysop_password_field.has_value());
+  EXPECT_EQ(before.sysop_password_field->row + 3, layout.sysop_password_field->row);
+  EXPECT_EQ(before.sysop_label_row + 3, layout.sysop_label_row);
+  EXPECT_EQ(before.btn_newuser.col, layout.btn_newuser.col);
+  EXPECT_EQ(before.status_line.width, layout.status_line.width);
+
+  auto same = BuildLogonCardLayout(false);
+  const auto unchanged = same;
+  OffsetLogonCardLayout(same, 0);
+  EXPECT_EQ(unchanged.card.row, same.card.row);
+  EXPECT_EQ(unchanged.hint_line.row, same.hint_line.row);
+}
+
+TEST(SixelLogonUiTest, LogoChangesRenderedCardAndKeepsCanvasSize) {
+  ClearSixelLogonCardCache();
+  auto layout = BuildLogonCardLayout(false);
+  const auto plain = RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                          "WWIV 5.10  -  Node 1", layout, 8, 16);
+  const auto plan = PlanSixelLogonLogo(layout, 8, 16);
+  ASSERT_TRUE(plan.show);
+  OffsetLogonCardLayout(layout, plan.row_shift);
+  const auto with_logo = RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                              "WWIV 5.10  -  Node 1", layout, 8, 16, 0, 0, true);
+  EXPECT_NE(plain, with_logo);
+  const auto size = SixelRasterSize(with_logo);
+  ASSERT_TRUE(size.has_value());
+  EXPECT_EQ(640, size->width);
+  EXPECT_EQ(384, size->height);
+  // Rendering again without the logo still returns the plain card.
+  const auto plain_again = RenderLogonCardSixel(SixelLogonTheme::slate, "Eagle's Dare BBS",
+                                                "WWIV 5.10  -  Node 1", BuildLogonCardLayout(false),
+                                                8, 16);
+  EXPECT_EQ(plain, plain_again);
   ClearSixelLogonCardCache();
 }

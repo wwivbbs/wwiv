@@ -18,6 +18,8 @@
 /**************************************************************************/
 #include "bbs/sixel_logon_ui.h"
 
+#include "bbs/sixel_logon_logo.h"
+
 #include "bbs/bbs.h"
 #include "bbs/bbsutl.h"
 #include "bbs/confutil.h"
@@ -666,6 +668,17 @@ bool HasFirstAndLast(std::string_view s) {
   const auto trimmed = StringTrim(std::string(s));
   const auto sp = trimmed.find(' ');
   return sp != std::string::npos && sp > 0 && sp + 1 < trimmed.size();
+}
+
+// SIXEL_LOGON_LOGO (default Y) shows the classic WWIV logo above the Log On
+// card. Per-instance [WWIV-n] overrides [WWIV], like the other SIXEL_LOGON keys.
+bool LoadConfiguredLogo() {
+  const IniFile ini(FilePath(a()->bbspath(), WWIV_INI),
+                    {StrCat("WWIV-", a()->sess().instance_number()), INI_TAG});
+  if (!ini.IsOpen()) {
+    return true;
+  }
+  return ini.value<bool>("SIXEL_LOGON_LOGO", true);
 }
 
 SixelLogonTheme LoadConfiguredTheme() {
@@ -1508,10 +1521,168 @@ int InputFieldCursorColumn(const CellRect& field, std::string_view value) noexce
   return field.col + 1 + cursor_off;
 }
 
+// Smallest scale, relative to the logo's own pixels, that is still readable.
+constexpr double kMinLogoScale = 0.5;
+
+struct LogoFit {
+  double scale{0.0};
+  int width{0};
+  int height{0};
+  int x{0};
+  int y{0};
+};
+
+// Fits the logo in the space above the card. Uses 2x or 1x when that fits,
+// otherwise scales down to the available space. scale stays 0 if the logo
+// would be smaller than kMinLogoScale.
+LogoFit FitSixelLogonLogo(const LogonCardLayout& layout, const CardGeometry& g) {
+  LogoFit fit;
+  const auto& logo = GetSixelLogonLogo();
+  if (logo.width <= 0 || logo.height <= 0) {
+    return fit;
+  }
+  const int card_top = g.RowY(layout.card.row - 1);
+  const int pad_top = std::max(2, g.cell_h / 8);
+  const int gap = std::max(3, g.cell_h / 4);
+  const int margin_x = std::max(4, g.cell_w);
+  const int avail_h = card_top - pad_top - gap;
+  const int avail_w = g.canvas_w - 2 * margin_x;
+  if (avail_h <= 0 || avail_w <= 0) {
+    return fit;
+  }
+  const double fit_scale = std::min(static_cast<double>(avail_w) / logo.width,
+                                    static_cast<double>(avail_h) / logo.height);
+  double scale = fit_scale;
+  if (fit_scale >= 2.0) {
+    scale = 2.0;
+  } else if (fit_scale >= 1.0) {
+    scale = 1.0;
+  }
+  if (scale < kMinLogoScale) {
+    return fit;
+  }
+  fit.scale = scale;
+  fit.width = std::max(1, static_cast<int>(std::lround(logo.width * scale)));
+  fit.height = std::max(1, static_cast<int>(std::lround(logo.height * scale)));
+  fit.x = (g.canvas_w - fit.width) / 2;
+  const int band_bottom = card_top - gap;
+  fit.y = pad_top + std::max(0, (band_bottom - pad_top - fit.height) / 2);
+  return fit;
+}
+
+// Draws the logo, centered above the card. Transparent pixels are left as the
+// theme background, so the logo's black background never shows as a box.
+// Integer scales copy pixels; smaller scales average the source pixels that
+// fall under each output pixel, weighted by how much of them is opaque.
+void DrawSixelLogonLogo(rgb_image_t& img, const LogonCardLayout& layout, const CardGeometry& g) {
+  const auto fit = FitSixelLogonLogo(layout, g);
+  if (fit.scale <= 0.0) {
+    return;
+  }
+  const auto& logo = GetSixelLogonLogo();
+  const size_t pixels = static_cast<size_t>(logo.width) * static_cast<size_t>(logo.height);
+  if (logo.opaque.size() != pixels || logo.rgb.size() != pixels * 3u) {
+    return;
+  }
+  const bool integer_scale = fit.scale >= 1.0 && fit.scale == std::floor(fit.scale);
+  for (int dy = 0; dy < fit.height; ++dy) {
+    for (int dx = 0; dx < fit.width; ++dx) {
+      if (integer_scale) {
+        const int s = static_cast<int>(fit.scale);
+        const int sx = std::min(logo.width - 1, dx / s);
+        const int sy = std::min(logo.height - 1, dy / s);
+        const size_t si = static_cast<size_t>(sy) * logo.width + sx;
+        if (logo.opaque[si]) {
+          PutPixel(img, fit.x + dx, fit.y + dy,
+                   {logo.rgb[si * 3], logo.rgb[si * 3 + 1], logo.rgb[si * 3 + 2]});
+        }
+        continue;
+      }
+      const int sx0 = dx * logo.width / fit.width;
+      const int sx1 = std::max(sx0 + 1, (dx + 1) * logo.width / fit.width);
+      const int sy0 = dy * logo.height / fit.height;
+      const int sy1 = std::max(sy0 + 1, (dy + 1) * logo.height / fit.height);
+      int sum_r = 0;
+      int sum_g = 0;
+      int sum_b = 0;
+      int opaque = 0;
+      int total = 0;
+      for (int sy = sy0; sy < sy1 && sy < logo.height; ++sy) {
+        for (int sx = sx0; sx < sx1 && sx < logo.width; ++sx) {
+          const size_t si = static_cast<size_t>(sy) * logo.width + sx;
+          ++total;
+          if (logo.opaque[si]) {
+            ++opaque;
+            sum_r += logo.rgb[si * 3];
+            sum_g += logo.rgb[si * 3 + 1];
+            sum_b += logo.rgb[si * 3 + 2];
+          }
+        }
+      }
+      // Keep edge pixels that are at least half covered, so the outline stays solid.
+      if (opaque > 0 && opaque * 2 >= total) {
+        PutPixel(img, fit.x + dx, fit.y + dy,
+                 {static_cast<uint8_t>(sum_r / opaque), static_cast<uint8_t>(sum_g / opaque),
+                  static_cast<uint8_t>(sum_b / opaque)});
+      }
+    }
+  }
+}
+
+void OffsetLogonCardLayout(LogonCardLayout& layout, int row_shift) {
+  if (row_shift == 0) {
+    return;
+  }
+  const auto move = [row_shift](CellRect& r) { r.row += row_shift; };
+  move(layout.card);
+  move(layout.header);
+  move(layout.handle_field);
+  move(layout.password_field);
+  if (layout.sysop_password_field) {
+    move(*layout.sysop_password_field);
+  }
+  move(layout.btn_logon);
+  move(layout.btn_newuser);
+  move(layout.status_line);
+  move(layout.hint_line);
+  layout.handle_label_row += row_shift;
+  layout.password_label_row += row_shift;
+  layout.sysop_label_row += row_shift;
+}
+
+SixelLogonLogoPlan PlanSixelLogonLogo(const LogonCardLayout& layout, int cell_width_px,
+                                      int cell_height_px, int canvas_width_px,
+                                      int canvas_height_px) {
+  SixelLogonLogoPlan plan;
+  if (!PlausibleCellSize(cell_width_px, cell_height_px)) {
+    cell_width_px = kDefaultCellWidth;
+    cell_height_px = kDefaultCellHeight;
+  }
+  if (!PlausibleCanvas(canvas_width_px, canvas_height_px)) {
+    canvas_width_px = 0;
+    canvas_height_px = 0;
+  }
+  const auto g = MakeCardGeometry(cell_width_px, cell_height_px, canvas_width_px, canvas_height_px);
+  const int card_bottom = layout.card.row + layout.card.height - 1;
+  const int max_shift = std::max(0, kGridRows - card_bottom);
+  double best_scale = 0.0;
+  for (int shift = 0; shift <= max_shift; ++shift) {
+    auto moved = layout;
+    OffsetLogonCardLayout(moved, shift);
+    const double scale = FitSixelLogonLogo(moved, g).scale;
+    if (scale > best_scale + 0.001) {
+      best_scale = scale;
+      plan.show = true;
+      plan.row_shift = shift;
+    }
+  }
+  return plan;
+}
+
 std::string RenderLogonCardSixel(SixelLogonTheme theme, std::string_view system_name,
                                  std::string_view subtitle, const LogonCardLayout& layout,
                                  int cell_width_px, int cell_height_px, int canvas_width_px,
-                                 int canvas_height_px) {
+                                 int canvas_height_px, bool show_logo) {
   if (!PlausibleCellSize(cell_width_px, cell_height_px)) {
     cell_width_px = kDefaultCellWidth;
     cell_height_px = kDefaultCellHeight;
@@ -1522,13 +1693,16 @@ std::string RenderLogonCardSixel(SixelLogonTheme theme, std::string_view system_
   }
   const auto g = MakeCardGeometry(cell_width_px, cell_height_px, canvas_width_px, canvas_height_px);
   const auto& pal = GetSixelLogonPalette(theme);
-  const std::string key = fmt::format("logon|{}|{}x{}|{}x{}|{}|{}|{}", pal.name, cell_width_px,
-                                      cell_height_px, g.canvas_w, g.canvas_h,
-                                      layout.show_sysop_password ? 1 : 0,
-                                      system_name, subtitle);
+  const std::string key = fmt::format("logon|{}|{}x{}|{}x{}|{}|{}|{}|{}|{}", pal.name,
+                                      cell_width_px, cell_height_px, g.canvas_w, g.canvas_h,
+                                      layout.card.row, layout.show_sysop_password ? 1 : 0,
+                                      system_name, subtitle, show_logo ? 1 : 0);
   return LookupOrStoreCache(key, [&]() {
     auto img = CreateBackgroundCanvas(pal, g);
     DrawCardBase(img, pal, layout.card, layout.header, system_name, subtitle, g);
+    if (show_logo) {
+      DrawSixelLogonLogo(img, layout, g);
+    }
     DrawInputWell(img, pal, layout.handle_field, g);
     DrawInputWell(img, pal, layout.password_field, g);
     if (layout.sysop_password_field) {
@@ -1602,6 +1776,7 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
   }
 
   const auto theme = LoadConfiguredTheme();
+  const bool logo_enabled = LoadConfiguredLogo();
   const auto& pal = GetSixelLogonPalette(theme);
   const auto caps = a()->sess().terminal_caps();
   const auto cell = ResolveSixelLogonCellSize(caps);
@@ -1634,12 +1809,23 @@ SixelLogonResult RunSixelLogonUi(int ansi_status) {
   // Focus starts immediately in Handle (or Password if SSH pre-filled Handle).
   LogonControlId focus = handle.empty() ? LogonControlId::handle : LogonControlId::password;
 
+  // The logo plan depends only on the card size and the canvas, so it is the
+  // same with or without the System Password field.
+  SixelLogonLogoPlan logo_plan;
+  if (logo_enabled) {
+    logo_plan = PlanSixelLogonLogo(BuildLogonCardLayout(false), cell_w, cell_h, canvas.width,
+                                   canvas.height);
+  }
+
   auto layout = BuildLogonCardLayout(show_sysop_pw);
+  OffsetLogonCardLayout(layout, logo_plan.row_shift);
 
   auto draw_full_card = [&]() {
     layout = BuildLogonCardLayout(show_sysop_pw);
+    OffsetLogonCardLayout(layout, logo_plan.row_shift);
     const auto sixel = RenderLogonCardSixel(theme, a()->config()->system_name(), subtitle, layout,
-                                            cell_w, cell_h, canvas.width, canvas.height);
+                                            cell_w, cell_h, canvas.width, canvas.height,
+                                            logo_plan.show);
     SendRawRemote(kBeginSixelCard);
     SendRawRemote(sixel);
     SendRawRemote(kEndSixelCard);

@@ -68,6 +68,7 @@ add_library(
   received_files.cpp
   shortmsg.cpp
   showfiles.cpp
+  sixel_logon_logo.cpp
   sixel_logon_ui.cpp
   sr.cpp
   srrcv.cpp
