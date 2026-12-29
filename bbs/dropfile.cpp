@@ -52,6 +52,13 @@ static int GetDoor32CommType() {
 #ifdef _WIN32
   return bout.remoteIO()->GetHandle() == NULL_HANDLE ? 1 : 2;
 #else
+  if (bout.remoteIO()) {
+    const auto handle = bout.remoteIO()->GetDoorHandle();
+    // An invalid socket (-1) is reported as an unsigned int.
+    if (handle != NULL_HANDLE && handle != static_cast<unsigned int>(-1)) {
+      return 2;
+    }
+  }
   return 0;
 #endif
 }
