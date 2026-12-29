@@ -32,9 +32,11 @@
 #include "sdk/config.h"
 #include "sdk/status.h"
 #include "sdk/fido/fido_directories.h"
+#include "sdk/filenames.h"
 #include "sdk/files/dirs.h"
 #include "sdk/files/files.h"
 #include "sdk/files/tic.h"
+#include "sdk/files/tic_auto_add.h"
 #include "sdk/net/packets.h"
 #include <cstdlib>
 #include <iostream>
@@ -62,12 +64,19 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
     return false;
   }
   const FtnDirectories ftn_directories(config.root_directory(), net);
-  files::Dirs dirs(config.datadir(), 0);
-  if (!dirs.Load()) {
-    LOG(ERROR) << "Unable to load directories.";
+  files::Dirs dirs(config.datadir(), config.max_backups());
+  // Load dirs.json directly instead of Dirs::Load(), which falls back to the
+  // legacy dirs.dat (without ACS, conferences, or AREA_TAGs) and would risk
+  // overwriting dirs.json if auto-add saved it.
+  std::vector<files::directory_t> json_dirs;
+  if (!files::Dirs::LoadFromJSON(config.datadir(), DIRS_JSON, json_dirs)) {
+    LOG(ERROR) << "Unable to load " << DIRS_JSON << ".";
     return false;
   }
+  dirs.set_dirs(json_dirs);
   files::FileApi api(config.datadir());
+  // Settings for creating file areas for AREA_TAGs that are not mapped yet.
+  const auto auto_add = files::LoadTicAutoAddSettings(config, net);
 
   FindFiles ff(FilePath(ftn_directories.tic_dir(), "*.tic"), FindFiles::FindFilesType::files);
   auto first = true;
@@ -89,6 +98,11 @@ bool process_ftn_tic(const Config& config, const Network& net, bool save_tic_fil
       continue;
     }
     auto od = FindFileAreaForTic(dirs, t, net);
+    if (!od && auto_add.enabled) {
+      // Create the file area for this AREA_TAG, save it to dirs.json, and use it
+      // for this TIC. Later TICs for the same tag find it in dirs.
+      od = files::AutoAddFileAreaForTic(dirs, t, net, config.datadir(), auto_add);
+    }
     if (!od) {
       LOG(ERROR) << "Unable to find AREA_TAG for tic file: TAG: " << t.area << "; file; " << f.name;
       continue;
