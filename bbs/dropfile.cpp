@@ -55,6 +55,8 @@ static int GetDoor32CommType() {
   if (bout.remoteIO()) {
     const auto handle = bout.remoteIO()->GetDoorHandle();
     // An invalid socket (-1) is reported as an unsigned int.
+    // Check the handle from RemoteIO, which also covers SSH (IOSSH).
+    // valid_socket() exists only on RemoteSocketIO, not on RemoteIO.
     if (handle != NULL_HANDLE && handle != static_cast<unsigned int>(-1)) {
       return 2;
     }
