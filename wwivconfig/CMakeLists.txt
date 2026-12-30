@@ -34,6 +34,7 @@ if (WWIV_BUILD_TESTS)
 
   set(wwivconfig_test_sources
     archiver_check_test.cpp
+    archivers_test.cpp
     convert_test.cpp
     wwivconfig_test_main.cpp
   )

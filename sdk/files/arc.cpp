@@ -550,6 +550,13 @@ std::optional<std::string> determine_arc_extension(const std::filesystem::path& 
     if (header[1] == 'O' && header[2] == 'O')
       return {"ZOO"};
     break;
+  case '7': {
+    constexpr unsigned char signature[] = {0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C};
+    if (std::memcmp(header, signature, sizeof(signature)) == 0) {
+      return {"7Z"};
+    }
+    break;
+  }
   }
   if (header[0] == 'P') {
     return std::nullopt;
