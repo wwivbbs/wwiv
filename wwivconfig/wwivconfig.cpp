@@ -50,6 +50,7 @@
 #include "wwivconfig/paths.h"
 #include "wwivconfig/protocols.h"
 #include "wwivconfig/script_ui.h"
+#include "wwivconfig/startup_check.h"
 #include "wwivconfig/subsdirs.h"
 #include "wwivconfig/sysop_account.h"
 #include "wwivconfig/system_info.h"
@@ -58,6 +59,8 @@
 
 #include <clocale>
 #include <cstdlib>
+#include <iostream>
+#include <sstream>
 
 using namespace wwiv::core;
 using namespace wwiv::local::ui;
@@ -140,8 +143,48 @@ WWIVConfigApplication::~WWIVConfigApplication() {
   curses_out = nullptr;
 }
 
+static void AddConfigArguments(CommandLine& cmdline) {
+  cmdline.AddStandardArgs();
+  cmdline.set_no_args_allowed(true);
+  cmdline.add_argument(BooleanCommandLineArgument(
+      "initialize", "Initialize the datafiles for the 1st time and exit.", false));
+  cmdline.add_argument(
+      BooleanCommandLineArgument("user_editor", 'U', "Run the user editor and then exit.", false));
+  cmdline.add_argument(
+      BooleanCommandLineArgument("menu_editor", 'M', "Run the menu editor and then exit.", false));
+  cmdline.add_argument(BooleanCommandLineArgument("network_editor", 'N',
+                                                  "Run the network editor and then exit.", false));
+  cmdline.add_argument(
+      BooleanCommandLineArgument("4xx", '4', "Only run editors that work on WWIV 4.xx.", false));
+}
+
+static wwiv::wwivconfig::StartupCheck CheckConfigStartup(int argc, char** argv,
+                                                         const CommandLine& cmdline) {
+  const auto cwd = File::current_directory();
+  return wwiv::wwivconfig::check_startup(
+      cwd, cmdline.bbsdir(),
+      wwiv::wwivconfig::executable_directories(argc > 0 ? argv[0] : nullptr, cwd));
+}
+
 int main(int argc, char* argv[]) {
   try {
+    // Refuse an unsafe directory before logging starts, since logging writes a file.
+    {
+      CommandLine cmdline(argc, argv, "net");
+      AddConfigArguments(cmdline);
+      std::ostringstream discarded;
+      auto* previous = std::clog.rdbuf(discarded.rdbuf());
+      auto restore = finally([previous] { std::clog.rdbuf(previous); });
+      const bool parsed = cmdline.Parse();
+      if (parsed && !cmdline.help_requested()) {
+        const auto startup = CheckConfigStartup(argc, argv, cmdline);
+        if (startup.action == wwiv::wwivconfig::StartupAction::Refuse) {
+          std::cerr << startup.error << std::endl;
+          return 1;
+        }
+      }
+    }
+
     LoggerConfig config(LogDirFromConfig);
     Logger::Init(argc, argv, config);
     auto at_exit = finally(Logger::ExitLogger);
@@ -211,10 +254,6 @@ static bool config430_offsets_matches_actual(const Config430& config) {
   return true;
 }
 
-static bool config_dat_or_json_exists() {
-  return File::Exists(CONFIG_DAT) || File::Exists(CONFIG_JSON);
-}
-
 bool legacy_4xx_menu(const Config430& config430, UIWindow* window) {
   auto done = false;
   auto selected = -1;
@@ -282,18 +321,7 @@ int WWIVConfigApplication::Main(int argc, char** argv) const {
   setlocale(LC_ALL, "");
 
   CommandLine cmdline(argc, argv, "net");
-  cmdline.AddStandardArgs();
-  cmdline.set_no_args_allowed(true);
-  cmdline.add_argument(BooleanCommandLineArgument(
-      "initialize", "Initialize the datafiles for the 1st time and exit.", false));
-  cmdline.add_argument(
-      BooleanCommandLineArgument("user_editor", 'U', "Run the user editor and then exit.", false));
-  cmdline.add_argument(
-      BooleanCommandLineArgument("menu_editor", 'M', "Run the menu editor and then exit.", false));
-  cmdline.add_argument(BooleanCommandLineArgument("network_editor", 'N',
-                                                  "Run the network editor and then exit.", false));
-  cmdline.add_argument(
-      BooleanCommandLineArgument("4xx", '4', "Only run editors that work on WWIV 4.xx.", false));
+  AddConfigArguments(cmdline);
 
   if (!cmdline.Parse() || cmdline.help_requested()) {
     ShowHelp(cmdline);
@@ -302,6 +330,15 @@ int WWIVConfigApplication::Main(int argc, char** argv) const {
 
   auto bbsdir = File::EnsureTrailingSlash(cmdline.bbsdir());
   const auto forced_initialize = cmdline.barg("initialize");
+
+  // Check before starting the UI, and before any initialization can write files.
+  const auto startup = CheckConfigStartup(argc, argv, cmdline);
+  if (startup.action == wwiv::wwivconfig::StartupAction::Refuse) {
+    std::cerr << startup.error << std::endl;
+    return 1;
+  }
+  const auto existing_config = startup.action == wwiv::wwivconfig::StartupAction::OpenExisting;
+
   UIWindow* window;
   if (forced_initialize) {
     window = new StdioWindow(nullptr, new ColorScheme());
@@ -312,12 +349,12 @@ int WWIVConfigApplication::Main(int argc, char** argv) const {
     window->SetColor(SchemeId::NORMAL);
   }
 
-  if (forced_initialize && config_dat_or_json_exists()) {
+  if (forced_initialize && existing_config) {
     messagebox(window, "Unable to use --initialize when CONFIG.DAT exists.");
     return 1;
   }
 
-  if (!config_dat_or_json_exists() || forced_initialize) {
+  if (!existing_config || forced_initialize) {
     // If this is true, we need to initialize
     window->Bkgd(' ');
     if (!new_init(window, bbsdir, true)) {

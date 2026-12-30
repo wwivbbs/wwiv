@@ -17,6 +17,7 @@ set(COMMON_SOURCES
   "protocols.cpp"
   "script_ui.cpp"
   "spell_check.cpp"
+  "startup_check.cpp"
   "subacc.cpp"
   "subsdirs.cpp"
   "system_info.cpp"
@@ -35,6 +36,7 @@ if (WWIV_BUILD_TESTS)
   set(wwivconfig_test_sources
     archiver_check_test.cpp
     convert_test.cpp
+    startup_check_test.cpp
     wwivconfig_test_main.cpp
   )
 
