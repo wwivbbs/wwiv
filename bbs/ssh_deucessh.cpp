@@ -112,6 +112,10 @@ int DeuceSshSocket::Wait(dssh_session session, bool for_write) const {
 
 int DeuceSshSocket::Read(uint8_t* buf, size_t size, dssh_session session) {
   while (size > 0) {
+    // Not only in Wait, which a caller who never stops sending wouldn't reach.
+    if (steady_clock::now() >= deadline_.load()) {
+      return DSSH_ERROR_TIMEOUT;
+    }
     const int n = recv(socket_, reinterpret_cast<char*>(buf), static_cast<int>(size), 0);
     if (n > 0) {
       heard_ = heard_ || memchr(buf, '\n', n) != nullptr;

@@ -41,7 +41,7 @@ public:
 
   // Makes this the socket of session, which must not have started yet.
   void Attach(dssh_session session);
-  // After this time, reads and writes that would wait fail instead.
+  // After this time, reads fail, and so do writes that would wait.
   void set_deadline(time_point t) { deadline_ = t; }
 
   // Transfers exactly size bytes, as DeuceSSH requires. Returns 0 or a

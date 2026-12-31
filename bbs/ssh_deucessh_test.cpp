@@ -332,6 +332,14 @@ TEST_F(SshDeucesshTest, LoginAbandoned) {
 }
 
 // Such as a scanner looking for web servers.
+TEST_F(SshDeucesshTest, Deadline_DataWaiting) {
+  server_socket_ = accept(listener_, nullptr, nullptr);
+  ASSERT_EQ(1, send(server_socket_, "x", 1, 0));
+  client_io_->set_deadline(steady_clock::now());
+  uint8_t ch;
+  EXPECT_EQ(DSSH_ERROR_TIMEOUT, client_io_->Read(&ch, 1, client_));
+}
+
 TEST_F(SshDeucesshTest, NotSsh) {
   const std::string request = "GET / HTTP/1.1\r\n";
   ASSERT_EQ(static_cast<int>(request.size()),
