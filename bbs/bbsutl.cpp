@@ -341,8 +341,12 @@ int check_ansi() {
     return 1;
   }
 
+  int screen_cols = 0;
+  int screen_rows = 0;
   if (const auto o = bin.screen_size()) {
     const auto& ss = o.value();
+    screen_cols = ss.x;
+    screen_rows = ss.y;
     VLOG(1) << "Screen size: x: " << ss.x << "; y: " << ss.y;
   } else {
     LOG(WARNING) << "Unable to get screen size from terminal.";
@@ -358,9 +362,31 @@ int check_ansi() {
   if (caps.sixel && replies.position) {
     // Only Sixel terminals are asked for their cell size, so everyone else
     // keeps a single round trip.
-    const auto cell = ProbeTerminal(*io, kCellSizeQuery);
+    // CSI 16 t, plus the text area pixel size queries (CSI 14 t and
+    // CSI ? 2 ; 1 S) for terminals such as SyncTERM that ignore CSI 16 t.
+    const auto cell = ProbeTerminal(*io, kCellSizeQueries);
     caps.cell_width_px = cell.cell_width_px;
     caps.cell_height_px = cell.cell_height_px;
+    const auto area = TextAreaPixelsFromReplies(cell, caps.cterm_version);
+    int area_w = area.width;
+    int area_h = area.height;
+    if (CTermTextAreaMismatch(caps.cterm_version, area_w, area_h, screen_cols, screen_rows)) {
+      // SyncTERM text area for a different number of rows, for example
+      // 640x400 (80x25, 8x16) divided by 24 rows, which would give 8x17 and a
+      // 400 px tall 24-row card. Ignore it and use SyncTERM's 8x16 cell.
+      // Fractional browser areas are kept.
+      area_w = 0;
+      area_h = 0;
+    }
+    if (caps.cell_width_px <= 0 || caps.cell_height_px <= 0) {
+      const auto derived = CellSizeFromTextArea(area_w, area_h, screen_cols, screen_rows);
+      caps.cell_width_px = derived.width;
+      caps.cell_height_px = derived.height;
+    }
+    caps.text_area_width_px = area_w;
+    caps.text_area_height_px = area_h;
+    caps.screen_cols = screen_cols;
+    caps.screen_rows = screen_rows;
   }
   a()->sess().terminal_caps(caps);
   VLOG(1) << "Terminal: DA1: " << (replies.da1 ? "yes" : "no")

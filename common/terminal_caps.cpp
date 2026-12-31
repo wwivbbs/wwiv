@@ -18,6 +18,8 @@
 /**************************************************************************/
 #include "common/terminal_caps.h"
 
+#include <cstdint>
+
 #include "core/log.h"
 #include "core/os.h"
 #include <algorithm>
@@ -138,6 +140,17 @@ TerminalReplies ParseTerminalReplies(std::string_view data) {
                csi.params[0] == 6) {
       r.cell_height_px = csi.params[1];
       r.cell_width_px = csi.params[2];
+    } else if (csi.prefix == 0 && csi.final_byte == 't' && csi.params.size() == 3 &&
+               csi.params[0] == 4) {
+      r.text_area_height_px = csi.params[1];
+      r.text_area_width_px = csi.params[2];
+    } else if (csi.prefix == '?' && csi.final_byte == 'S' && csi.params.size() == 4 &&
+               csi.params[0] == 2 && csi.params[1] == 0) {
+      // The second parameter is the status: 0 means success.
+      // Kept apart from the CSI 14 t reply: on standard xterm this is the
+      // maximum Sixel image size (often 1000x1000), not the text area.
+      r.sixel_geometry_width_px = csi.params[2];
+      r.sixel_geometry_height_px = csi.params[3];
     }
   }
   return r;
@@ -159,7 +172,87 @@ TerminalCaps ToTerminalCaps(const TerminalReplies& replies) {
   }
   caps.cell_width_px = replies.cell_width_px;
   caps.cell_height_px = replies.cell_height_px;
+  caps.cterm_version = replies.cterm_version;
   return caps;
+}
+
+CellSize CellSizeFromTextArea(int text_area_width_px, int text_area_height_px, int cols,
+                             int rows) {
+  if (text_area_width_px <= 0 || text_area_height_px <= 0 || cols <= 0 || rows <= 0) {
+    return {};
+  }
+  // Replies are remote input. Reject sizes no real text area or grid has, so
+  // the rounding below can't overflow and a bogus reply can't look plausible.
+  constexpr int kMaxTextAreaPx = 16384;
+  constexpr int kMaxGridCells = 1000;
+  if (text_area_width_px > kMaxTextAreaPx || text_area_height_px > kMaxTextAreaPx ||
+      cols > kMaxGridCells || rows > kMaxGridCells) {
+    return {};
+  }
+  // Round to the nearest pixel. Fractional cells (for example 9.6 px wide in a
+  // browser) are kept exactly by sizing the Sixel canvas from the text area
+  // pixel size instead; this integer value is only the fallback cell size.
+  const auto round_div = [](int px, int cells) {
+    return static_cast<int>((static_cast<int64_t>(px) + cells / 2) / cells);
+  };
+  return CellSize{round_div(text_area_width_px, cols), round_div(text_area_height_px, rows)};
+}
+
+bool CTermTextAreaMismatch(int cterm_version, int text_area_width_px, int text_area_height_px,
+                           int cols, int rows) noexcept {
+  if (cterm_version <= 0 || text_area_width_px <= 0 || text_area_height_px <= 0 || cols <= 0 ||
+      rows <= 0) {
+    return false;
+  }
+  // SyncTERM fonts are whole pixels. A width that doesn't divide evenly by the
+  // columns means fractional cells (xterm.js), and a height that divides evenly
+  // by the rows fits the detected grid.
+  if (text_area_width_px % cols != 0 || text_area_height_px % rows == 0) {
+    return false;
+  }
+  const int cell_w = text_area_width_px / cols;
+
+  // SyncTERM's built-in fonts: 8x8, 8x14, 8x16, 9x16, and 12x20.
+  const auto builtin_font = [cell_w](int cell_h) {
+    return (cell_w == 8 && (cell_h == 8 || cell_h == 14 || cell_h == 16)) ||
+           (cell_w == 9 && cell_h == 16) || (cell_w == 12 && cell_h == 20);
+  };
+
+  // The status line usually accounts for a difference of one row. Accept a
+  // custom font there too, but only at a width SyncTERM fonts use, so a
+  // browser with whole-pixel columns and fractional rows isn't caught.
+  const bool syncterm_width = cell_w == 8 || cell_w == 9 || cell_w == 12;
+  const int64_t above = static_cast<int64_t>(rows) + 1;
+  for (const int64_t other : {static_cast<int64_t>(rows) - 1, above}) {
+    if (other > 0 && text_area_height_px % other == 0) {
+      const int64_t cell_h = text_area_height_px / other;
+      if (syncterm_width && cell_h >= 6 && cell_h <= 64) {
+        return true;
+      }
+    }
+  }
+
+  // Other screen modes of SyncTERM.
+  for (const int other : {14, 21, 24, 25, 28, 30, 34, 37, 43, 50, 52, 60}) {
+    if (other != rows && text_area_height_px % other == 0 &&
+        builtin_font(text_area_height_px / other)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+CellSize TextAreaPixelsFromReplies(const TerminalReplies& replies, int cterm_version) {
+  if (replies.text_area_width_px > 0 && replies.text_area_height_px > 0) {
+    return CellSize{replies.text_area_width_px, replies.text_area_height_px};
+  }
+  // Only SyncTERM reports its text area through CSI ? 2 ; 1 S. Standard xterm
+  // answers that query with its maximum Sixel image size instead.
+  if (cterm_version > 0 && replies.sixel_geometry_width_px > 0 &&
+      replies.sixel_geometry_height_px > 0) {
+    return CellSize{replies.sixel_geometry_width_px, replies.sixel_geometry_height_px};
+  }
+  return {};
 }
 
 TerminalReplies ProbeTerminal(RemoteIO& io, std::string_view query) {

@@ -20,6 +20,7 @@
 
 #include "common/terminal_caps.h"
 #include <chrono>
+#include <limits>
 #include <string>
 
 using namespace wwiv::common;
@@ -56,6 +57,10 @@ public:
         pending_ += da1_reply;
       } else if (s.compare(i, 5, "\x1b[16t") == 0) {
         pending_ += cell_reply;
+      } else if (s.compare(i, 5, "\x1b[14t") == 0) {
+        pending_ += text_area_reply;
+      } else if (s.compare(i, 7, "\x1b[?2;1S") == 0) {
+        pending_ += geometry_reply;
       } else if (s.compare(i, 4, "\x1b[6n") == 0) {
         pending_ += "\x1b[24;1R";
       }
@@ -68,6 +73,8 @@ public:
 
   std::string da1_reply;
   std::string cell_reply;
+  std::string geometry_reply;
+  std::string text_area_reply;
   std::string written;
 
 private:
@@ -294,4 +301,138 @@ TEST(TerminalCapsTest, FindSixelData_UnterminatedBeforeNextDCS) {
   EXPECT_EQ(image, FindSixelData("\x1bPq#0!6~" + image));
   // Only an unterminated Sixel introducer.
   EXPECT_TRUE(FindSixelData("\x1bPq#0!6~").empty());
+}
+
+TEST(TerminalCapsTest, TextAreaPixelSize_Csi14t) {
+  const auto r = ParseTerminalReplies("\x1b[4;384;640t\x1b[1;1R");
+  EXPECT_EQ(640, r.text_area_width_px);
+  EXPECT_EQ(384, r.text_area_height_px);
+  EXPECT_EQ(0, r.cell_width_px);
+}
+
+TEST(TerminalCapsTest, SixelGeometry_SyncTerm) {
+  // SyncTERM answers CSI ? 2 ; 1 S with CSI ? 2 ; 0 ; width ; height S.
+  const auto r = ParseTerminalReplies("\x1b[?2;0;640;400S\x1b[1;1R");
+  EXPECT_EQ(640, r.sixel_geometry_width_px);
+  EXPECT_EQ(400, r.sixel_geometry_height_px);
+  EXPECT_EQ(0, r.text_area_width_px);
+  const auto area = TextAreaPixelsFromReplies(r, 1326);
+  EXPECT_EQ(640, area.width);
+  EXPECT_EQ(400, area.height);
+}
+
+TEST(TerminalCapsTest, SixelGeometry_FailureStatusIgnored) {
+  const auto r = ParseTerminalReplies("\x1b[?2;1;640;400S\x1b[1;1R");
+  EXPECT_EQ(0, r.sixel_geometry_width_px);
+  EXPECT_EQ(0, r.sixel_geometry_height_px);
+}
+
+TEST(TerminalCapsTest, CTermVersionKeptInCaps) {
+  const auto caps = CapsFrom("\x1b[=67;84;101;114;109;1;326c\x1b[25;80R");
+  EXPECT_EQ(1326, caps.cterm_version);
+  EXPECT_EQ(0, CapsFrom("\x1b[?62;4c\x1b[1;1R").cterm_version);
+}
+
+TEST(TerminalCapsTest, CellSizeFromTextArea) {
+  auto c = CellSizeFromTextArea(640, 384, 80, 24);
+  EXPECT_EQ(8, c.width);
+  EXPECT_EQ(16, c.height);
+  c = CellSizeFromTextArea(640, 400, 80, 25);
+  EXPECT_EQ(8, c.width);
+  EXPECT_EQ(16, c.height);
+  c = CellSizeFromTextArea(640, 344, 80, 43);
+  EXPECT_EQ(8, c.width);
+  EXPECT_EQ(8, c.height);
+  // Unknown: unknown cell size.
+  c = CellSizeFromTextArea(0, 0, 80, 24);
+  EXPECT_EQ(0, c.width);
+  EXPECT_EQ(0, c.height);
+  c = CellSizeFromTextArea(640, 384, 0, 0);
+  EXPECT_EQ(0, c.width);
+  // Not evenly divisible: nearest whole pixel.
+  c = CellSizeFromTextArea(641, 384, 80, 24);
+  EXPECT_EQ(8, c.width);
+  EXPECT_EQ(16, c.height);
+  // Fractional browser cell, 768/80 = 9.6 px, rounds to 10.
+  c = CellSizeFromTextArea(768, 432, 80, 24);
+  EXPECT_EQ(10, c.width);
+  EXPECT_EQ(18, c.height);
+}
+
+TEST(TerminalCapsTest, ProbeTerminal_SyncTermGeometry) {
+  // SyncTERM ignores CSI 16 t and CSI 14 t, and answers CSI ? 2 ; 1 S.
+  FakeTerminalIO io;
+  io.geometry_reply = "\x1b[?2;0;640;384S";
+  const auto r = ProbeTerminal(io, kCellSizeQueries);
+  EXPECT_EQ(std::string(kCellSizeQueries) + "\x1b[6n", io.written);
+  EXPECT_EQ(0, r.cell_width_px);
+  EXPECT_EQ(640, r.sixel_geometry_width_px);
+  EXPECT_EQ(384, r.sixel_geometry_height_px);
+  ASSERT_TRUE(r.position.has_value());
+}
+
+TEST(TerminalCapsTest, XtermTextAreaIsNotOverwrittenBySixelGeometry) {
+  // Standard xterm answers CSI 14 t with the text area and CSI ? 2 ; 1 S with
+  // its maximum Sixel image size, often 1000x1000.
+  FakeTerminalIO io;
+  io.text_area_reply = "\x1b[4;480;800t";
+  io.geometry_reply = "\x1b[?2;0;1000;1000S";
+  const auto r = ProbeTerminal(io, kCellSizeQueries);
+  EXPECT_EQ(800, r.text_area_width_px);
+  EXPECT_EQ(480, r.text_area_height_px);
+  EXPECT_EQ(1000, r.sixel_geometry_width_px);
+  const auto area = TextAreaPixelsFromReplies(r, 0);
+  EXPECT_EQ(800, area.width);
+  EXPECT_EQ(480, area.height);
+}
+
+TEST(TerminalCapsTest, XtermSixelGeometryAloneIsNotTheTextArea) {
+  // Without a CSI 14 t reply, a non-SyncTERM geometry reply is not a text area.
+  const auto r = ParseTerminalReplies("\x1b[?2;0;1000;1000S\x1b[1;1R");
+  const auto area = TextAreaPixelsFromReplies(r, 0);
+  EXPECT_EQ(0, area.width);
+  EXPECT_EQ(0, area.height);
+}
+
+TEST(TerminalCapsTest, CellSizeFromTextAreaRejectsExtremeValues) {
+  auto c = CellSizeFromTextArea(std::numeric_limits<int>::max(), 384, 80, 24);
+  EXPECT_EQ(0, c.width);
+  EXPECT_EQ(0, c.height);
+  c = CellSizeFromTextArea(640, std::numeric_limits<int>::max(), 80, 24);
+  EXPECT_EQ(0, c.height);
+  c = CellSizeFromTextArea(16384, 16384, 80, 24);
+  EXPECT_EQ(205, c.width);
+  c = CellSizeFromTextArea(16385, 384, 80, 24);
+  EXPECT_EQ(0, c.width);
+  c = CellSizeFromTextArea(640, 384, 1001, 24);
+  EXPECT_EQ(0, c.width);
+}
+
+TEST(TerminalCapsTest, CTermTextAreaMismatchOnlyForOtherWholeCellRows) {
+  // SyncTERM 640x400 is 25 rows of 16 pixels.
+  EXPECT_TRUE(CTermTextAreaMismatch(1326, 640, 400, 80, 24));
+  EXPECT_TRUE(CTermTextAreaMismatch(2000, 640, 400, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(1326, 640, 384, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 384, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 400, 80, 25));
+  // Other SyncTERM modes with a 24-row grid: 80x28 at 8x14, and 80x43 at 8x8.
+  EXPECT_TRUE(CTermTextAreaMismatch(1326, 640, 392, 80, 24));
+  EXPECT_TRUE(CTermTextAreaMismatch(2000, 640, 344, 80, 24));
+
+  // xterm.js answering as CTerm: 10.6x19.2 pixels per cell.
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 848, 461, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 848, 480, 80, 25));
+  // Only one axis is fractional.
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 768, 432, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 800, 461, 80, 24));
+  // Whole-pixel columns and 450 px tall, which also divides by 25 rows. A
+  // 10 px wide cell isn't a SyncTERM font, so it's still a browser.
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 800, 450, 80, 24));
+
+  // Not CTerm, or unknown sizes.
+  EXPECT_FALSE(CTermTextAreaMismatch(0, 640, 400, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 0, 400, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 0, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 400, 0, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 400, 80, 0));
 }

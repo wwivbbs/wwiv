@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+# Generates bbs/sixel_logon_logo.cpp from the classic WWIV logo.
+#
+# Logo by Surgical Steel.
+# Source image: https://raw.githubusercontent.com/uriel1998/WWIV_Utilities/master/docs/wwiv-4.jpg
+# (275x135 JPEG, copper "WWIV" letters over a globe on black).
+#
+# Usage:
+#   python3 misc/gen_sixel_logon_logo.py wwiv-4.jpg bbs/sixel_logon_logo.cpp
+#
+# The black background is keyed out with a flood fill from the image edges
+# (pixels whose brightest channel is 16 or less), so dark pixels inside the
+# globe stay opaque. The result is cropped to the visible artwork, reduced to
+# at most 255 colors, and stored as palette indices (0 = transparent) with
+# simple run-length encoding: pairs of (count, index), count 1..255.
+
+import sys
+from collections import deque
+from PIL import Image
+
+BG_THRESHOLD = 16
+MAX_COLORS = 255
+
+
+def key_background(im):
+    w, h = im.size
+    px = im.load()
+    seen = [[False] * w for _ in range(h)]
+    q = deque()
+
+    def dark(x, y):
+        return max(px[x, y]) <= BG_THRESHOLD
+
+    for x in range(w):
+        for y in (0, h - 1):
+            if dark(x, y) and not seen[y][x]:
+                seen[y][x] = True
+                q.append((x, y))
+    for y in range(h):
+        for x in (0, w - 1):
+            if dark(x, y) and not seen[y][x]:
+                seen[y][x] = True
+                q.append((x, y))
+    while q:
+        x, y = q.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w and 0 <= ny < h and not seen[ny][nx] and dark(nx, ny):
+                seen[ny][nx] = True
+                q.append((nx, ny))
+    out = Image.new("RGBA", (w, h))
+    op = out.load()
+    for y in range(h):
+        for x in range(w):
+            r, g, b = px[x, y]
+            op[x, y] = (r, g, b, 0 if seen[y][x] else 255)
+    return out
+
+
+def main():
+    if len(sys.argv) != 3:
+        print(__doc__ or "usage: gen_sixel_logon_logo.py INPUT.jpg OUTPUT.cpp")
+        return 1
+    src = Image.open(sys.argv[1]).convert("RGB")
+    keyed = key_background(src)
+    bbox = keyed.getbbox()
+    if bbox is None:
+        sys.exit(f"error: {sys.argv[1]} has no visible artwork after removing the black background")
+    keyed = keyed.crop(bbox)
+    w, h = keyed.size
+    kp = keyed.load()
+
+    flat = Image.new("RGB", (w, h), (0, 0, 0))
+    fp = flat.load()
+    for y in range(h):
+        for x in range(w):
+            if kp[x, y][3]:
+                fp[x, y] = kp[x, y][:3]
+    quant = flat.quantize(colors=MAX_COLORS, method=Image.Quantize.MEDIANCUT,
+                          dither=Image.Dither.NONE)
+    palette = quant.getpalette()
+    qdata = list(quant.getdata())
+    used = max(qdata) + 1
+    palette = palette[: used * 3]
+
+    indices = []
+    for i, v in enumerate(qdata):
+        x, y = i % w, i // w
+        indices.append(0 if kp[x, y][3] == 0 else v + 1)
+
+    rle = []
+    i = 0
+    while i < len(indices):
+        j = i
+        while j < len(indices) and indices[j] == indices[i] and j - i < 255:
+            j += 1
+        rle.append((j - i, indices[i]))
+        i = j
+
+    lines = []
+    lines.append("/**************************************************************************/")
+    lines.append("/*                                                                        */")
+    lines.append("/*                              WWIV Version 5.x                          */")
+    lines.append("/*                Copyright (C)2026, WWIV Software Services               */")
+    lines.append("/*                                                                        */")
+    lines.append("/*    Licensed  under the  Apache License, Version  2.0 (the \"License\");  */")
+    lines.append("/*    you may not use this  file  except in compliance with the License.  */")
+    lines.append("/*    You may obtain a copy of the License at                             */")
+    lines.append("/*                                                                        */")
+    lines.append("/*                http://www.apache.org/licenses/LICENSE-2.0              */")
+    lines.append("/*                                                                        */")
+    lines.append("/*    Unless  required  by  applicable  law  or agreed to  in  writing,   */")
+    lines.append("/*    software  distributed  under  the  License  is  distributed on an   */")
+    lines.append("/*    \"AS IS\"  BASIS, WITHOUT  WARRANTIES  OR  CONDITIONS OF ANY  KIND,   */")
+    lines.append("/*    either  express  or implied.  See  the  License for  the specific   */")
+    lines.append("/*    language governing permissions and limitations under the License.   */")
+    lines.append("/*                                                                        */")
+    lines.append("/**************************************************************************/")
+    lines.append("")
+    lines.append("// Generated by misc/gen_sixel_logon_logo.py. Do not edit by hand.")
+    lines.append("//")
+    lines.append("// The classic colored WWIV logo: copper 3D \"WWIV\" letters over a globe.")
+    lines.append("// Logo by Surgical Steel.")
+    lines.append("// Source: https://raw.githubusercontent.com/uriel1998/WWIV_Utilities/master/docs/wwiv-4.jpg")
+    lines.append("//")
+    lines.append("// Palette index 0 is transparent (the logo's black background). The pixels")
+    lines.append("// are run-length encoded as (count, index) pairs, count 1..255.")
+    lines.append("")
+    lines.append('#include "bbs/sixel_logon_logo.h"')
+    lines.append("")
+    lines.append("#include <array>")
+    lines.append("#include <cstdint>")
+    lines.append("")
+    lines.append("namespace wwiv::bbs {")
+    lines.append("")
+    lines.append("namespace {")
+    lines.append("")
+    lines.append("// RGB triples. Entry 0 is unused (transparent).")
+    lines.append(f"constexpr std::array<uint8_t, {len(palette) + 3}> kLogoPalette = {{{{")
+    vals = [0, 0, 0] + palette
+    for k in range(0, len(vals), 15):
+        lines.append("    " + ", ".join(str(v) for v in vals[k:k + 15]) + ",")
+    lines.append("}};")
+    lines.append("")
+    lines.append(f"constexpr std::array<uint8_t, {len(rle) * 2}> kLogoRuns = {{{{")
+    flat_runs = []
+    for c, v in rle:
+        flat_runs.extend((c, v))
+    for k in range(0, len(flat_runs), 20):
+        lines.append("    " + ", ".join(str(v) for v in flat_runs[k:k + 20]) + ",")
+    lines.append("}};")
+    lines.append("")
+    lines.append("} // namespace")
+    lines.append("")
+    lines.append("const SixelLogonLogo& GetSixelLogonLogo() {")
+    lines.append("  static const SixelLogonLogo logo = [] {")
+    lines.append("    SixelLogonLogo l;")
+    lines.append(f"    l.width = {w};")
+    lines.append(f"    l.height = {h};")
+    lines.append("    l.rgb.reserve(static_cast<size_t>(l.width) * l.height * 3u);")
+    lines.append("    l.opaque.reserve(static_cast<size_t>(l.width) * l.height);")
+    lines.append("    for (size_t i = 0; i + 1 < kLogoRuns.size(); i += 2) {")
+    lines.append("      const int count = kLogoRuns[i];")
+    lines.append("      const uint8_t index = kLogoRuns[i + 1];")
+    lines.append("      for (int n = 0; n < count; ++n) {")
+    lines.append("        l.opaque.push_back(index != 0 ? 1 : 0);")
+    lines.append("        l.rgb.push_back(kLogoPalette[index * 3]);")
+    lines.append("        l.rgb.push_back(kLogoPalette[index * 3 + 1]);")
+    lines.append("        l.rgb.push_back(kLogoPalette[index * 3 + 2]);")
+    lines.append("      }")
+    lines.append("    }")
+    lines.append("    return l;")
+    lines.append("  }();")
+    lines.append("  return logo;")
+    lines.append("}")
+    lines.append("")
+    lines.append("} // namespace wwiv::bbs")
+    lines.append("")
+    with open(sys.argv[2], "w", newline="\n") as f:
+        f.write("\n".join(lines))
+    print(f"{w}x{h}, {used} colors, {len(rle)} runs")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
