@@ -258,25 +258,25 @@ TEST_F(Network2SubsResponseTest, RoundTripFromHost) {
   HostSub();
   {
     std::ofstream f(FilePath(nets_.front().dir, "saIBBSDAT.net"), std::ios::binary);
-    f << "You were added.\r\n";
+    f << "You were added.\n";
   }
   {
     std::ofstream f(FilePath(nets_.front().dir, "srIBBSDAT.net"), std::ios::binary);
-    f << "Your request was refused.\r\n";
+    f << "Your request was refused.\n";
   }
 
-  ExpectRoundTrip(false, "IBBSDAT", kResponses[0], "You were added.\r\n");
-  ExpectRoundTrip(false, "IBBSDAT", kResponses[4], "Your request was refused.\r\n");
+  ExpectRoundTrip(false, "IBBSDAT", kResponses[0], "You were added.\n");
+  ExpectRoundTrip(false, "IBBSDAT", kResponses[4], "Your request was refused.\n");
   ExpectRoundTrip(true, "IBBSDAT", kResponses[0], "");
   ExpectRoundTrip(true, "IBBSDAT", kResponses[2], "");
 
   ASSERT_TRUE(WriteSubcriberFile(FilePath(nets_.front().dir, DISALLOW_NET), {60}));
-  ExpectRoundTrip(false, "IBBSDAT", kResponses[3], "Your request was refused.\r\n");
+  ExpectRoundTrip(false, "IBBSDAT", kResponses[3], "Your request was refused.\n");
 
   {
     std::ofstream f(FilePath(nets_.front().dir, "sr.net"), std::ios::binary);
-    f << "Internal error.\r\n";
+    f << "Internal error.\n";
   }
-  ExpectRoundTrip(false, "", kResponses[5], "Internal error.\r\n");
+  ExpectRoundTrip(false, "", kResponses[5], "Internal error.\n");
   ExpectRoundTrip(true, "", kResponses[5], "");
 }
