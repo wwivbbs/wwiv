@@ -27,8 +27,13 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
+
+namespace wwiv::sdk {
+struct conference_t;
+} // namespace wwiv::sdk
 
 namespace wwiv::sdk::net {
 
@@ -89,6 +94,50 @@ int find_subscribed_sub(const Subs& subs, int net_num, const std::string& stype)
 subscribe_status_t get_subscribe_status(const Subs& subs, const Network& net, int net_num,
                                         const subscribe_hosts_t& hosts,
                                         const subs_lst_entry_t& entry);
+
+/** Toggles one conference key and returns the unique keys in uppercase, sorted order. */
+std::string toggle_subscribe_conference(const std::string& selected, char key);
+
+/** Returns the uppercase keys in selected that aren't configured message conferences. */
+std::string unknown_subscribe_conferences(const std::string& selected,
+                                          const std::set<conference_t>& confs);
+
+enum class stale_sub_reason_t {
+  // The subtype is no longer listed in subs.lst.
+  not_listed,
+  // subs.lst lists a different host than the one configured for the sub.
+  host_mismatch,
+  // The configured host node is no longer in bbsdata.net.
+  host_missing
+};
+
+/** A networked sub already on this board that no longer matches subs.lst or the node list. */
+struct stale_sub_t {
+  int sub_index{-1};
+  std::string name;
+  std::string filename;
+  std::string stype;
+  // Host configured for the sub on this network (0 means hosted by this board).
+  int16_t host{0};
+  // Host listed in subs.lst, valid only when listed is true.
+  int16_t listed_host{0};
+  bool listed{false};
+  std::vector<stale_sub_reason_t> reasons;
+};
+
+/**
+ * Finds subs already linked to this network whose subtype is no longer in subs.lst,
+ * whose subs.lst host differs from the configured host, or whose configured host is
+ * no longer in hosts. Subs hosted by this board (host 0 or this board's node) are
+ * never flagged. If hosts is empty, the node list check is skipped.
+ * If list wasn't found or has no entries, the subtype and host mismatch checks are skipped.
+ * Subtypes are compared without regard to case, as elsewhere in WWIV.
+ */
+std::vector<stale_sub_t> find_stale_subs(const Subs& subs, const Network& net, int net_num,
+                                         const subs_lst_t& list, const subscribe_hosts_t& hosts);
+
+/** Describes one reason a sub was flagged, for display to the sysop. */
+std::string stale_sub_reason_text(const stale_sub_t& stale, stale_sub_reason_t reason);
 
 bool valid_sub_filename(const std::string& filename);
 

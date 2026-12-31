@@ -19,6 +19,7 @@
 
 #include "sdk/net/sub_subscribe.h"
 
+#include "sdk/conf/conf.h"
 #include "sdk/net/packets.h"
 #include "sdk/qscan.h"
 #include "sdk/sdk_helper.h"
@@ -463,4 +464,162 @@ TEST_F(SubSubscribeTest, HandlesHostNumberLimits) {
   const auto p = packets();
   ASSERT_EQ(1u, p.size());
   EXPECT_EQ(32764, p[0].nh.tosys);
+}
+
+TEST_F(SubSubscribeTest, TogglesConferenceKeys) {
+  auto conf = toggle_subscribe_conference("", 's');
+  EXPECT_EQ("S", conf);
+  conf = toggle_subscribe_conference(conf, 'A');
+  EXPECT_EQ("AS", conf);
+  conf = toggle_subscribe_conference(conf, 's');
+  EXPECT_EQ("A", conf);
+  conf = toggle_subscribe_conference(conf, 'A');
+  EXPECT_EQ("", conf);
+  EXPECT_EQ("BC", toggle_subscribe_conference("abbc", 'A'));
+}
+
+TEST_F(SubSubscribeTest, FindsUnknownConferenceKeys) {
+  std::set<conference_t> confs;
+  for (const auto key : {'A', 'S'}) {
+    conference_t c{};
+    c.key.key(key);
+    confs.insert(c);
+  }
+  EXPECT_EQ("", unknown_subscribe_conferences("", confs));
+  EXPECT_EQ("", unknown_subscribe_conferences("AS", confs));
+  EXPECT_EQ("", unknown_subscribe_conferences("as", confs));
+  EXPECT_EQ("BZ", unknown_subscribe_conferences("aBsZ", confs));
+  EXPECT_EQ("A", unknown_subscribe_conferences("a", {}));
+}
+
+namespace {
+
+subboard_t networked_sub(const std::string& name, int net_num, const std::string& stype,
+                         int16_t host) {
+  auto s = default_message_sub();
+  s.name = name;
+  s.filename = name;
+  subboard_network_data_t n{};
+  n.stype = stype;
+  n.net_num = static_cast<int16_t>(net_num);
+  n.host = host;
+  s.nets.push_back(n);
+  return s;
+}
+
+subs_lst_t subs_list(std::initializer_list<subs_lst_entry_t> entries) {
+  subs_lst_t list;
+  list.found = true;
+  list.entries = entries;
+  return list;
+}
+
+} // namespace
+
+TEST_F(SubSubscribeTest, FlagsSubtypeMissingFromSubsLst) {
+  save({networked_sub("gone", 0, "GONE", 2)});
+  const auto subs = load();
+  const auto hosts = load_subscribe_hosts(networks[0]);
+  const auto stale = find_stale_subs(subs, networks[0], 0, subs_list({entry("OTHER", 2)}), hosts);
+  ASSERT_EQ(1u, stale.size());
+  EXPECT_EQ("GONE", stale[0].stype);
+  EXPECT_EQ("gone", stale[0].name);
+  EXPECT_FALSE(stale[0].listed);
+  ASSERT_EQ(1u, stale[0].reasons.size());
+  EXPECT_EQ(stale_sub_reason_t::not_listed, stale[0].reasons[0]);
+}
+
+TEST_F(SubSubscribeTest, FlagsHostMismatch) {
+  save({networked_sub("moved", 0, "MOVED", 2)});
+  const auto subs = load();
+  const auto hosts = load_subscribe_hosts(networks[0]);
+  const auto stale = find_stale_subs(subs, networks[0], 0, subs_list({entry("MOVED", 3)}), hosts);
+  ASSERT_EQ(1u, stale.size());
+  EXPECT_TRUE(stale[0].listed);
+  EXPECT_EQ(3, stale[0].listed_host);
+  ASSERT_EQ(1u, stale[0].reasons.size());
+  EXPECT_EQ(stale_sub_reason_t::host_mismatch, stale[0].reasons[0]);
+  EXPECT_EQ("subs.lst lists host @3 instead of @2",
+            stale_sub_reason_text(stale[0], stale[0].reasons[0]));
+}
+
+TEST_F(SubSubscribeTest, FlagsHostMissingFromNodeList) {
+  save({networked_sub("lost", 0, "LOST", 9)});
+  const auto subs = load();
+  const auto hosts = load_subscribe_hosts(networks[0]);
+  ASSERT_FALSE(hosts.contains(9));
+  const auto stale = find_stale_subs(subs, networks[0], 0, subs_list({entry("LOST", 9)}), hosts);
+  ASSERT_EQ(1u, stale.size());
+  ASSERT_EQ(1u, stale[0].reasons.size());
+  EXPECT_EQ(stale_sub_reason_t::host_missing, stale[0].reasons[0]);
+}
+
+TEST_F(SubSubscribeTest, DoesNotFlagSelfHostedSubs) {
+  save({networked_sub("here", 0, "HERE", 0), networked_sub("mine", 0, "MINE", 1),
+        networked_sub("local", 0, "LOCAL", 0)});
+  const auto subs = load();
+  const auto hosts = load_subscribe_hosts(networks[0]);
+  // Not listed, and the listed host differs, but this board hosts these subs.
+  const auto stale =
+      find_stale_subs(subs, networks[0], 0, subs_list({entry("MINE", 2), entry("LOCAL", 3)}), hosts);
+  EXPECT_TRUE(stale.empty());
+}
+
+TEST_F(SubSubscribeTest, DoesNotFlagHealthySubs) {
+  save({networked_sub("good", 0, "GOOD", 2), networked_sub("other", 1, "OTHER", 9)});
+  const auto subs = load();
+  const auto hosts = load_subscribe_hosts(networks[0]);
+  const auto stale = find_stale_subs(subs, networks[0], 0, subs_list({entry("GOOD", 2)}), hosts);
+  EXPECT_TRUE(stale.empty());
+}
+
+TEST_F(SubSubscribeTest, MatchesStaleSubtypesIgnoringCase) {
+  save({networked_sub("mixed", 0, "GenChat", 2), networked_sub("gone", 0, "OldSub", 3)});
+  const auto subs = load();
+  const auto hosts = load_subscribe_hosts(networks[0]);
+  const auto stale =
+      find_stale_subs(subs, networks[0], 0, subs_list({entry("GENCHAT", 2)}), hosts);
+  ASSERT_EQ(1u, stale.size());
+  EXPECT_EQ("OldSub", stale[0].stype);
+  ASSERT_EQ(1u, stale[0].reasons.size());
+  EXPECT_EQ(stale_sub_reason_t::not_listed, stale[0].reasons[0]);
+}
+
+TEST_F(SubSubscribeTest, SkipsNodeListCheckWhenNodeListIsEmpty) {
+  save({networked_sub("good", 0, "GOOD", 2)});
+  const auto subs = load();
+  const subscribe_hosts_t hosts;
+  const auto stale = find_stale_subs(subs, networks[0], 0, subs_list({entry("GOOD", 2)}), hosts);
+  EXPECT_TRUE(stale.empty());
+}
+
+TEST_F(SubSubscribeTest, SkipsSubsLstChecksWhenListIsMissingOrEmpty) {
+  save({networked_sub("good", 0, "GOOD", 2), networked_sub("lost", 0, "LOST", 9)});
+  const auto subs = load();
+  const auto hosts = load_subscribe_hosts(networks[0]);
+
+  const subs_lst_t missing;
+  auto empty = subs_list({});
+  auto not_found = subs_list({entry("GOOD", 3)});
+  not_found.found = false;
+
+  for (const auto& list : {missing, empty, not_found}) {
+    const auto stale = find_stale_subs(subs, networks[0], 0, list, hosts);
+    // The host node is still checked against bbsdata.net.
+    ASSERT_EQ(1u, stale.size());
+    EXPECT_EQ("LOST", stale[0].stype);
+    EXPECT_FALSE(stale[0].listed);
+    ASSERT_EQ(1u, stale[0].reasons.size());
+    EXPECT_EQ(stale_sub_reason_t::host_missing, stale[0].reasons[0]);
+  }
+}
+
+TEST_F(SubSubscribeTest, FindsUnknownConferenceKeysIgnoringConfiguredKeyCase) {
+  std::set<conference_t> confs;
+  conference_t c{};
+  c.key.key('a');
+  confs.insert(c);
+  EXPECT_EQ("", unknown_subscribe_conferences("A", confs));
+  EXPECT_EQ("", unknown_subscribe_conferences("a", confs));
+  EXPECT_EQ("B", unknown_subscribe_conferences("AB", confs));
 }

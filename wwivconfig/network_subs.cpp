@@ -121,6 +121,102 @@ private:
   std::streambuf* old_;
 };
 
+class ConferencePickerItem final : public SubDialog<std::string> {
+public:
+  ConferencePickerItem(const Config& config, std::string& value,
+                       const std::set<conference_t>& confs)
+      : SubDialog<std::string>(config, value), value_(value), confs_(confs) {
+    set_width(50);
+  }
+
+  void RunSubDialog(CursesWindow* window) override {
+    auto pending = ToStringUpperCase(value_);
+    std::vector<std::pair<char, std::string>> choices;
+    for (const auto& c : confs_) {
+      choices.emplace_back(to_upper_case_char(c.key.key()), clean(c.conf_name));
+    }
+    // Keep unknown keys visible so the sysop can unmark them.
+    for (const auto c : unknown_subscribe_conferences(pending, confs_)) {
+      if (std::none_of(choices.begin(), choices.end(),
+                       [c](const auto& choice) { return choice.first == c; })) {
+        choices.emplace_back(c, "(Unknown conference)");
+      }
+    }
+    if (choices.empty()) {
+      messagebox(window, "No message conferences are configured on this board.");
+      return;
+    }
+
+    std::string hotkeys = " ";
+    for (const auto& [key, name] : choices) {
+      if (is_conference_hotkey(key)) {
+        hotkeys.push_back(key);
+      }
+    }
+
+    int current = 0;
+    bool changed = false;
+    while (true) {
+      std::vector<ListBoxItem> items;
+      for (size_t i = 0; i < choices.size(); ++i) {
+        const auto& [key, name] = choices[i];
+        const auto* mark = pending.find(key) != std::string::npos ? "[X]" : "[ ]";
+        auto text = clean(fmt::format("{} {}) {}", mark, key, name));
+        // Keep the width stable while toggling.
+        text.resize(68, ' ');
+        items.emplace_back(std::move(text), is_conference_hotkey(key) ? key : 0,
+                           static_cast<int>(i));
+      }
+      ListBox box(window, "Conferences: Enter saves, Esc cancels", items);
+      box.set_additional_hotkeys(hotkeys);
+      box.set_help_items(
+          {{"Esc", "Cancel"}, {"Spc", "Toggle"}, {"A-Z", "Toggle key"}, {"Enter", "Done"}});
+      box.set_context_help("Conference keys toggle that conference, as in the //BE sub editor.");
+      box.set_selected(current);
+      const auto result = box.Run();
+      if (result.type == ListBoxResultType::NO_SELECTION) {
+        return;
+      }
+      if (result.type == ListBoxResultType::SELECTION) {
+        if (changed) {
+          value_ = pending;
+        }
+        return;
+      }
+      if (result.selected < 0 || static_cast<size_t>(result.selected) >= choices.size()) {
+        continue;
+      }
+      current = result.selected;
+      const auto key = choices[static_cast<size_t>(current)].first;
+      if ((result.hotkey == ' ' || result.hotkey == key) && key != 0) {
+        pending = toggle_subscribe_conference(pending, key);
+        changed = true;
+      }
+    }
+  }
+
+protected:
+  [[nodiscard]] std::string menu_label() const override {
+    std::string label;
+    if (confs_.empty() && value_.empty()) {
+      label = "(No conferences defined)";
+    } else {
+      label = (value_.empty() ? std::string("(None)") : value_) + " [Enter to choose]";
+    }
+    const auto w = static_cast<size_t>(std::max(0, width()));
+    label.resize(w, ' ');
+    return label;
+  }
+
+private:
+  static bool is_conference_hotkey(char key) {
+    return (key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9');
+  }
+
+  std::string& value_;
+  const std::set<conference_t>& confs_;
+};
+
 class SubsBrowser final {
 public:
   SubsBrowser(CursesWindow* window, const Config& config, Networks& networks, int net_num)
@@ -153,7 +249,7 @@ public:
       confs_ = std::move(confs.subs);
     }
     if (confs_.size() == 1) {
-      settings_.conf = std::string(1, confs_.begin()->key.key());
+      settings_.conf = std::string(1, to_upper_case_char(confs_.begin()->key.key()));
     }
 
     int current = -1;
@@ -179,6 +275,10 @@ public:
         case subscribe_status_t::carried:
           mark = "[-]";
           state = "carried";
+          if (find_stale(e.stype) != nullptr) {
+            mark = "[!]";
+            state = "stale";
+          }
           break;
         case subscribe_status_t::local:
           mark = "[-]";
@@ -212,6 +312,9 @@ public:
 
       auto title = fmt::format("{} subs.lst: {} shown, {} selected", net_.name, visible.size(),
                                selected_.size());
+      if (!stale_.empty()) {
+        title += fmt::format(", {} stale", stale_.size());
+      }
       if (!search_.empty()) {
         title += fmt::format(" [{}]", search_);
       }
@@ -224,7 +327,7 @@ public:
       }
 
       ListBox box(window_, clean(title), items);
-      box.set_additional_hotkeys("/FCH MEA?");
+      box.set_additional_hotkeys("/FCH MEAO?");
       box.set_help_items({{"Esc", "Exit"},
                           {"/ F", "Find"},
                           {"C", "Cat"},
@@ -234,9 +337,12 @@ public:
                           {"Enter", "Info"},
                           {"E", "Edit"},
                           {"A", "Add"},
+                          {"O", "Stale"},
                           {"?", "Help"}});
       const auto pos = std::find(visible.begin(), visible.end(), current);
       box.set_selected(pos == visible.end() ? 0 : static_cast<int>(pos - visible.begin()));
+      box.set_context_help(
+          "Mark subs that need the same settings; one set of settings applies to all.");
       const auto result = box.Run();
 
       int index = -1;
@@ -291,15 +397,27 @@ public:
       case 'A':
         review();
         break;
+      case 'O':
+        show_stale();
+        break;
       case '?':
-        show(window_, {"/ or F: Search (enter a blank search to clear it)", "C: Filter by category",
+        show(window_, {"A: All selected subs share Read ACS, Post ACS, Max Messages,",
+                       "Conferences, Send Requests, Email Other Hosts, and ANSI Only settings.",
+                       "Mark subs sharing the same settings together; add others separately.",
+                       "In Conferences, press Enter to choose from the configured conferences.", "",
+                       "/ or F: Search (enter a blank search to clear it)", "C: Filter by category",
                        "H: Hide or show subs this board already carries",
                        "Space: Select or unselect the current sub",
                        "M: Select or unselect all visible available subs", "Enter: Show details",
                        "E: Edit the name and filename of a pending sub",
-                       "A: Review and add the selected subs", "Esc: Exit", "",
+                       "A: Review and add the selected subs",
+                       "O: List stale networked subs on this board", "Esc: Exit", "",
                        "auto: The host accepts automated requests.",
-                       "manual: Contact the host sysop to request the sub."});
+                       "manual: Contact the host sysop to request the sub.",
+                       "[!] stale: This board carries the sub, but its subtype is missing from",
+                       "subs.lst, subs.lst lists a different host, or its host is not in",
+                       "bbsdata.net. Press O for the reasons. Remove or relink stale subs",
+                       "with //BE in the BBS."});
         break;
       default:
         break;
@@ -313,7 +431,50 @@ private:
       messagebox(window_, "Unable to read the existing subs.");
       return false;
     }
+    stale_ = find_stale_subs(subs_, net_, net_num_, list_, hosts_);
     return true;
+  }
+
+  const stale_sub_t* find_stale(const std::string& stype) const {
+    for (const auto& stale : stale_) {
+      if (iequals(stale.stype, stype)) {
+        return &stale;
+      }
+    }
+    return nullptr;
+  }
+
+  void show_stale() {
+    if (!reload()) {
+      return;
+    }
+    std::vector<std::string> lines;
+    if (stale_.empty()) {
+      lines.emplace_back(fmt::format("No stale networked subs were found for {}.", net_.name));
+    } else {
+      lines.emplace_back(fmt::format("Stale networked subs on {} ({}):", net_.name, stale_.size()));
+      lines.emplace_back("");
+      for (const auto& stale : stale_) {
+        lines.emplace_back(fmt::format("{}  {} ({})  host @{}", stale.stype, stale.name,
+                                       stale.filename, stale.host));
+        for (const auto reason : stale.reasons) {
+          lines.emplace_back(fmt::format("  {}", stale_sub_reason_text(stale, reason)));
+        }
+      }
+      lines.emplace_back("");
+      lines.emplace_back("Remove or relink these subs with //BE (//BOARDEDIT) in the BBS.");
+      lines.emplace_back("This check does not change any subs.");
+    }
+    if (!list_.found || list_.entries.empty()) {
+      lines.emplace_back("");
+      lines.emplace_back(
+          "subs.lst is missing or empty, so subtypes and listed hosts were not checked.");
+    }
+    if (hosts_.empty()) {
+      lines.emplace_back("");
+      lines.emplace_back("bbsdata.net is missing or empty, so host nodes were not checked.");
+    }
+    show(window_, lines);
   }
 
   std::string category_name(int16_t c) const {
@@ -374,7 +535,15 @@ private:
       const auto n = find_subscribed_sub(subs_, net_num_, e.stype);
       if (n >= 0) {
         const auto& s = subs_.sub(static_cast<size_t>(n));
-        return fmt::format("Already carried as {} ({})", s.name, s.filename);
+        auto text = fmt::format("Already carried as {} ({})", s.name, s.filename);
+        if (const auto* stale = find_stale(e.stype)) {
+          text += ". Stale:";
+          for (const auto reason : stale->reasons) {
+            text += " " + stale_sub_reason_text(*stale, reason) + ";";
+          }
+          text += " remove or relink it with //BE in the BBS";
+        }
+        return text;
       }
       return "Already carried";
     }
@@ -567,6 +736,7 @@ private:
       return;
     }
     hosts_ = load_subscribe_hosts(net_);
+    stale_ = find_stale_subs(subs_, net_, net_num_, list_, hosts_);
 
     const UserManager um(config_);
     User user{};
@@ -600,9 +770,9 @@ private:
         items.add(new Label("Max Messages:"),
                   new NumberEditItem<uint16_t, 5>(&settings.maxmsgs, 1, 65535),
                   "Maximum number of messages to keep in each new sub", 1, y++);
-        items.add(new Label("Conferences:"),
-                  new StringEditItem<std::string&>(26, settings.conf, EditLineMode::UPPER_ONLY),
-                  conf_help, 1, y++);
+        items.add(
+            new Label("Conferences:"), new ConferencePickerItem(config_, settings.conf, confs_),
+            "Press Enter to choose conferences from the list of configured conferences", 1, y++);
         items.add(new Label("Send Requests:"), new BooleanEditItem(&settings.send_requests),
                   "Queue add requests to hosts that accept automated requests (R)", 1, y++);
         items.add(new Label("Email Other Hosts:"), new BooleanEditItem(&settings.email_manual),
@@ -610,7 +780,9 @@ private:
         items.add(new Label("ANSI Only:"), new BooleanEditItem(&settings.apply_ansi),
                   "Make subs flagged A in subs.lst ANSI only", 1, y++);
         items.relayout_items_and_labels();
-        items.Run(fmt::format("Settings for {} selected sub(s)", selected_.size()));
+        items.Run(selected_.size() == 1
+                      ? std::string("Settings apply to 1 selected sub")
+                      : fmt::format("Settings apply to all {} selected subs", selected_.size()));
       }
 
       bool valid = true;
@@ -628,13 +800,7 @@ private:
         valid = false;
       }
       settings.conf = ToStringUpperCase(settings.conf);
-      std::string unknown;
-      for (const auto c : settings.conf) {
-        if (std::none_of(confs_.begin(), confs_.end(),
-                         [c](const conference_t& conf) { return conf.key.key() == c; })) {
-          unknown.push_back(c);
-        }
-      }
+      const auto unknown = unknown_subscribe_conferences(settings.conf, confs_);
       if (!unknown.empty()) {
         show(window_, {fmt::format("Unknown conference key(s): {}", unknown), conf_help});
         valid = false;
@@ -712,7 +878,7 @@ private:
       } else {
         question.emplace_back("No requests will be sent.");
       }
-      question.emplace_back("Press Y to add, or any other key to cancel.");
+      question.emplace_back("Press Y to add, or any other key to cancel");
       if (!dialog_yn(window_, question)) {
         return;
       }
@@ -760,6 +926,7 @@ private:
   subs_lst_t list_;
   subscribe_hosts_t hosts_;
   std::set<conference_t> confs_;
+  std::vector<stale_sub_t> stale_;
   std::vector<subscribe_selection_t> selected_;
   subscribe_settings_t settings_;
   std::string search_;

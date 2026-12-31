@@ -330,6 +330,15 @@ void ListBox::DisplayFooter() {
   curses_out->footer()->ShowHelpItems(0, help_items_);
   if (!typeahead_.empty()) {
     curses_out->footer()->ShowContextHelp(StrCat("Find: ", typeahead_));
+  } else if (!context_help_.empty()) {
+    auto hint = context_help_;
+    auto* footer = curses_out->footer()->window();
+    const auto max_width = static_cast<size_t>(std::max(0, footer->GetMaxX() - 1));
+    if (hint.size() > max_width) {
+      hint.resize(max_width);
+    }
+    curses_out->footer()->ShowContextHelp(hint);
+    footer->Refresh();
   }
 }
 

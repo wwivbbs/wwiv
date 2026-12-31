@@ -25,6 +25,8 @@
 #include "core/strings.h"
 #include "fmt/format.h"
 #include "sdk/bbslist.h"
+#include "sdk/conf/conf.h"
+#include "sdk/conf/conf_set.h"
 #include "sdk/filenames.h"
 #include "sdk/net/legacy_net.h"
 #include "sdk/net/packets.h"
@@ -196,12 +198,96 @@ subscribe_status_t get_subscribe_status(const Subs& subs, const Network& net, in
   return subscribe_status_t::available;
 }
 
+std::vector<stale_sub_t> find_stale_subs(const Subs& subs, const Network& net, int net_num,
+                                         const subs_lst_t& list, const subscribe_hosts_t& hosts) {
+  std::vector<stale_sub_t> result;
+  for (int i = 0; i < subs.size(); ++i) {
+    const auto& sub = subs.sub(static_cast<size_t>(i));
+    for (const auto& n : sub.nets) {
+      if (n.net_num != net_num) {
+        continue;
+      }
+      // Host 0 means this board hosts the sub. A host equal to this board's node
+      // is treated the same way.
+      if (n.host <= 0 || n.host == net.sysnum) {
+        continue;
+      }
+
+      stale_sub_t stale;
+      stale.sub_index = i;
+      stale.name = sub.name;
+      stale.filename = sub.filename;
+      stale.stype = n.stype;
+      stale.host = n.host;
+
+      // Without a usable subs.lst, only the host node can be checked.
+      if (list.found && !list.entries.empty()) {
+        const subs_lst_entry_t* listed = nullptr;
+        for (const auto& e : list.entries) {
+          if (iequals(e.stype, n.stype)) {
+            listed = &e;
+            break;
+          }
+        }
+        if (listed == nullptr) {
+          stale.reasons.push_back(stale_sub_reason_t::not_listed);
+        } else {
+          stale.listed = true;
+          stale.listed_host = listed->host;
+          if (listed->host != n.host) {
+            stale.reasons.push_back(stale_sub_reason_t::host_mismatch);
+          }
+        }
+      }
+      if (!hosts.empty() && !hosts.contains(static_cast<uint16_t>(n.host))) {
+        stale.reasons.push_back(stale_sub_reason_t::host_missing);
+      }
+      if (!stale.reasons.empty()) {
+        result.push_back(std::move(stale));
+      }
+    }
+  }
+  return result;
+}
+
+std::string stale_sub_reason_text(const stale_sub_t& stale, stale_sub_reason_t reason) {
+  switch (reason) {
+  case stale_sub_reason_t::not_listed:
+    return "subtype is no longer listed in subs.lst";
+  case stale_sub_reason_t::host_mismatch:
+    return fmt::format("subs.lst lists host @{} instead of @{}", stale.listed_host, stale.host);
+  case stale_sub_reason_t::host_missing:
+    return fmt::format("host @{} is not in bbsdata.net", stale.host);
+  }
+  return {};
+}
+
 bool valid_sub_filename(const std::string& filename) {
   if (filename.empty() || filename.size() > 8 || reserved_filename(filename)) {
     return false;
   }
   return std::all_of(filename.begin(), filename.end(),
                      [](char c) { return is_alnum(c) || c == '_' || c == '-'; });
+}
+
+std::string toggle_subscribe_conference(const std::string& selected, char key) {
+  conf_set_t set;
+  set.from_string(selected);
+  set.toggle(to_upper_case_char(key));
+  return set.to_string();
+}
+
+std::string unknown_subscribe_conferences(const std::string& selected,
+                                          const std::set<conference_t>& confs) {
+  std::string unknown;
+  for (const auto c : ToStringUpperCase(selected)) {
+    if (std::none_of(confs.begin(), confs.end(), [c](const conference_t& conf) {
+          return to_upper_case_char(conf.key.key()) == c;
+        })) {
+      unknown.push_back(c);
+    }
+  }
+  return unknown;
 }
 
 std::string unique_sub_filename(const Config& config, const Subs& subs, const std::string& base,
