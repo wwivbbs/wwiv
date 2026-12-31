@@ -24,6 +24,7 @@
 #include "common/terminal_caps.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -426,6 +427,82 @@ TEST(SixelLogonUiTest, SyncTerm80x25With24RowsUses8x16And640x384) {
   const auto matched = ResolveSixelLogonCanvas(caps);
   EXPECT_EQ(640, matched.width);
   EXPECT_EQ(384, matched.height);
+}
+
+TEST(SixelLogonUiTest, SyncTerm19And20Report25RowsOr24Rows) {
+  for (const int version : {1326, 2000}) {
+    SCOPED_TRACE(version);
+    TerminalCaps caps;
+    caps.sixel = true;
+    caps.cterm_version = version;
+    caps.screen_cols = 80;
+    caps.screen_rows = 24;
+    caps.text_area_width_px = 640;
+    caps.text_area_height_px = 400;
+    caps.cell_width_px = 8;
+    caps.cell_height_px = 17;
+    EXPECT_TRUE(CTermTextAreaMismatch(version, 640, 400, 80, 24));
+    auto cell = ResolveSixelLogonCellSize(caps);
+    EXPECT_EQ(8, cell.width);
+    EXPECT_EQ(16, cell.height);
+    auto canvas = ResolveSixelLogonCanvas(caps);
+    EXPECT_EQ(640, canvas.width);
+    EXPECT_EQ(384, canvas.height);
+
+    caps.text_area_height_px = 384;
+    caps.cell_width_px = 8;
+    caps.cell_height_px = 16;
+    EXPECT_FALSE(CTermTextAreaMismatch(version, 640, 384, 80, 24));
+    cell = ResolveSixelLogonCellSize(caps);
+    EXPECT_EQ(8, cell.width);
+    EXPECT_EQ(16, cell.height);
+    canvas = ResolveSixelLogonCanvas(caps);
+    EXPECT_EQ(640, canvas.width);
+    EXPECT_EQ(384, canvas.height);
+  }
+}
+
+TEST(SixelLogonUiTest, CTermBrowserFractionalTextAreaKeepsExactCanvas) {
+  // The web terminal can answer as CTerm 2.0 while xterm.js still reports
+  // fractional cells. Its canvas must match the same terminal without CTerm.
+  struct Case {
+    double cell_w;
+    double cell_h;
+    int rows;
+  };
+  const Case cases[] = {
+      {10.6, 19.2, 24}, {10.6, 19.2, 25}, {9.6, 18.0, 24}, {9.6, 19.2, 25}, {10.0, 19.2, 24},
+      // Whole-pixel columns, and 450 px tall divides by 25 rows (18 px).
+      {10.0, 18.75, 24},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.cell_w);
+    SCOPED_TRACE(c.cell_h);
+    SCOPED_TRACE(c.rows);
+    TerminalCaps caps;
+    caps.sixel = true;
+    caps.cterm_version = 2000;
+    caps.cell_width_px = static_cast<int>(std::lround(c.cell_w));
+    caps.cell_height_px = static_cast<int>(std::lround(c.cell_h));
+    caps.text_area_width_px = static_cast<int>(std::lround(80 * c.cell_w));
+    caps.text_area_height_px = static_cast<int>(std::lround(c.rows * c.cell_h));
+    caps.screen_cols = 80;
+    caps.screen_rows = c.rows;
+    EXPECT_FALSE(CTermTextAreaMismatch(caps.cterm_version, caps.text_area_width_px,
+                                       caps.text_area_height_px, 80, c.rows));
+    const auto cell = ResolveSixelLogonCellSize(caps);
+    EXPECT_EQ(caps.cell_width_px, cell.width);
+    EXPECT_EQ(caps.cell_height_px, cell.height);
+    const auto canvas = ResolveSixelLogonCanvas(caps);
+    EXPECT_EQ(caps.text_area_width_px, canvas.width);
+    EXPECT_EQ(static_cast<int>(std::lround(24.0 * caps.text_area_height_px / c.rows)),
+              canvas.height);
+
+    caps.cterm_version = 0;
+    const auto plain = ResolveSixelLogonCanvas(caps);
+    EXPECT_EQ(plain.width, canvas.width);
+    EXPECT_EQ(plain.height, canvas.height);
+  }
 }
 
 TEST(SixelLogonUiTest, XtermJsFractionalTextAreaKeepsExactCanvas) {

@@ -407,3 +407,32 @@ TEST(TerminalCapsTest, CellSizeFromTextAreaRejectsExtremeValues) {
   c = CellSizeFromTextArea(640, 384, 1001, 24);
   EXPECT_EQ(0, c.width);
 }
+
+TEST(TerminalCapsTest, CTermTextAreaMismatchOnlyForOtherWholeCellRows) {
+  // SyncTERM 640x400 is 25 rows of 16 pixels.
+  EXPECT_TRUE(CTermTextAreaMismatch(1326, 640, 400, 80, 24));
+  EXPECT_TRUE(CTermTextAreaMismatch(2000, 640, 400, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(1326, 640, 384, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 384, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 400, 80, 25));
+  // Other SyncTERM modes with a 24-row grid: 80x28 at 8x14, and 80x43 at 8x8.
+  EXPECT_TRUE(CTermTextAreaMismatch(1326, 640, 392, 80, 24));
+  EXPECT_TRUE(CTermTextAreaMismatch(2000, 640, 344, 80, 24));
+
+  // xterm.js answering as CTerm: 10.6x19.2 pixels per cell.
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 848, 461, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 848, 480, 80, 25));
+  // Only one axis is fractional.
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 768, 432, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 800, 461, 80, 24));
+  // Whole-pixel columns and 450 px tall, which also divides by 25 rows. A
+  // 10 px wide cell isn't a SyncTERM font, so it's still a browser.
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 800, 450, 80, 24));
+
+  // Not CTerm, or unknown sizes.
+  EXPECT_FALSE(CTermTextAreaMismatch(0, 640, 400, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 0, 400, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 0, 80, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 400, 0, 24));
+  EXPECT_FALSE(CTermTextAreaMismatch(2000, 640, 400, 80, 0));
+}

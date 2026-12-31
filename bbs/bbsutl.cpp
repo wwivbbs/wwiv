@@ -370,12 +370,11 @@ int check_ansi() {
     const auto area = TextAreaPixelsFromReplies(cell, caps.cterm_version);
     int area_w = area.width;
     int area_h = area.height;
-    if (caps.cterm_version > 0 && area_w > 0 && area_h > 0 && screen_cols > 0 &&
-        screen_rows > 0 && (area_w % screen_cols != 0 || area_h % screen_rows != 0)) {
-      // SyncTERM fonts are whole pixels, so a text area that doesn't divide
-      // evenly by the grid means the grid doesn't match the font, for example
+    if (CTermTextAreaMismatch(caps.cterm_version, area_w, area_h, screen_cols, screen_rows)) {
+      // SyncTERM text area for a different number of rows, for example
       // 640x400 (80x25, 8x16) divided by 24 rows, which would give 8x17 and a
       // 400 px tall 24-row card. Ignore it and use SyncTERM's 8x16 cell.
+      // Fractional browser areas are kept.
       area_w = 0;
       area_h = 0;
     }

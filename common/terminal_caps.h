@@ -120,6 +120,16 @@ struct CellSize {
                                             int cols, int rows);
 
 /**
+ * True when a CTerm text area is made of whole-pixel cells for a different
+ * number of rows than the detected grid, for example SyncTERM's 640x400
+ * (80x25 at 8x16) with a 24-row grid. Such an area should be ignored.
+ * A fractional area, as reported by a browser such as xterm.js that answers
+ * as CTerm, is not a mismatch and is used as reported.
+ */
+[[nodiscard]] bool CTermTextAreaMismatch(int cterm_version, int text_area_width_px,
+                                         int text_area_height_px, int cols, int rows) noexcept;
+
+/**
  * Picks the text area's pixel size from the replies. The CSI 14 t reply wins.
  * The CSI ? 2 ; 1 S reply is used only when CSI 14 t was not answered and the
  * terminal is SyncTERM (cterm_version > 0), because standard xterm answers

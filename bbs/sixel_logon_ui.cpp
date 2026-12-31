@@ -1169,14 +1169,12 @@ SixelLogonResult RunSixelNewUserCard(SixelLogonTheme theme) {
 
 } // namespace
 
-// SyncTERM fonts are whole pixels, so its text area divides evenly by its
-// rows and columns. If it doesn't, the grid doesn't describe that text area,
-// for example 640x400 (80x25) divided by 24 rows.
+// SyncTERM fonts are whole pixels. If its text area fits a different number of
+// rows, the grid doesn't describe that text area, for example 640x400 (80x25)
+// divided by 24 rows.
 bool SyncTermTextAreaMismatch(const TerminalCaps& caps) noexcept {
-  return caps.cterm_version > 0 && caps.text_area_width_px > 0 &&
-         caps.text_area_height_px > 0 && caps.screen_cols > 0 && caps.screen_rows > 0 &&
-         (caps.text_area_width_px % caps.screen_cols != 0 ||
-          caps.text_area_height_px % caps.screen_rows != 0);
+  return CTermTextAreaMismatch(caps.cterm_version, caps.text_area_width_px,
+                               caps.text_area_height_px, caps.screen_cols, caps.screen_rows);
 }
 
 CellSize ResolveSixelLogonCellSize(const TerminalCaps& caps) {
@@ -1202,9 +1200,9 @@ SixelCanvasSize ResolveSixelLogonCanvas(const TerminalCaps& caps) {
   // border toward the right side of the card.
   if (caps.text_area_width_px > 0 && caps.screen_cols > 0 && caps.text_area_height_px > 0 &&
       caps.screen_rows > 0) {
-    // SyncTERM fonts are whole pixels. If its text area doesn't divide evenly
-    // by the grid, the grid doesn't describe that text area (for example
-    // 640x400 from 80x25 with 24 rows), so keep the cell-size canvas.
+    // SyncTERM fonts are whole pixels. If its text area fits a different
+    // number of rows (for example 640x400 from 80x25 with 24 rows), keep the
+    // cell-size canvas.
     const bool syncterm_mismatch = SyncTermTextAreaMismatch(caps);
     const int w = static_cast<int>(std::lround(
         static_cast<double>(kGridCols) * caps.text_area_width_px / caps.screen_cols));
