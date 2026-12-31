@@ -19,6 +19,7 @@ if (WWIV_BUILD_TESTS)
   set(network2_test_sources
     email_test.cpp
     post_test.cpp
+    subs_test.cpp
     network2_test_main.cpp
   )
 
