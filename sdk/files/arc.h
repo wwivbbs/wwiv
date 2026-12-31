@@ -87,7 +87,8 @@ std::optional<arcrec> find_arcrec(const std::vector<arcrec>& arcs,
  * This method is ideal when you do not know the archive type, like with QWK packets and
  * also FTN network bundles.
  */
-std::optional<arcrec> find_arcrec(const std::vector<arcrec> arcs, const std::filesystem::path& path,
+std::optional<arcrec> find_arcrec(const std::vector<arcrec>& arcs,
+                                  const std::filesystem::path& path,
                                   const std::string& default_ext);
 
 /**
