@@ -76,6 +76,10 @@ class RemoteIO {
   [[nodiscard]] virtual unsigned int GetHandle() const = 0;
   [[nodiscard]] virtual unsigned int GetDoorHandle() const { return GetHandle(); }
 
+  // True if the caller's connection carries telnet commands (IAC sequences).
+  // False for SSH and local sessions.
+  [[nodiscard]] virtual bool is_telnet() const { return false; }
+
   virtual void set_binary_mode(bool b);
   [[nodiscard]] bool binary_mode() const { return binary_mode_; }
 

@@ -85,6 +85,7 @@ class RemoteSocketIO final : public RemoteIO {
   void StartThreads();
   unsigned int GetHandle() const override;
   bool valid_socket() const { return (socket_ != INVALID_SOCKET); }
+  [[nodiscard]] bool is_telnet() const override { return telnet_; }
 
   // VisibleForTesting
   void AddStringToInputBuffer(int start, int end, const char* buffer);
