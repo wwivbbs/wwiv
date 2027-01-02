@@ -3,6 +3,7 @@
 find_package(nlohmann_json CONFIG REQUIRED)
 
 set(WWIVD_SOURCES 
+	country_lookup.cpp
 	ips.cpp
     irc_bridge.cpp
     irc_connection.cpp
@@ -53,6 +54,7 @@ target_link_libraries(wwivd wwivd_lib)
 if (WWIV_BUILD_TESTS)
 
   set(test_sources
+    country_lookup_test.cpp
     ips_test.cpp
     irc_bridge_test.cpp
     irc_connection_test.cpp
