@@ -30,7 +30,8 @@ namespace wwiv::common {
 class DoorInputFilter {
 public:
   // telnet: the caller speaks telnet, so 0xFF introduces a command or a doubled
-  // literal 0xFF. Other connections (SSH, local) pass 0xFF through as data.
+  // literal 0xFF, and CR NUL and CR LF become CR. Other connections (SSH, local)
+  // pass 0xFF, and a NUL or LF after CR, through as data.
   explicit DoorInputFilter(bool telnet) : telnet_(telnet) {}
 
   // Returns the byte to send to the door, or nullopt to drop this byte.
@@ -111,8 +112,9 @@ private:
 
   std::optional<uint8_t> Data(uint8_t ch) {
     const bool after_cr = after_cr_;
-    after_cr_ = ch == '\r';
-    if (after_cr && (ch == 0 || ch == '\n')) {
+    // Only telnet tracks CR. SSH and local sessions leave after_cr_ false.
+    after_cr_ = telnet_ && ch == '\r';
+    if (telnet_ && after_cr && (ch == 0 || ch == '\n')) {
       // RFC 854: CR NUL is a bare carriage return and CR LF is a new line.
       return std::nullopt;
     }

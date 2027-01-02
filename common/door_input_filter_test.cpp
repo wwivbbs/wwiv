@@ -136,7 +136,20 @@ TEST(DoorInputFilterTest, SkipsControlC) {
 TEST(DoorInputFilterTest, NonTelnetPassesHighBytes) {
   const Bytes input = {255, 253, 4, 255, 255, 255, 250, 'x', 255, 240};
   EXPECT_EQ(input, Other(input));
-  EXPECT_EQ(Bytes({'\r', '\r', '\r'}), Other({'\r', 0, '\r', '\n', '\r'}));
+  EXPECT_EQ(Bytes({'\r', 0, '\r', '\n', '\r'}), Other({'\r', 0, '\r', '\n', '\r'}));
+}
+
+TEST(DoorInputFilterTest, SshEnterFollowedByDoorwayUpIsKept) {
+  RemoteSocketIO ssh(0, false);
+  DoorInputFilter filter(ssh.is_telnet());
+  // Enter, then doorway-mode Up (NUL followed by scan code 0x48).
+  EXPECT_EQ(Bytes({'\r'}), FilterBytes(filter, {'\r'}));
+  EXPECT_EQ(Bytes({0, 0x48}), FilterBytes(filter, {0, 0x48}));
+  // The next key, Ctrl-J, also reaches the door after a later Enter.
+  EXPECT_EQ(Bytes({'\r', '\r'}), FilterBytes(filter, {'\r', '\r'}));
+  EXPECT_EQ(Bytes({'\n'}), FilterBytes(filter, {'\n'}));
+  // Ctrl-C is still dropped for SSH.
+  EXPECT_EQ(Bytes({'\r', 'a'}), FilterBytes(filter, {'\r', 3, 'a'}));
 }
 
 TEST(DoorInputFilterTest, KeepsStateBetweenCalls) {

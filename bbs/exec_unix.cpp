@@ -76,7 +76,8 @@ static int ReadWriteNonBinary(int sock, int pty_fd, fd_set& rfd,
       // EOF or a socket error such as a reset. Either way the caller is gone.
       return -1;
     }
-    // Drop telnet commands, the extra byte of CR NUL and CR LF, and Ctrl-C.
+    // For telnet, drop telnet commands and the extra byte of CR NUL and CR LF.
+    // SSH and local sessions keep the NUL or LF after CR. Drop Ctrl-C for all.
     // Forwarding telnet commands used to make DO suppress GA (255, 253, 3)
     // get interpreted as a SIGINT by dosemu on startup.
     const auto filtered = filter.Filter(static_cast<uint8_t>(input));
