@@ -391,3 +391,44 @@ TEST_F(PostDeletedAtPromptTest, FullScreen_Delete) {
   EXPECT_TRUE(out.contains(DELETED)) << out;
   EXPECT_EQ((Strings{"one", "three"}), Titles(0));
 }
+
+// Deleting and adding while the sub is open, as posting to a full sub does.
+TEST_F(MessageMoveTest, OpenSub_DeleteAndAdd) {
+  ASSERT_TRUE(open_sub(true));
+  delete_message(1);
+  EXPECT_EQ(2, a()->GetNumMessagesInCurrentMessageArea());
+  AddPost("four");
+  EXPECT_EQ(3, a()->GetNumMessagesInCurrentMessageArea());
+  auto p = *get_post(2);
+  EXPECT_STREQ("three", p.title);
+  to_char_array(p.title, "THREE");
+  write_post(2, &p);
+  close_sub();
+  // The sub must be open to change a post.
+  write_post(1, &p);
+  ASSERT_TRUE(iscan1(0));
+  EXPECT_STREQ("two", get_post(1)->title);
+  EXPECT_STREQ("THREE", get_post(2)->title);
+  EXPECT_STREQ("four", get_post(3)->title);
+}
+
+TEST_F(MessageMoveTest, ReadLastRead) {
+  EXPECT_EQ(3u, WWIVReadLastRead(0));
+  // It makes the sub if it's missing, and says 1 if there are no posts.
+  const auto path = FilePath(a()->config()->datadir(), "tech.sub");
+  File::Remove(path);
+  EXPECT_EQ(1u, WWIVReadLastRead(1));
+  EXPECT_TRUE(File::Exists(path));
+  EXPECT_EQ(1u, WWIVReadLastRead(1));
+  ASSERT_TRUE(iscan1(1));
+  EXPECT_EQ(0, a()->GetNumMessagesInCurrentMessageArea());
+}
+
+// There's no post to read, but callers use what this returns without checking it.
+TEST_F(MessageMoveTest, GetPost_EmptySub) {
+  ASSERT_TRUE(iscan1(1));
+  EXPECT_EQ(nullptr, get_post(0));
+  const auto* p = get_post(1);
+  ASSERT_NE(nullptr, p);
+  EXPECT_EQ("", std::string(p->title));
+}

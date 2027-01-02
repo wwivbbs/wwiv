@@ -421,23 +421,33 @@ int SSHSession::PushData(const char* data, size_t size) {
 }
 
 // cryptlib reports a read timeout only after waiting at least a second for the
-// rest of a packet. One that comes back sooner than this was not a wait: it is
-// cryptlib giving up on the session, for example a failure it recorded earlier
-// and now returns on every call.
+// rest of a packet. One that comes back sooner than this was not a wait. It is
+// either a failure that cryptlib recorded earlier and now returns on every call,
+// or more than 10 packets in a row without data for us, such as the window
+// adjusts that a client sends during a download. Then the next call goes on.
 static constexpr std::chrono::milliseconds MIN_SSH_READ_TIMEOUT_WAIT{500};
+
+// How many times in a row PopData asks before it takes the first of those two
+// to be the reason. Neither one waits, so this takes no time.
+static constexpr int MAX_SSH_READ_ATTEMPTS = 1000;
 
 int SSHSession::PopData(char* data, size_t buffer_size) {
   int bytes_copied = 0;
   int status = CRYPT_OK;
   bool waited = false;
+  int waits = 0;
   std::lock_guard<std::mutex> lock(mu_);
-  for (int attempt = 0; attempt < 2; attempt++) {
+  for (int attempt = 0; attempt < MAX_SSH_READ_ATTEMPTS && waits < 2; attempt++) {
     const auto start = std::chrono::steady_clock::now();
     status = cryptPopData(impl_->session, data, buffer_size, &bytes_copied);
     waited = std::chrono::steady_clock::now() - start >= MIN_SSH_READ_TIMEOUT_WAIT;
-    if (status != CRYPT_ERROR_TIMEOUT || !waited) {
+    if (status != CRYPT_ERROR_TIMEOUT) {
       break;
     }
+    if (!waited) {
+      continue;
+    }
+    waits++;
     // cryptlib waited and timed out. Usually the rest of a packet has not
     // arrived yet; cryptlib keeps its place in it and the connection is still
     // good. But the wait can also be a reply that could not be sent, which
