@@ -131,12 +131,36 @@ bool access_at_least_one_conf(Conference& conf, const conf_set_t& e) {
   return true;
 }
 
+// Key of the placeholder conference shown when no conferences are defined.
+static constexpr char kPlaceholderConfKey = 'A';
+
+// With no conferences defined, a sub or dir is visible unless it is tagged
+// with a conference other than the placeholder key 'A'. This matches the
+// earlier behavior, when clear_usersubs() added a placeholder conference 'A'.
+static bool visible_without_confs(const conf_set_t& e) {
+  for (auto c : e.data_) {
+    if (c != kPlaceholderConfKey) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The placeholder conference shown to users when no conferences are defined.
+// It is kept only in uconfsub or uconfdir, never in all_confs().
+static conference_t placeholder_conf() {
+  return conference_t{wwiv::sdk::key_t(kPlaceholderConfKey), "General", ""};
+}
+
 // Populates uc with the user visible subs for the current conference.
 bool clear_usersubs(Conference& conf, std::vector<usersubrec>& uc, int old_subnum) {
-  if (conf.empty()) {
-    const wwiv::sdk::key_t key('A');
-    conf.add(conference_t{key, "General", ""});
-  }
+  // When no conferences are defined, do not add a placeholder conference to
+  // conf. A placeholder added here stayed in all_confs(), so the next call to
+  // changedsl() treated it as a real conference and create_usersubs() then
+  // hid every sub or dir that is not tagged with a conference. Instead, the
+  // membership check below treats a sub or dir tagged only with 'A' as
+  // visible, which is what the placeholder used to allow.
+  const auto no_confs_defined = conf.empty();
   auto new_conf_subnum = -1;
   uc.clear();
   // iterate through each sub and make sure we have access to at least
@@ -145,7 +169,8 @@ bool clear_usersubs(Conference& conf, std::vector<usersubrec>& uc, int old_subnu
     const auto& subs = a()->subs().subs();
     for (auto subnum = 0; subnum < size_int(subs); subnum++) {
       const auto& s = at(subs, subnum);
-      if (!access_at_least_one_conf(conf, s.conf)) {
+      if (no_confs_defined ? !visible_without_confs(s.conf)
+                           : !access_at_least_one_conf(conf, s.conf)) {
         continue;
       }
       // This sub is in our current conference.
@@ -158,7 +183,8 @@ bool clear_usersubs(Conference& conf, std::vector<usersubrec>& uc, int old_subnu
     const auto& dirs = a()->dirs().dirs();
     for (auto subnum = 0; subnum < size_int(dirs); subnum++) {
       const auto& s = at(dirs, subnum);
-      if (!access_at_least_one_conf(conf, s.conf)) {
+      if (no_confs_defined ? !visible_without_confs(s.conf)
+                           : !access_at_least_one_conf(conf, s.conf)) {
         continue;
       }
       // This sub is in our current conference.
@@ -257,7 +283,11 @@ void changedsl() {
     setuconf(a()->all_confs().subs_conf(), s.key.key(), -1);
   } else {
     clear_usersubs(a()->all_confs().subs_conf(), a()->usub, -1);
-    a()->uconfsub.emplace_back(a()->all_confs().subs_conf().front());
+    if (a()->all_confs().subs_conf().empty()) {
+      a()->uconfsub.emplace_back(placeholder_conf());
+    } else {
+      a()->uconfsub.emplace_back(a()->all_confs().subs_conf().front());
+    }
   }
 
   if (okconf(a()->user()) && !a()->uconfdir.empty()) {
@@ -266,7 +296,11 @@ void changedsl() {
     setuconf(a()->all_confs().dirs_conf(), d.key.key(), -1);
   } else {
     clear_usersubs(a()->all_confs().dirs_conf(), a()->udir, -1);
-    a()->uconfdir.emplace_back(a()->all_confs().dirs_conf().front());
+    if (a()->all_confs().dirs_conf().empty()) {
+      a()->uconfdir.emplace_back(placeholder_conf());
+    } else {
+      a()->uconfdir.emplace_back(a()->all_confs().dirs_conf().front());
+    }
   }
 }
 

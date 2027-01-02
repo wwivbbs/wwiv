@@ -232,6 +232,7 @@ if (WWIV_BUILD_TESTS)
       bbs_test_main.cpp
       bbs_helper.cpp
       bbs_macro_context_test.cpp
+      confutil_test.cpp
       attach_test.cpp
       batch_test.cpp
       chat_fixture.cpp

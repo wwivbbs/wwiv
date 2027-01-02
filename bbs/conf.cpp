@@ -352,21 +352,55 @@ static void modify_conf(Conference& conf, char key) {
 }
 
 /*
- * Function for inserting one conference.
+ * Adds a new conference and saves the conference definitions.
  */
-static void insert_conf(Conference& conf, char key) {
-
+void add_new_conf(Conference& conf, char key) {
   conference_t c{};
   c.key.key(key);
   c.conf_name = StrCat("Conference ", c.key);
   c.acs = "";
+
+  // With no conferences defined, subs and dirs tagged A are visible, as they
+  // were under the old placeholder conference A. When the first conference is
+  // another key, save a real conference A so those subs or dirs stay reachable.
+  if (conf.empty() && key != 'A') {
+    auto tagged_a = false;
+    if (conf.type() == ConferenceType::CONF_SUBS) {
+      for (const auto& s : a()->subs().subs()) {
+        if (s.conf.contains('A')) {
+          tagged_a = true;
+          break;
+        }
+      }
+    } else {
+      for (const auto& d : a()->dirs().dirs()) {
+        if (d.conf.contains('A')) {
+          tagged_a = true;
+          break;
+        }
+      }
+    }
+    if (tagged_a) {
+      conference_t general{};
+      general.key.key('A');
+      general.conf_name = "General";
+      general.acs = "";
+      conf.add(general);
+    }
+  }
 
   conf.add(c);
 
   if (!a()->all_confs().Save()) {
     LOG(ERROR) << "Unable to save conferences.";
   }
+}
 
+/*
+ * Function for inserting one conference.
+ */
+static void insert_conf(Conference& conf, char key) {
+  add_new_conf(conf, key);
   modify_conf(conf, key);
 }
 
