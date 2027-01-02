@@ -1,6 +1,7 @@
 // Tests for the subs and dirs a user can see, with and without conferences.
 #include "bbs/application.h"
 #include "bbs/bbs_helper.h"
+#include "bbs/conf.h"
 #include "bbs/confutil.h"
 #include "sdk/conf/conf.h"
 #include "sdk/files/dirs.h"
@@ -221,6 +222,101 @@ TEST_F(ConfUtilTest, ConferencesDefined_ConferencingOff_AllVisible) {
   changedsl();
   EXPECT_EQ(VisibleSubs(), (std::vector<std::string>{"general", "tech", "untagged"}));
   EXPECT_EQ(VisibleDirs(), (std::vector<std::string>{"sysop", "doors", "untagged"}));
+}
+
+// Inserting B as the first conference keeps subs and dirs tagged A reachable
+// by saving a real conference A / "General" with no ACS restriction.
+TEST_F(ConfUtilTest, InsertFirstConference_KeepsSubsAndDirsTaggedA) {
+  Load({make_sub("taggeda", "A"), make_sub("taggedb", "B"), make_sub("plain", "")},
+       {make_dir("dira", "A"), make_dir("dirb", "B"), make_dir("plain", "")}, {}, {});
+  ASSERT_TRUE(a()->all_confs().subs_conf().empty());
+  ASSERT_TRUE(a()->all_confs().dirs_conf().empty());
+  SetConferencing(true);
+  changedsl();
+
+  add_new_conf(a()->all_confs().subs_conf(), 'B');
+  // The message and file conferences are separate.
+  EXPECT_TRUE(a()->all_confs().dirs_conf().empty());
+  add_new_conf(a()->all_confs().dirs_conf(), 'B');
+
+  // Reload to check what was saved to conference.json.
+  a()->init_conferences_for_test();
+  for (const auto* conf : {&a()->all_confs().subs_conf(), &a()->all_confs().dirs_conf()}) {
+    EXPECT_EQ("AB", conf->keys_string());
+    const auto general = conf->try_conf('A');
+    EXPECT_TRUE(general.has_value());
+    if (general) {
+      EXPECT_EQ("General", general->conf_name);
+      EXPECT_EQ("", general->acs);
+    }
+    const auto b = conf->try_conf('B');
+    EXPECT_TRUE(b.has_value());
+    if (b) {
+      EXPECT_EQ("Conference B", b->conf_name);
+    }
+  }
+
+  SetConferencing(true);
+  changedsl();
+  setuconf(a()->all_confs().subs_conf(), 'A', -1);
+  setuconf(a()->all_confs().dirs_conf(), 'A', -1);
+  EXPECT_EQ(VisibleSubs(), (std::vector<std::string>{"taggeda"}));
+  EXPECT_EQ(VisibleDirs(), (std::vector<std::string>{"dira"}));
+
+  setuconf(a()->all_confs().subs_conf(), 'B', -1);
+  setuconf(a()->all_confs().dirs_conf(), 'B', -1);
+  EXPECT_EQ(VisibleSubs(), (std::vector<std::string>{"taggedb"}));
+  EXPECT_EQ(VisibleDirs(), (std::vector<std::string>{"dirb"}));
+
+  SetConferencing(false);
+  changedsl();
+  EXPECT_EQ(VisibleSubs(), (std::vector<std::string>{"taggeda", "taggedb", "plain"}));
+  EXPECT_EQ(VisibleDirs(), (std::vector<std::string>{"dira", "dirb", "plain"}));
+}
+
+// Each list looks only at its own tags: here only a dir is tagged A, then
+// only a sub is tagged A.
+TEST_F(ConfUtilTest, InsertFirstConference_ChecksOnlyItsOwnType) {
+  Load({make_sub("plain", ""), make_sub("taggedb", "B")}, {make_dir("dira", "A")}, {}, {});
+  add_new_conf(a()->all_confs().subs_conf(), 'B');
+  add_new_conf(a()->all_confs().dirs_conf(), 'B');
+  EXPECT_EQ("B", a()->all_confs().subs_conf().keys_string());
+  EXPECT_EQ("AB", a()->all_confs().dirs_conf().keys_string());
+
+  a()->all_confs().subs_conf().erase('B');
+  a()->all_confs().dirs_conf().erase('A');
+  a()->all_confs().dirs_conf().erase('B');
+  ASSERT_TRUE(a()->all_confs().Save());
+  Load({make_sub("taggeda", "A")}, {make_dir("plain", "")}, {}, {});
+  ASSERT_TRUE(a()->all_confs().subs_conf().empty());
+  ASSERT_TRUE(a()->all_confs().dirs_conf().empty());
+  add_new_conf(a()->all_confs().subs_conf(), 'C');
+  add_new_conf(a()->all_confs().dirs_conf(), 'C');
+  EXPECT_EQ("AC", a()->all_confs().subs_conf().keys_string());
+  EXPECT_EQ("C", a()->all_confs().dirs_conf().keys_string());
+}
+
+// Inserting A itself creates only the conference the sysop asked for.
+TEST_F(ConfUtilTest, InsertFirstConference_KeyA_AddsOnlyA) {
+  Load({make_sub("taggeda", "A")}, {make_dir("dira", "A")}, {}, {});
+  add_new_conf(a()->all_confs().subs_conf(), 'A');
+  add_new_conf(a()->all_confs().dirs_conf(), 'A');
+  for (const auto* conf : {&a()->all_confs().subs_conf(), &a()->all_confs().dirs_conf()}) {
+    EXPECT_EQ("A", conf->keys_string());
+    const auto c = conf->try_conf('A');
+    ASSERT_TRUE(c.has_value());
+    EXPECT_EQ("Conference A", c->conf_name);
+  }
+}
+
+// Once conferences exist, inserting another one does not add A.
+TEST_F(ConfUtilTest, InsertConference_ExistingConferences_DoesNotAddA) {
+  Load({make_sub("taggeda", "A")}, {make_dir("dira", "A")}, {make_conf('B', "Tech")},
+       {make_conf('B', "Files")});
+  add_new_conf(a()->all_confs().subs_conf(), 'C');
+  add_new_conf(a()->all_confs().dirs_conf(), 'C');
+  EXPECT_EQ("BC", a()->all_confs().subs_conf().keys_string());
+  EXPECT_EQ("BC", a()->all_confs().dirs_conf().keys_string());
 }
 
 } // namespace

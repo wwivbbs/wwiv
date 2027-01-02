@@ -48,6 +48,8 @@ void reset_disable_conf();
 conf_info_t get_conf_info(wwiv::sdk::ConferenceType conftype);
 
 void jump_conf(wwiv::sdk::ConferenceType conftype);
+// Adds a new conference to conf and saves the conference definitions.
+void add_new_conf(wwiv::sdk::Conference& conf, char key);
 void conf_edit(wwiv::sdk::Conference& conf);
 void list_confs(wwiv::sdk::ConferenceType conftype, bool list_subs);
 void list_confs(wwiv::sdk::Conference& conf, bool list_subs = true);
