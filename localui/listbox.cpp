@@ -257,6 +257,9 @@ ListBoxResult ListBox::RunDialogInner() {
     case 27: // ESCAPE_KEY
       return ListBoxResult{ListBoxResultType::NO_SELECTION, 0, 0, 0};
     case '/': {  // Filter
+      if (hotkeys_.find('/') != std::string::npos) {
+        return ListBoxResult{ListBoxResultType::HOTKEY, selected_, '/', 0};
+      }
       selected_ = 0;
       window_top_ = window_top_min_;
       window_->PutsXY(1, window_top_, "Enter Mask: ");
@@ -327,6 +330,15 @@ void ListBox::DisplayFooter() {
   curses_out->footer()->ShowHelpItems(0, help_items_);
   if (!typeahead_.empty()) {
     curses_out->footer()->ShowContextHelp(StrCat("Find: ", typeahead_));
+  } else if (!context_help_.empty()) {
+    auto hint = context_help_;
+    auto* footer = curses_out->footer()->window();
+    const auto max_width = static_cast<size_t>(std::max(0, footer->GetMaxX() - 1));
+    if (hint.size() > max_width) {
+      hint.resize(max_width);
+    }
+    curses_out->footer()->ShowContextHelp(hint);
+    footer->Refresh();
   }
 }
 

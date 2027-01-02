@@ -33,7 +33,9 @@
 #include "sdk/vardec.h"
 #include "sdk/fido/fido_callout.h"
 #include "sdk/files/arc.h"
+#include "sdk/net/sub_subscribe.h"
 #include "wwivconfig/archiver_check.h"
+#include "wwivconfig/network_subs.h"
 #include "wwivconfig/subacc.h"
 #include "wwivconfig/utility.h"
 
@@ -522,15 +524,29 @@ private:
   const std::filesystem::path netdir_;
 };
 
+class NetworkSubsSubDialog final : public SubDialog<Network> {
+public:
+  NetworkSubsSubDialog(const Config& config, Networks& networks, int nn)
+      : SubDialog(config, networks.at(nn)), networks_(networks), nn_(nn) {}
+
+  void RunSubDialog(CursesWindow* window) override {
+    browse_network_subs(window, config(), networks_, nn_);
+  }
+
+protected:
+  [[nodiscard]] std::string menu_label() const override { return "[Browse]"; }
+
+private:
+  Networks& networks_;
+  int nn_;
+};
+
 static void edit_net(const Config& config, Networks& networks, int nn) {
   const std::vector<std::pair<network_type_t, std::string>> nettypes{
       {network_type_t::wwivnet, "WWIVnet "},
       {network_type_t::ftn, "Fido    "},
       {network_type_t::internet, "Internet"},
       {network_type_t::news, "Newsgroup (not supported yet)"}};
-
-  Subs subs(config.datadir(), networks.networks());
-  const auto subs_loaded = subs.Load();
 
   auto& n = wwiv::stl::at(networks, nn);
   const auto orig_network_name(n.name);
@@ -566,6 +582,9 @@ static void edit_net(const Config& config, Networks& networks, int nn) {
     items.add(new Label("Callout.net:"), new CalloutNetSubDialog(config, net_dir, n), 
       "Edit the settings that define when to call out to a remote system", 1, y);
     y++;
+    items.add(new Label("subs.lst:"), new NetworkSubsSubDialog(config, networks, nn),
+              "Browse the network's subs and add the ones you want to carry", 1, y);
+    y++;
   }
 
   const auto title = fmt::format("Net: {} [.{}] ({})", n.name, nn,
@@ -574,8 +593,18 @@ static void edit_net(const Config& config, Networks& networks, int nn) {
   items.relayout_items_and_labels();
   items.Run(title);
 
-  if (subs_loaded && orig_network_name != n.name) {
-    subs.Save();
+  if (orig_network_name != n.name) {
+    // Reload so subs added or changed while this dialog was open are kept.
+    // Legacy subs.xtr files identify networks by name, so load with the
+    // original name and save with the new one.
+    auto original_networks = networks.networks();
+    original_networks.at(static_cast<size_t>(nn)).name = orig_network_name;
+    Subs current(config.datadir(), original_networks, config.max_backups());
+    if (load_subs_for_subscribe(config, current)) {
+      Subs subs(config.datadir(), networks.networks(), config.max_backups());
+      subs.set_subs(current.subs());
+      subs.Save();
+    }
   }
 
   networks.Save();

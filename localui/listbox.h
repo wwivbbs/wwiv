@@ -87,6 +87,8 @@ public:
   }
   // Sets the extra help items.
   void set_help_items(const std::vector<HelpItem>& items) { help_items_ = items; }
+  // Sets a hint shown on the second footer line.
+  void set_context_help(const std::string& text) { context_help_ = text; }
   // If true, printable keys that are not registered hotkeys accumulate a
   // prefix and jump to the first item whose text starts with that prefix.
   // Arrow keys, PgUp/PgDn, Home, End, and '/' reset the prefix.
@@ -116,6 +118,7 @@ private:
   bool selection_returns_hotkey_{false};
   bool typeahead_enabled_{false};
   std::string typeahead_;
+  std::string context_help_;
   UIWindow* parent_{nullptr};
 };
 

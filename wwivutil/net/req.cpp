@@ -25,6 +25,7 @@
 #include "sdk/bbslist.h"
 #include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
+#include "sdk/net/sub_subscribe.h"
 
 #include <iostream>
 #include <string>
@@ -67,24 +68,10 @@ int SubReqCommand::Execute() {
   const auto packet_filename = create_pend(net.dir, false, 'r');
   const auto add_drop = upcase(stl::at(r, 0).front());
 
-  net_header_rec nh = {};
-  auto host = to_number<uint16_t>(stl::at(r, 2));
-  nh.tosys = static_cast<uint16_t>(host);
-  nh.touser = 1;
-  nh.fromsys = net.sysnum;
-  nh.fromuser = 1;
-  nh.main_type = add_drop == 'A' ?  main_type_sub_add_req : main_type_sub_drop_req;
-  // always use 0 since we use the stype
-  nh.minor_type = 0;
-  nh.list_len = 0;
-  nh.daten = daten_t_now();
-  nh.method = 0;
-  // This is an alphanumeric sub type.
+  const auto host = to_number<uint16_t>(stl::at(r, 2));
   const auto& subtype = stl::at(r, 1);
-  nh.length = subtype.size() + 1;
-  auto text = ToStringUpperCase(subtype);
-  text.push_back('\0');
-  NetPacket packet(nh, {}, text);
+  const uint16_t main_type = add_drop == 'A' ? main_type_sub_add_req : main_type_sub_drop_req;
+  const auto packet = make_sub_request_packet(main_type, host, subtype, net);
   const auto ok = write_wwivnet_packet(FilePath(net.dir, packet_filename), packet);
   if (!ok) {
     LOG(ERROR) << "Error writing packet: " << packet_filename;

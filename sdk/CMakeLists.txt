@@ -70,6 +70,8 @@ set(COMMON_SOURCES
   "net/net.cpp"
   "net/packets.cpp"
   "net/networks.cpp"
+  "net/sub_subscribe.cpp"
+  "net/subs_lst.cpp"
   "net/subscribers.cpp"
   "value/value.cpp"
   "value/valueprovider.cpp"
@@ -143,6 +145,8 @@ set(test_sources
   "net/ftn_msgdupe_test.cpp"
   "net/network_test.cpp"
   "net/packets_test.cpp"
+  "net/sub_subscribe_test.cpp"
+  "net/subs_lst_test.cpp"
 )
 list(APPEND test_sources sdk_test_main.cpp)
 

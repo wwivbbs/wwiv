@@ -34,6 +34,7 @@
 #include "core/strings.h"
 #include "fmt/printf.h"
 #include "local_io/keycodes.h"
+#include "sdk/net/sub_subscribe.h"
 #include "sdk/qscan.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
@@ -482,15 +483,7 @@ static void insert_sub(int n) {
   }
 
 
-  subboard_t r = {};
-  r.name = "** New WWIV Message Sub **";
-  r.filename = "NONAME";
-  r.key = 0;
-  r.read_acs = "user.sl >= 10";
-  r.post_acs = "user.sl >= 20";
-  r.anony = 0;
-  r.maxmsgs = 5000;
-  r.storage_type = 2;
+  subboard_t r = wwiv::sdk::net::default_message_sub();
 
   // Insert new item.
   a()->subs().insert(n, r);
