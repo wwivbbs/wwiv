@@ -19,11 +19,13 @@
 #include "bbs/dropfile.h"
 
 #include "bbs/bbs_helper.h"
+#include "common/output.h"
 #include "core/file.h"
 #include "gtest/gtest.h"
 
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 
 using namespace wwiv::core;
@@ -128,6 +130,71 @@ TEST_F(DropFileTest, Door32Sys_UsesPlatformLineEndings) {
   const auto contents = ReadBinary(create_dropfile_filename(drop_file_t::DOOR32_SYS));
   EXPECT_FALSE(contents.empty());
   EXPECT_EQ(std::string::npos, contents.find('\r'));
+}
+#endif
+
+static std::string Door32CommLines() {
+  [[maybe_unused]] auto _ = create_chain_file();
+  std::istringstream in(ReadBinary(create_dropfile_filename(drop_file_t::DOOR32_SYS)));
+  std::string type, handle;
+  std::getline(in, type);
+  std::getline(in, handle);
+  if (!type.empty() && type.back() == '\r') {
+    type.pop_back();
+  }
+  if (!handle.empty() && handle.back() == '\r') {
+    handle.pop_back();
+  }
+  return type + "," + handle;
+}
+
+TEST_F(DropFileTest, Door32Sys_LocalSession) {
+  auto* remote = static_cast<TestRemoteIO*>(helper.io()->remote_io());
+  helper.sess().using_modem(false);
+
+  remote->handle = 0;
+  EXPECT_EQ("0,0", Door32CommLines());
+
+  // A local session stays local even if a handle is present.
+  remote->handle = 12;
+  EXPECT_EQ("0,12", Door32CommLines());
+}
+
+TEST_F(DropFileTest, Door32Sys_RemoteSessionWithSocket) {
+  auto* remote = static_cast<TestRemoteIO*>(helper.io()->remote_io());
+  helper.sess().using_modem(true);
+  remote->handle = 12;
+
+  EXPECT_EQ("2,12", Door32CommLines());
+
+  helper.sess().using_modem(false);
+  EXPECT_EQ("0,12", Door32CommLines());
+}
+
+TEST_F(DropFileTest, Door32Sys_RemoteSessionWithoutSocket) {
+  auto* remote = static_cast<TestRemoteIO*>(helper.io()->remote_io());
+  helper.sess().using_modem(true);
+  remote->handle = 0;
+
+#ifdef _WIN32
+  EXPECT_EQ("1,0", Door32CommLines());
+#else
+  EXPECT_EQ("0,0", Door32CommLines());
+
+  // RemoteSocketIO reports an invalid socket (-1) as an unsigned int.
+  remote->handle = static_cast<unsigned int>(-1);
+  EXPECT_EQ("0,4294967295", Door32CommLines());
+#endif
+}
+
+#ifndef _WIN32
+TEST_F(DropFileTest, Door32Sys_RemoteSessionWithoutRemoteIO) {
+  helper.sess().using_modem(true);
+  auto* saved = bout.remoteIO();
+  bout.SetComm(nullptr);
+  const auto lines = Door32CommLines();
+  bout.SetComm(saved);
+  EXPECT_EQ("0,0", lines);
 }
 #endif
 

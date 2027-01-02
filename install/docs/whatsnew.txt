@@ -229,6 +229,7 @@ What's New in WWIV 5.10.0 (2026)
 * File uploads over SSH no longer fail or get damaged when the file has
   bytes with value 0 or 255, and bytes with value 255 are no longer sent
   twice to SSH callers.
+* Large downloads over SSH no longer lose the connection partway.
 + The BBS can be built with libssh in place of cryptlib for SSH (configure
   with -DWWIV_SSH=libssh). cryptlib is still the default. SyncTERM 1.9
   can log on to a libssh build without a saved password, which cryptlib
