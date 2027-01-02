@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -158,13 +159,18 @@ public:
 
   // Sends a request to this system as the host and returns the response it writes.
   void Request(bool drop, const std::string& subtype, std::vector<NetPacket>& result) {
+    RawRequest(drop, subtype + std::string(1, '\0'), result);
+  }
+
+  // Sends the given request text exactly as it is.
+  void RawRequest(bool drop, const std::string& text, std::vector<NetPacket>& result) {
     net_header_rec nh{};
     nh.fromsys = 60;
     nh.fromuser = 1;
     nh.tosys = 1;
     nh.touser = 1;
     nh.main_type = drop ? main_type_sub_drop_req : main_type_sub_add_req;
-    NetPacket p(nh, {}, subtype + std::string(1, '\0'));
+    NetPacket p(nh, {}, text);
     if (drop) {
       ASSERT_TRUE(handle_sub_drop_req(*context_, p));
     } else {
@@ -198,8 +204,22 @@ public:
     n.stype = "IBBSDAT";
     n.net_num = 0;
     n.host = 0;
+    n.flags = XTRA_NET_AUTO_ADDDROP;
     s.nets.push_back(n);
     context_->subs.set_subs({s});
+  }
+
+  void ExpectRawError(bool drop, const std::string& text) {
+    std::vector<NetPacket> sent;
+    ASSERT_NO_FATAL_FAILURE(RawRequest(drop, text, sent));
+    ASSERT_EQ(1u, sent.size());
+    auto& p = sent.front();
+    EXPECT_EQ(drop ? main_type_sub_drop_resp : main_type_sub_add_resp, p.nh.main_type);
+    ASSERT_GE(p.text().size(), 2u);
+    EXPECT_EQ('\0', p.text()[0]);
+    EXPECT_EQ(sub_adddrop_error, static_cast<uint8_t>(p.text()[1]));
+    ASSERT_TRUE(handle_sub_add_drop_resp(*context_, p, drop ? "drop" : "add"));
+    ExpectEmail(drop, "Error Adding or Dropping Sub", "", "", 1);
   }
 
   SdkHelper helper;
@@ -279,4 +299,76 @@ TEST_F(Network2SubsResponseTest, RoundTripFromHost) {
   }
   ExpectRoundTrip(false, "", kResponses[5], "Internal error.\n");
   ExpectRoundTrip(true, "", kResponses[5], "");
+}
+
+// Listing a sub in subs.lst does not allow other systems to subscribe automatically.
+TEST_F(Network2SubsResponseTest, AddWithoutAutoAddDropFlag) {
+  {
+    std::ofstream f(FilePath(nets_.front().dir, "srIBBSDAT.net"), std::ios::binary);
+    f << "Your request was refused.\n";
+  }
+  const auto subscriber_fn = FilePath(nets_.front().dir, "nIBBSDAT.net");
+  ASSERT_TRUE(WriteSubcriberFile(subscriber_fn, {61}));
+
+  for (const int32_t flags : {0, XTRA_NET_AUTO_INFO}) {
+    SCOPED_TRACE(flags);
+    HostSub();
+    auto subs = context_->subs.subs();
+    subs.front().nets.front().flags = flags;
+
+    // An automatic entry for the same subtype elsewhere must not enable this one.
+    auto other_network = subs.front().nets.front();
+    other_network.net_num = 1;
+    other_network.flags = XTRA_NET_AUTO_ADDDROP;
+    subs.front().nets.push_back(other_network);
+    auto remote = other_network;
+    remote.net_num = 0;
+    remote.host = 61;
+    subs.front().nets.push_back(remote);
+    context_->subs.set_subs(subs);
+
+    ExpectRoundTrip(false, "IBBSDAT", kResponses[3], "Your request was refused.\n");
+    EXPECT_EQ((std::set<uint16_t>{61}), ReadSubcriberFile(subscriber_fn));
+  }
+
+  HostSub();
+  ExpectRoundTrip(false, "IBBSDAT", kResponses[0], "");
+  EXPECT_EQ((std::set<uint16_t>{60, 61}), ReadSubcriberFile(subscriber_fn));
+}
+
+TEST_F(Network2SubsResponseTest, DropWithoutAutoAddDropFlag) {
+  HostSub();
+  auto subs = context_->subs.subs();
+  subs.front().nets.front().flags = XTRA_NET_AUTO_INFO;
+  context_->subs.set_subs(subs);
+
+  const auto subscriber_fn = FilePath(nets_.front().dir, "nIBBSDAT.net");
+  ASSERT_TRUE(WriteSubcriberFile(subscriber_fn, {60, 61}));
+  ExpectRoundTrip(true, "IBBSDAT", kResponses[3], "");
+  EXPECT_EQ((std::set<uint16_t>{60, 61}), ReadSubcriberFile(subscriber_fn));
+
+  HostSub();
+  ExpectRoundTrip(true, "IBBSDAT", kResponses[0], "");
+  EXPECT_EQ((std::set<uint16_t>{61}), ReadSubcriberFile(subscriber_fn));
+}
+
+// Requests with no subtype and no terminating NUL.
+TEST_F(Network2SubsResponseTest, AddEmptySubtypeWithoutNul) {
+  HostSub();
+  ExpectRawError(false, "");
+}
+
+TEST_F(Network2SubsResponseTest, AddWhitespaceSubtypeWithoutNul) {
+  HostSub();
+  ExpectRawError(false, "\r\n");
+}
+
+TEST_F(Network2SubsResponseTest, DropEmptySubtypeWithoutNul) {
+  HostSub();
+  ExpectRawError(true, "");
+}
+
+TEST_F(Network2SubsResponseTest, DropWhitespaceSubtypeWithoutNul) {
+  HostSub();
+  ExpectRawError(true, "\r\n");
 }

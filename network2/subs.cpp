@@ -112,7 +112,7 @@ static std::vector<std::string> create_sub_info(Context& context) {
 
 static std::string SubTypeFromText(const std::string& text) {
   auto subtype = StringTrim(text);
-  if (subtype.back() == '\0') subtype.pop_back();
+  if (!subtype.empty() && subtype.back() == '\0') subtype.pop_back();
   if (subtype.size() > 7) {
     return "";
   }
@@ -167,6 +167,20 @@ static bool IsHostedHere(Context& context, const std::string& subtype) {
   return false;
 }
 
+static bool IsAutoAddDrop(Context& context, const std::string& subtype) {
+  for (const auto& x : context.subs.subs()) {
+    for (const auto& n : x.nets) {
+      if (iequals(subtype, n.stype)
+          && n.host == 0
+          && n.net_num == context.network_number
+          && (n.flags & XTRA_NET_AUTO_ADDDROP)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool handle_sub_add_req(Context& context, NetPacket& p) {
   const auto subtype = SubTypeFromText(p.text());
   const auto resp = [&](uint8_t code) -> bool {
@@ -189,6 +203,10 @@ bool handle_sub_add_req(Context& context, NetPacket& p) {
     context.ssm.send_local(1, msg);
     LOG(ERROR) << msg;
     return resp(sub_adddrop_not_host);
+  }
+  if (!IsAutoAddDrop(context, subtype)) {
+    context.ssm.send_local(1, fmt::format("Req Add: @{} tried to subscribe to '{}', which is not under automatic control.", p.nh.fromsys, subtype));
+    return resp(sub_adddrop_not_allowed);
   }
   const auto disallow_dat_fn = FilePath(context.net.dir, DISALLOW_NET);
   auto disallowed = ReadSubcriberFile(disallow_dat_fn);
@@ -226,6 +244,10 @@ bool handle_sub_drop_req(Context& context, NetPacket& p) {
   }
   if (!IsHostedHere(context, subtype)) {
     return resp(sub_adddrop_not_host);
+  }
+  if (!IsAutoAddDrop(context, subtype)) {
+    context.ssm.send_local(1, fmt::format("Req Drop: @{} tried to drop '{}', which is not under automatic control.", p.nh.fromsys, subtype));
+    return resp(sub_adddrop_not_allowed);
   }
   const auto filename = StrCat("n", subtype, ".net");
   const auto subscriber_fn = FilePath(context.net.dir, filename);
