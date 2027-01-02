@@ -266,6 +266,7 @@ if (WWIV_BUILD_TESTS)
       personal_info_test.cpp
       printfile_test.cpp
       quote_test.cpp
+      archive_upload_test.cpp
       qwk_test.cpp
       readmail_test.cpp
       received_files_test.cpp

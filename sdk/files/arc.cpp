@@ -550,6 +550,13 @@ std::optional<std::string> determine_arc_extension(const std::filesystem::path& 
     if (header[1] == 'O' && header[2] == 'O')
       return {"ZOO"};
     break;
+  case '7': {
+    constexpr unsigned char signature[] = {0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C};
+    if (std::memcmp(header, signature, sizeof(signature)) == 0) {
+      return {"7Z"};
+    }
+    break;
+  }
   }
   if (header[0] == 'P') {
     return std::nullopt;
@@ -595,18 +602,39 @@ std::optional<arcrec> find_arcrec_by_type(const std::vector<arcrec>& arcs, const
   return find_arcrec_by_type(arcs, default_type);
 }
 
+namespace {
+
+// The signature was not recognized, so look up the archiver named by the filename's extension.
+// This also works for files that do not exist yet or are shorter than a signature header.
+std::optional<arcrec> find_arcrec_by_filename_extension(const std::vector<arcrec>& arcs,
+                                                        const std::filesystem::path& path) {
+  const auto ext = path.extension().string();
+  if (ext.size() <= 1) {
+    return std::nullopt;
+  }
+  return find_arcrec_by_type(arcs, ToStringUpperCase(ext.substr(1)));
+}
+
+} // namespace
+
 std::optional<arcrec> find_arcrec(const std::vector<arcrec>& arcs,
                                   const std::filesystem::path& path) {
   if (const auto ext = determine_arc_extension(path)) {
     return find_arcrec_by_type(arcs, ext.value());
   }
-  return std::nullopt;
+  return find_arcrec_by_filename_extension(arcs, path);
 }
 
-std::optional<arcrec> find_arcrec(const std::vector<arcrec> arcs, const std::filesystem::path& path,
+std::optional<arcrec> find_arcrec(const std::vector<arcrec>& arcs,
+                                  const std::filesystem::path& path,
                                   const std::string& default_ext) {
   if (const auto ext = determine_arc_extension(path)) {
+    // If the detected format has no configured archiver, return nullopt rather than
+    // running a different archiver on a known format.
     return find_arcrec_by_type(arcs, ext.value());
+  }
+  if (const auto arc = find_arcrec_by_filename_extension(arcs, path)) {
+    return arc;
   }
   return find_arcrec_by_type(arcs, ToStringUpperCase(default_ext));
 }

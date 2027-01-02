@@ -697,6 +697,7 @@ void finish_qwk(qwk_state *qwk_info) {
   auto qwkname = StrCat(qwk_system_name(qwk_cfg, a()->config()->system_name()), ".qwk");
 
   if (!a()->user()->data.qwk_archive ||
+      a()->user()->data.qwk_archive > a()->arcs.size() ||
       !a()->arcs[a()->user()->data.qwk_archive - 1].extension[0]) {
     archiver = select_qwk_archiver(qwk_info->abort, false) - 1;
   } else {

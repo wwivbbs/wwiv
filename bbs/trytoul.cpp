@@ -159,7 +159,8 @@ static int try_to_ul_wh(const std::string& orig_file_name) {
       if (a()->arcs[i].extension[0] && a()->arcs[i].extension[0] != ' ') {
         if (!s1.empty()) s1 += ", ";
         s1 += a()->arcs[i].extension;
-        if (wwiv::strings::IsEquals(aligned_file_name.c_str() + 9, a()->arcs[i].extension)) {
+        if (wwiv::strings::IsEquals(StringTrim(std::string(aligned_file_name.c_str() + 9)).c_str(),
+                                    a()->arcs[i].extension)) {
           ok = 1;
         }
       }
