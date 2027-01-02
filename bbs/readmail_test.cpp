@@ -479,6 +479,7 @@ TEST_F(ReadMailTest, MoveToSub) {
   u.subnum = 0;
   a()->usub.push_back(u);
   a()->set_current_user_sub_num(0);
+  helper.CreateStatusFile();
 
   AddMail("hello", 2);
   EXPECT_TRUE(Read("M1Q").contains("Message moved"));
@@ -489,6 +490,7 @@ TEST_F(ReadMailTest, MoveToSub) {
   const auto p = *get_post(1);
   EXPECT_STREQ("hello", p.title);
   EXPECT_EQ(1, p.owneruser);
+  EXPECT_NE(0u, p.qscan);
   EXPECT_TRUE(readfile(&p.msg, "general").value_or("").contains("Text of hello"));
   close_sub();
 }

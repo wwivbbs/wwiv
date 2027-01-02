@@ -478,8 +478,8 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
   }
   // As the BBS does: the sysop is told only about the first post waiting for
   // network validation.  Look before this post is added, so it isn't counted.
-  const auto notify_sysop =
-      !sub_.nets.empty() && (p.status & status_pending_net) && !HasPendingNetworkPost();
+  const auto notify_sysop = !sub_.nets.empty() && (sub_.anony & anony_val_net) &&
+                            (p.status & status_pending_net) && !HasPendingNetworkPost();
 
   // Set the text to be in WWIV Message Base Format.
   // FROM<CRLF>DATE<CRLF>TEXT
@@ -494,10 +494,12 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
     return false;
   }
   p.msg = msg.value();
-  if (!AddPost(p)) {
+  if (!OpenSubFile(*this, SubFile::Access::write)->add(p)) {
     return false;
   }
-  DeleteExcess();
+  if (options.make_room) {
+    DeleteExcess();
+  }
 
   // Only once the post is saved: a post that couldn't be saved here isn't
   // sent out, nor is the sysop told about it.
@@ -589,9 +591,5 @@ message_anonymous_t WWIVMessageArea::anonymous_type() const noexcept {
 }
 
 // Implementation Details
-
-bool WWIVMessageArea::AddPost(const postrec& post) {
-  return OpenSubFile(*this, SubFile::Access::write)->add(post);
-}
 
 } // namespace wwiv::sdk::msgapi

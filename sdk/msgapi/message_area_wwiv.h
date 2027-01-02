@@ -95,9 +95,6 @@ public:
   [[nodiscard]] const MessageAreaLastRead& last_read() const noexcept override;
   [[nodiscard]] message_anonymous_t anonymous_type() const noexcept override;
 
-  // Adds a post whose text is already saved. Only for the BBS, until it posts with AddMessage.
-  [[nodiscard]] bool AddPost(const postrec& post);
-
 private:
   // The sub's file: the one that's locked, or else one that's open as long as this object.
   class OpenSubFile {

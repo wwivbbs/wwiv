@@ -16,7 +16,6 @@ Posts, message text, email and votes are done; see below. Other formats, such as
 
 - [ ] **`wwivconfig/subacc.cpp`** has its own code for the posts in `.sub` files. Use `WWIVMessageArea`.
 - [ ] **Callers of `bbs/subacc.cpp`:** use the current sub's `MessageArea` instead of `get_post`, `write_post`, `delete_message` and `resynch`, one file at a time, and then delete `subacc.cpp`.
-- [ ] **Moving posts:** `msgscan.cpp` (move) and `readmail.cpp` (mail to a sub) still make room and add the post themselves, with `add_post`. Use `MessageArea::AddMessage`, keeping the author and date lines of the original.
 
 ### 2. Thin test coverage in `bbs/`
 
@@ -46,6 +45,7 @@ The rule used to be to pass `Context&`. That suits `fsed`, which also runs outsi
 - [x] **Posts:** `sdk/msgapi/sub_file.h` reads and writes the `.sub` files. `subacc.cpp` and `WWIVMessageArea` both use it, so `subacc.cpp` keeps only the current sub and post. (#1951)
 - [x] **Current sub:** `subacc.cpp` uses `MessageArea`, which can be kept open with `Lock`, instead of `SubFile`. (#1952)
 - [x] **Posting:** `post()` and QWK replies use `MessageArea::AddMessage`, through `add_new_post`. (#1955)
+- [x] **Moving posts:** moving a post, or mail to a sub, uses `MessageArea::AddMessage`, through `add_post`. (#1956)
 - [x] **Message text storage:** `message_file.cpp` uses `Type2Text`, so its static `gat` is gone. `Type2Text` no longer adds sections to the file to look for text that isn't there, which made the file 2 TB long for text that couldn't be saved (a `stored_as` of 0xffffffff). `delete_message` tells the other nodes that the posts changed itself, because `remove_link` only does when there was text to free. (#1944)
 - [x] **Email:** nothing in `bbs/` reads or writes the mail records in `email.dat` itself any more. `misccmd.cpp` and `sysopf.cpp` use `MailList`, the cleanup at logoff uses `WWIVEmail::RemoveDeletedRecords`, and `delmail` and `OpenEmailFile` are gone. (#1943)
 - [x] `readmail.cpp` and `qwk_email.cpp` use `WWIVEmail` through a new `MailList`, which finds mail again when another node moved it. (#1931)

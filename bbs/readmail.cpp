@@ -57,6 +57,7 @@
 #include "sdk/filenames.h"
 #include "sdk/msgapi/email_attachments.h"
 #include "sdk/msgapi/email_wwiv.h"
+#include "sdk/msgapi/message_area.h"
 #include "sdk/msgapi/message_utils_wwiv.h"
 #include "sdk/names.h"
 #include "sdk/net/networks.h"
@@ -823,61 +824,29 @@ void readmail(bool newmail_only) {
               tmp_disable_conf(false);
               break;
             }
-            const auto& b = o.value();
-
             postrec p{};
-            strcpy(p.title, m.title);
+            to_char_array(p.title, m.title);
             p.anony = m.anony;
             p.ownersys = m.fromsys;
-            a()->SetNumMessagesInCurrentMessageArea(p.owneruser);
             p.owneruser = static_cast<uint16_t>(a()->sess().user_num());
-            p.msg = m.msg;
             p.daten = m.daten;
-            p.status = 0;
 
-            iscan(i);
-            open_sub(true);
+            const auto opened = iscan(i) && open_sub(true);
             if (!a()->current_sub().nets.empty()) {
               p.status |= status_pending_net;
             }
-            p.msg.storage_type = static_cast<uint8_t>(a()->current_sub().storage_type);
-            if (!savefile(b, &(p.msg), a()->current_sub().filename)) {
+            if (!opened || !add_post(p, *o, {})) {
               bout.outstr("\r\n|#6Unable to save the message to that sub.\r\n\n");
               close_sub();
               tmp_disable_conf(false);
               iscan(a()->current_user_sub_num());
               break;
             }
-            a()->status_manager()->Run([&](Status& status) {
-              p.qscan = status.next_qscanptr();
-            });
-            if (a()->GetNumMessagesInCurrentMessageArea() >= a()->current_sub().maxmsgs) {
-              int i2;
-              i1 = 1;
-              i2 = 0;
-              while (i2 == 0 && i1 <= a()->GetNumMessagesInCurrentMessageArea()) {
-                if ((get_post(i1)->status & status_no_delete) == 0) {
-                  i2 = i1;
-                }
-                ++i1;
-              }
-              if (i2 == 0) {
-                i2 = 1;
-              }
-              delete_message(i2);
-            }
-            add_post(&p);
-            a()->status_manager()->Run([&](Status& status) {
-              status.increment_msgs_today();
-              status.IncrementNumLocalPosts();
-            });
+            a()->status_manager()->Run([](Status& status) { status.IncrementNumLocalPosts(); });
             close_sub();
             tmp_disable_conf(false);
             iscan(a()->current_user_sub_num());
             bout.outstr("\r\n\n|#9Message moved.\r\n\n");
-            auto temp_num_msgs = a()->GetNumMessagesInCurrentMessageArea();
-            resynch(&temp_num_msgs, &p);
-            a()->SetNumMessagesInCurrentMessageArea(temp_num_msgs);
           } else {
             tmp_disable_conf(false);
           }

@@ -33,6 +33,7 @@
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/msgapi/message_api_wwiv.h"
+#include "sdk/msgapi/message_area.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
@@ -44,6 +45,7 @@
 
 using namespace wwiv::core;
 using namespace wwiv::sdk;
+using namespace wwiv::sdk::msgapi;
 using namespace wwiv::strings;
 
 // Moves posts from the sub "general" (key 1) to "tech" (key 2).
@@ -54,6 +56,7 @@ protected:
     ASSERT_TRUE(helper.files().Mkdir("msgs"));
     a()->init_status_and_instances_for_test();
     a()->init_file_areas_for_test();
+    helper.CreateStatusFile();
     a()->config()->max_subs(64);
     Subs subs(a()->config()->datadir(), {}, 0);
     for (const auto* name : {"general", "tech"}) {
@@ -90,9 +93,9 @@ protected:
     p.owneruser = 1;
     p.daten = 915192000;
     p.qscan = ++qscan_;
-    p.msg.storage_type = 2;
-    ASSERT_TRUE(savefile(StrCat("Text of ", title, "\r\n\x1a"), &p.msg, a()->current_sub().filename));
-    add_post(&p);
+    MessageAreaOptions options;
+    options.make_room = false;
+    ASSERT_TRUE(add_post(p, StrCat("Text of ", title, "\r\nDate\r\n"), options));
   }
 
   // The titles of the posts in sub, checking that each one's text can be read. Leaves the
@@ -173,6 +176,19 @@ TEST_F(MessageMoveTest, SaveFails_KeepsOriginal) {
   EXPECT_EQ((Strings{"one", "two", "three"}), Titles(0));
   EXPECT_EQ(Strings{}, Titles(1));
   EXPECT_EQ(2, msg_num);
+}
+
+// A post whose text has no author and date lines can't be moved, but isn't lost either.
+TEST_F(MessageMoveTest, DamagedText_KeepsOriginal) {
+  auto p = *get_post(2);
+  ASSERT_TRUE(savefile("Text of two\r\nonly body", &p.msg, a()->current_sub().filename));
+  ASSERT_TRUE(open_sub(true));
+  write_post(2, &p);
+  close_sub();
+  auto msg_num = 2;
+  Move(msg_num, "2Y");
+  EXPECT_EQ((Strings{"one", "two", "three"}), Titles(0));
+  EXPECT_EQ(Strings{}, Titles(1));
 }
 
 // A move within a full sub must not delete another post to make room.

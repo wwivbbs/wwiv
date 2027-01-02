@@ -20,6 +20,7 @@
 #include "bbs/bbs_helper.h"
 #include "bbs/message_file.h"
 #include "bbs/msgbase1.h"
+#include "bbs/msgscan.h"
 #include "bbs/netsup.h"
 #include "bbs/qwk/qwk_reply.h"
 #include "bbs/subacc.h"
@@ -413,6 +414,58 @@ TEST_F(PostTest, NeedsValidation) {
   Post("four", "Text", PostData(reply));
   EXPECT_EQ("two? three four?", Titles());
   EXPECT_EQ(1u, sent(0).size());
+}
+
+// A post that came in on NetB is moved to a sub on NetA: it's gated there, with its author's
+// system and network in the name. Here it keeps its text, author, date and lock.
+TEST_F(PostTest, Moved) {
+  AddSubNet(0, "TA", 2);
+  sub_.anony = anony_val_net;
+  MakeSub();
+  helper.sess().effective_sl(255);
+  Post("one");
+  const auto text =
+      StrCat("JOE #1 @5\r\n", daten_to_wwivnet_time(915192000), "\r\nRE: Hi\r\nBody\r\n");
+  auto p = *get_post(1);
+  to_char_array(p.title, "Hello");
+  p.ownersys = 5;
+  p.owneruser = 1;
+  p.daten = 915192000;
+  p.status = status_post_new_net | status_no_delete;
+  p.network.network_msg.net_number = 1;
+  ASSERT_TRUE(savefile(text, &p.msg, a()->current_sub().filename));
+  ASSERT_TRUE(open_sub(true));
+  write_post(1, &p);
+  close_sub();
+  ASSERT_EQ(1u, sent(0).size());
+
+  a()->init_file_areas_for_test();
+  a()->init_conferences_for_test();
+  auto msg_num = 1;
+  ASSERT_STREQ("Hello", get_post(msg_num)->title);
+  const auto before = a()->status_manager()->get_status();
+  helper.io()->push_local_keys("1N");
+  HandleMessageMove(msg_num);
+
+  // It was sent, so it isn't waiting to be sent too.
+  EXPECT_EQ("Hello* Hello*", Titles());
+  const auto moved = *get_post(2);
+  EXPECT_EQ(text, Text(2));
+  EXPECT_EQ(5, moved.ownersys);
+  EXPECT_EQ(1, moved.owneruser);
+  EXPECT_EQ(p.daten, moved.daten);
+  EXPECT_EQ(p.status, moved.status);
+  EXPECT_EQ(1, moved.network.network_msg.net_number);
+  EXPECT_GT(moved.qscan, p.qscan);
+  // It isn't a new post, so it isn't in today's counts.
+  const auto after = a()->status_manager()->get_status();
+  EXPECT_EQ(before->msgs_today(), after->msgs_today());
+  EXPECT_EQ(before->localposts(), after->localposts());
+  const auto packets = sent(0);
+  ASSERT_EQ(2u, packets.size());
+  EXPECT_EQ("TA\0Hello\0``JOE`` #1@5.NetB"s + text.substr(text.find("\r\n")),
+            packets.back().text());
+  EXPECT_EQ(0, ssms());
 }
 
 // We host the sub. System 99 subscribes to it, but isn't in the network's list of systems.

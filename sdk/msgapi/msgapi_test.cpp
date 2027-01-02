@@ -391,6 +391,17 @@ TEST_F(MsgApiNetTest, ValNet_FromNetwork_OneSsm) {
   EXPECT_EQ(1, ssms_sent());
 }
 
+// The BBS holds mail that's moved to a sub, also where posts don't need validation. valscan doesn't
+// show it there, so the sysop isn't told to look for it.
+TEST_F(MsgApiNetTest, NotValNet_Held_NoSsm) {
+  auto area = CreateArea(net::network_type_t::wwivnet, 0);
+  auto m = NewPost(*area, "Held", "");
+  m.header().set_pending_network(true);
+  ASSERT_TRUE(area->AddMessage(m, {}));
+  EXPECT_TRUE(pending(*area, 1));
+  EXPECT_EQ(0, ssms_sent());
+}
+
 // A post that couldn't be saved here isn't sent out.
 TEST_F(MsgApiNetTest, SaveFails_NotSent) {
   auto area = CreateArea(net::network_type_t::wwivnet, 0);

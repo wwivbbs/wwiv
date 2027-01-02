@@ -32,6 +32,10 @@ class Config;
 struct messagerec;
 struct postrec;
 
+namespace wwiv::sdk::msgapi {
+struct MessageAreaOptions;
+}
+
 namespace wwiv::sdk::fido {
   class FidoAddress;
 }
@@ -54,6 +58,10 @@ public:
 };
 
 void send_net_post(postrec* p, const wwiv::sdk::subboard_t& sub);
+// Adds post p to the current sub, with a new qscan pointer unless it has one. The first two lines
+// of text are the author and the date; the date line is written again from p.daten.
+[[nodiscard]] bool add_post(const postrec& p, const std::string& text,
+                            const wwiv::sdk::msgapi::MessageAreaOptions& options);
 // Adds a new post by the user to the current sub, and sends it on the sub's networks. text is what
 // inmsg makes: the author, the date and then the message, on lines of their own.
 [[nodiscard]] bool add_new_post(const std::string& title, const std::string& text, uint8_t anony,
