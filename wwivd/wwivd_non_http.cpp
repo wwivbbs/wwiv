@@ -689,15 +689,11 @@ ConnectionHandler::BlockedConnectionResult ConnectionHandler::CheckForBlockedCon
   }
 
   VLOG(4) << "ConnectionHandler::CheckForBlockedConnection; (5b): " << sock;
-  // Check for country blocking if we have a DNS cc server defined. These only
-  // know IPv4 addresses.
-  if (b.use_dns_cc && remote_peer.find(':') == std::string::npos && !b.dns_cc_server.empty() &&
-      !b.dns_cc_server.ends_with("nerd.dk")) {
-    // TODO(rushfan): HACK to disable using nerd.dk which is down.
-    const auto cc = get_dns_cc(remote_peer, b.dns_cc_server);
+  if (data.country_lookup_) {
+    const auto cc = data.country_lookup_->country(remote_peer);
     LOG(INFO) << "Validating country code for connection on port: " << port_
               << "; from peer: " << remote_peer << "; country code: " << cc;
-    if (contains(data.c->blocking.block_cc_countries, cc)) {
+    if (cc != 0 && contains(b.block_cc_countries, cc)) {
       // We have a connection from a blocked country
       LOG(INFO) << "Denying connection attempt from country " << cc << " for peer: " << remote_peer;
       return BlockedConnectionResult(BlockedConnectionAction::DENY, remote_peer);

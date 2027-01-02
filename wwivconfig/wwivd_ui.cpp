@@ -122,13 +122,23 @@ static void edit_blocking(const Config& config, wwivd_blocking_t& b, CursesWindo
     "If enabled, use an block-list in data/badip.txt", 1, y);
 
   y++;
-  items.add(new Label("Use CC Server?"), new BooleanEditItem(&b.use_dns_cc), 
-    "Use a server to lookup country codes like (zz.countries.nerd.dk)", 1, y);
+  std::vector<std::pair<std::string, std::string>> lookups{
+      {"off", "Off"}, {"database", "Database File"}, {"dns", "DNS Server"}};
+  for (const auto& service : country_web_services()) {
+    lookups.emplace_back(service.id, StrCat("Web: ", service.name));
+  }
+  items.add(new Label("Country Lookup:"), new ToggleEditItem<std::string>(lookups, &b.country_lookup),
+            "How to find a caller's country. The web services are sent the caller's address.", 1, y);
 
   y++;
-  items.add(new Label("DNS CC Server:"),
-            new StringEditItem<std::string&>(40, b.dns_cc_server, EditLineMode::ALL), 
-    "DNS CC server to use (format must match that of zz.countries.nerd.dk)", 1, y);
+  items.add(new Label("Database File:"),
+            new StringFileNameItem(52, config.root_directory(), b.country_database),
+            "For Database File: a country database in .mmdb format, such as DB-IP Lite.", 1, y);
+
+  y++;
+  items.add(new Label("DNS Server:"),
+            new StringEditItem<std::string&>(40, b.dns_cc_server, EditLineMode::ALL),
+            "For DNS Server: a zone that returns 127.0.x.y, with the numeric country in x.y", 1, y);
 
   y++;
   items.add(new Label("Blocked Countries:"),

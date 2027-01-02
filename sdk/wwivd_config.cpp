@@ -80,6 +80,8 @@ void serialize(Archive& ar, wwivd_blocking_t &b) {
   SERIALIZE(b, auto_blocklist);
   SERIALIZE(b, auto_bl_sessions);
   SERIALIZE(b, auto_bl_seconds);
+  SERIALIZE(b, country_lookup);
+  SERIALIZE(b, country_database);
   SERIALIZE(b, use_dns_cc);
   SERIALIZE(b, dns_cc_server);
   SERIALIZE(b, block_cc_countries);
@@ -122,9 +124,33 @@ void serialize(Archive & ar, wwivd_config_t &a) {
   SERIALIZE(a, blocking);
 }
 
+const std::vector<country_web_service_t>& country_web_services() {
+  static const std::vector<country_web_service_t> services{
+      {"country.is", "country.is", "https://api.country.is", "/", "/country"},
+      {"internetdata", "InternetData", "https://api.internetdata.io", "/", "/location/country"},
+      {"ip2location", "IP2Location.io", "https://api.ip2location.io", "/?ip=", "/country_code"},
+      {"ipwhois", "ipwhois.io", "https://ipwho.is", "/", "/country_code"},
+  };
+  return services;
+}
+
+// Moves the settings from before country_lookup to it.
+static void upgrade_country_lookup(wwivd_blocking_t& b) {
+  if (b.dns_cc_server.ends_with("nerd.dk")) {
+    // It was the default, and it's gone.
+    b.dns_cc_server.clear();
+  }
+  if (b.country_lookup.empty()) {
+    b.country_lookup = b.use_dns_cc && !b.dns_cc_server.empty() ? "dns" : "off";
+  }
+  b.use_dns_cc = false;
+}
+
 bool wwivd_config_t::Load(const Config & config) {
   JsonFile<wwivd_config_t> file(FilePath(config.datadir(), "wwivd.json"), "wwivd", *this);
-  return file.Load();
+  const auto loaded = file.Load();
+  upgrade_country_lookup(blocking);
+  return loaded;
 }
 
 bool wwivd_config_t::Save(const Config & config) {

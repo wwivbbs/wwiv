@@ -6,7 +6,13 @@
     "cereal",
     "fmt",
     "cpp-httplib",
-    "mbedtls",
+    "libmaxminddb",
+    {
+      "name": "mbedtls",
+      "features": [
+        "pthreads"
+      ]
+    },
     "nlohmann-json",
     "gtest"
   ],

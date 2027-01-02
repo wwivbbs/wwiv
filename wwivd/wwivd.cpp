@@ -127,6 +127,8 @@ int Main(CommandLine& cmdline) {
     data.auto_blocker_ = std::make_shared<AutoBlocker>(data.bad_ips_, c.blocking, config.datadir(), clock);
   }
 
+  data.country_lookup_ = create_country_lookup(c.blocking, config.root_directory(), clock);
+
   // Every thread that uses the locals above runs on sessions. It's declared
   // after them, so even on an exception it is stopped (hanging up every
   // caller and waiting for every thread) before they go away.
