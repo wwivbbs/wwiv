@@ -44,6 +44,7 @@
 #include "bbs/exec_socket.h"
 #include "bbs/stuffin.h"
 #include "common/context.h"
+#include "common/door_input_filter.h"
 #include "common/output.h"
 #include "common/remote_io.h"
 #include "core/log.h"
@@ -63,33 +64,30 @@ static const char SHELL[] = "/bin/bash";
 using namespace wwiv::bbs;
 
 
-static int ReadWriteNonBinary(int sock, int pty_fd, fd_set& rfd) {
+static int ReadWriteNonBinary(int sock, int pty_fd, fd_set& rfd,
+                              wwiv::common::DoorInputFilter& filter) {
   if (FD_ISSET(sock, &rfd)) {
     char input{};
-    if (read(sock, &input, 1) == 0) { 
+    if (const auto n = read(sock, &input, 1); n <= 0) {
+      if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+        // Nothing read this time; try again on the next select.
+        return 0;
+      }
+      // EOF or a socket error such as a reset. Either way the caller is gone.
       return -1;
     }
-    if (static_cast<uint8_t>(input) == 0xff) {
-      // IAC, skip over them so we ignore them for now
-      // This was causing the do suppress GA (255, 253, 3)
-      // to get interpreted as a SIGINT by dosemu on startup.
-      LOG(INFO) << "IAC";
-      if (read(sock, &input, 1) == 0) { 
-        return -1;
-      }
-      if (read(sock, &input, 1) == 0) { 
-        return -1;
-      }
-      return 0;
+    // For telnet, drop telnet commands and the extra byte of CR NUL and CR LF.
+    // SSH and local sessions keep the NUL or LF after CR. Drop Ctrl-C for all.
+    // Forwarding telnet commands used to make DO suppress GA (255, 253, 3)
+    // get interpreted as a SIGINT by dosemu on startup.
+    const auto filtered = filter.Filter(static_cast<uint8_t>(input));
+    if (filtered) {
+      input = static_cast<char>(*filtered);
+      VLOG(4) << "Read from Socket: input: " << input << " ["
+              << static_cast<unsigned int>(*filtered) << "]";
+      write(pty_fd, &input, 1);
+      VLOG(4) << "read from socket, write to term: '" << input << "'";
     }
-    if (input == 3) {
-      VLOG(1) << "control-c from user, skipping.";
-      return 0;
-    }
-    VLOG(4) << "Read from Socket: input: " << input << " [" << static_cast<unsigned int>(input)
-	    << "]";
-    write(pty_fd, &input, 1);
-    VLOG(4) << "read from socket, write to term: '" << input << "'";
   }
   if (FD_ISSET(pty_fd, &rfd)) {
     char input{};
@@ -171,8 +169,9 @@ static void drain_pty_to_sock(int sock, int pty_fd, bool binary) {
 // Pumps stdio until the child exits or the socket closes.
 // Returns the child's wait status if this function reaped it, otherwise
 // nullopt so the caller can still waitpid.
-static std::optional<int> pump_stdio(int sock, int pty_fd, pid_t pid, bool binary) {
+static std::optional<int> pump_stdio(int sock, int pty_fd, pid_t pid, bool binary, bool telnet) {
   const auto max_fd = std::max<int>(sock, pty_fd) + 1;
+  wwiv::common::DoorInputFilter filter(telnet);
   for (;;) {
     fd_set rfd;
     FD_ZERO(&rfd);
@@ -196,7 +195,7 @@ static std::optional<int> pump_stdio(int sock, int pty_fd, pid_t pid, bool binar
       if (binary) {
         ReadWriteBinary(sock, pty_fd, rfd);
       } else {
-        if (ReadWriteNonBinary(sock, pty_fd, rfd) == -1) {
+        if (ReadWriteNonBinary(sock, pty_fd, rfd, filter) == -1) {
           return std::nullopt;
         }
       }
@@ -429,7 +428,8 @@ int exec_cmdline(wwiv::bbs::CommandLine& cmdline, int flags) {
   int result = 0;
   bool reaped = false;
   if (flags & EFLAG_STDIO) {
-    if (const auto status = pump_stdio(sock, pty, pid, (flags & EFLAG_BINARY))) {
+    if (const auto status = pump_stdio(sock, pty, pid, (flags & EFLAG_BINARY),
+                                       bout.remoteIO()->is_telnet())) {
       result = status.value();
       reaped = true;
     }
