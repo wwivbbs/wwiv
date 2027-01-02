@@ -76,12 +76,8 @@ bool WWIVMessageApi::Create(const std::string& name, const std::string& sub_ext,
 
   const auto text_filename = StrCat(name, text_ext);
   File msgs_file(FilePath(messages_directory_, text_filename));
-  if (msgs_file.Open(File::modeReadOnly | File::modeBinary)) {
-    // Don't create since we have this file already.
-    return false;
-  }
-
-  {
+  // Keep the text if we have this file already.
+  if (!File::Exists(msgs_file.path())) {
     // Create new Message Text (.DAT ) file.
     if (msgs_file.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
       // I think we can skip this too since it doesn't do anything as we
@@ -126,15 +122,13 @@ std::unique_ptr<MessageArea> WWIVMessageApi::Open(const wwiv::sdk::subboard_t& s
     }
 
     if (!File::Exists(msgs_fn)) {
-      File create_msgs_file(FilePath(messages_directory_, StrCat(sub.filename, ".dat")));
+      File create_msgs_file(msgs_fn);
       if (!create_msgs_file.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
         throw bad_message_area(sub.filename);
       }
     }
-    File msgs_file(msgs_fn);
-    if (!msgs_file.Open(File::modeReadOnly | File::modeBinary)) {
-      throw bad_message_area(sub.filename);
-    }
+    // Don't check that the text file opens: another node may be using it, and the posts can still
+    // be listed without it. The functions that read or write text check it.
 
     sub_fullpath = sub_fn;
     msgs_fullpath = msgs_fn;

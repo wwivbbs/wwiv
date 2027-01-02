@@ -404,8 +404,6 @@ TEST_F(MessageMoveTest, OpenSub_DeleteAndAdd) {
   to_char_array(p.title, "THREE");
   write_post(2, &p);
   close_sub();
-  // The sub must be open to change a post.
-  write_post(1, &p);
   ASSERT_TRUE(iscan1(0));
   EXPECT_STREQ("two", get_post(1)->title);
   EXPECT_STREQ("THREE", get_post(2)->title);

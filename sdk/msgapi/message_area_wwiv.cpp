@@ -29,7 +29,6 @@
 #include "sdk/config.h"
 #include "sdk/filenames.h"
 #include "sdk/msgapi/message_api_wwiv.h"
-#include "sdk/msgapi/sub_file.h"
 #include "sdk/net/packets.h"
 #include "sdk/ssm.h"
 #include "sdk/usermanager.h"
@@ -51,16 +50,6 @@ using namespace wwiv::strings;
 constexpr char CD = 4;
 constexpr char CZ = 26;
 
-static std::unique_ptr<WWIVMessageAreaHeader> ReadHeader(SubFile& sub) {
-  if (auto h = sub.header()) {
-    return std::make_unique<WWIVMessageAreaHeader>(*h);
-  }
-  // Invalid header.
-  auto header = std::make_unique<WWIVMessageAreaHeader>(0, 0);
-  header->set_initialized(false);
-  return header;
-}
-
 WWIVMessageAreaHeader::WWIVMessageAreaHeader(int ver, uint32_t num_messages)
     : header_(subfile_header_t()) {
   to_char_array(header_.signature, "WWIV\x1A");
@@ -75,30 +64,48 @@ WWIVMessageArea::WWIVMessageArea(WWIVMessageApi* api, const subboard_t& sub,
                                  std::filesystem::path text_filename, int subnum,
                                  std::vector<Network> net_networks)
     : MessageArea(api), Type2Text(std::move(text_filename)), wwiv_api_(api), sub_(sub),
-      sub_filename_(std::move(sub_filename)), header_{}, net_networks_(std::move(net_networks)),
-      last_read_(api, subnum) {
-  if (SubFile sub(sub_filename_, SubFile::Access::read); sub.IsOpen()) {
-    header_ = ReadHeader(sub)->raw_header();
-  } // TODO: else throw exception
-  open_ = true;
-}
+      sub_filename_(std::move(sub_filename)), net_networks_(std::move(net_networks)),
+      last_read_(api, subnum) {}
 
 WWIVMessageArea::~WWIVMessageArea() { WWIVMessageArea::Close(); }
 
 bool WWIVMessageArea::Close() {
-  open_ = false;
+  Unlock();
   return true;
 }
 
-bool WWIVMessageArea::Lock() { return false; }
+WWIVMessageArea::OpenSubFile::OpenSubFile(const WWIVMessageArea& area, SubFile::Access access)
+    : own_(area.locked_file_ ? nullptr : std::make_unique<SubFile>(area.sub_filename_, access)),
+      file_(own_ ? own_.get() : area.locked_file_.get()) {}
 
-bool WWIVMessageArea::Unlock() { return false; }
+bool WWIVMessageArea::Lock(LockType type) {
+  // Close it first, so that it isn't open twice.
+  Unlock();
+  auto file = std::make_unique<SubFile>(
+      sub_filename_, type == LockType::exclusive ? SubFile::Access::create : SubFile::Access::read);
+  if (!file->IsOpen()) {
+    return false;
+  }
+  locked_file_ = std::move(file);
+  lock_type_ = type;
+  return true;
+}
+
+bool WWIVMessageArea::can_change() const {
+  return !locked_file_ || lock_type_ == LockType::exclusive;
+}
+
+void WWIVMessageArea::Unlock() { locked_file_.reset(); }
 
 std::unique_ptr<MessageAreaHeader> WWIVMessageArea::ReadMessageAreaHeader() {
-  SubFile sub(sub_filename_, SubFile::Access::read);
-  auto h = ReadHeader(sub);
-  header_ = h->raw_header();
-  return h;
+  const OpenSubFile sub(*this, SubFile::Access::read);
+  if (auto h = sub->header()) {
+    return std::make_unique<WWIVMessageAreaHeader>(*h);
+  }
+  // Invalid header.
+  auto header = std::make_unique<WWIVMessageAreaHeader>(0, 0);
+  header->set_initialized(false);
+  return header;
 }
 
 void WWIVMessageArea::WriteMessageAreaHeader(const MessageAreaHeader&) {
@@ -111,7 +118,7 @@ int WWIVMessageArea::FindUserMessages(const std::string&) {
 }
 
 int WWIVMessageArea::number_of_messages() const {
-  return SubFile(sub_filename_, SubFile::Access::read).number_of_posts();
+  return OpenSubFile(*this, SubFile::Access::read)->number_of_posts();
 }
 
 std::optional<wwiv_parsed_text_fieds> WWIVMessageArea::ParseMessageText(const postrec& header,
@@ -206,20 +213,20 @@ std::optional<wwiv_parsed_text_fieds> WWIVMessageArea::ParseMessageText(const po
   return {r};
 }
 
+static std::optional<postrec> ReadPost(SubFile& sub, int message_number) {
+  // Records after the last post are left from deleted ones.
+  return message_number <= sub.number_of_posts() ? sub.read(message_number) : std::nullopt;
+}
+
 std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
-  if (message_number < 1) {
+  // Keep the sub open while reading the text, so that another node can't delete the post and
+  // reuse its space.
+  const OpenSubFile sub(*this, SubFile::Access::read);
+  const auto post = ReadPost(*sub, message_number);
+  if (!post) {
     return std::nullopt;
   }
-  // One open of the sub file for both the count and the header.
-  SubFile sub(sub_filename_, SubFile::Access::read);
-  if (message_number > sub.number_of_posts()) {
-    return std::nullopt;
-  }
-  const auto o = sub.read(message_number);
-  if (!o) {
-    return std::nullopt;
-  }
-  const auto& header = *o;
+  const auto& header = *post;
   if (header.msg.storage_type != 2) {
     // We only support type-2 on the WWIV API.
     return std::nullopt;
@@ -235,11 +242,17 @@ std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
 }
 
 std::optional<MessageHeader> WWIVMessageArea::ReadMessageHeader(int message_number) {
-  auto msg = ReadMessage(message_number);
-  if (!msg) {
+  const OpenSubFile sub(*this, SubFile::Access::read);
+  const auto post = ReadPost(*sub, message_number);
+  if (!post) {
     return std::nullopt;
   }
-  return msg->header();
+  return MessageHeader(*post, "", "", "", api_);
+}
+
+bool WWIVMessageArea::WriteMessageHeader(int message_number, const MessageHeader& header) {
+  const OpenSubFile sub(*this, SubFile::Access::write);
+  return message_number <= sub->number_of_posts() && sub->write(message_number, header.data());
 }
 
 std::optional<MessageText> WWIVMessageArea::ReadMessageText(int message_number) {
@@ -332,10 +345,10 @@ int WWIVMessageArea::DeleteExcess() {
 static constexpr int kPendingNetworkPostsToCheck = 28;
 
 bool WWIVMessageArea::HasPendingNetworkPost() const {
-  SubFile sub(sub_filename_, SubFile::Access::read);
-  const auto num_messages = sub.number_of_posts();
+  const OpenSubFile sub(*this, SubFile::Access::read);
+  const auto num_messages = sub->number_of_posts();
   for (auto i = num_messages; i >= 1 && i > num_messages - kPendingNetworkPostsToCheck; i--) {
-    if (const auto p = sub.read(i); p && (p->status & status_pending_net)) {
+    if (const auto p = sub->read(i); p && (p->status & status_pending_net)) {
       return true;
     }
   }
@@ -395,7 +408,11 @@ bool WWIVMessageArea::has_network_post_limit() const {
 }
 
 bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& options) {
-  // Check this first, so that nothing is changed for a post that's refused.
+  // Check these first, so that nothing is changed for a post that's refused.
+  if (!can_change()) {
+    LOG(ERROR) << "Can't add a post to " << sub_.filename << ": it's locked only to read.";
+    return false;
+  }
   if (options.send_post_to_network && has_network_post_limit()) {
     if (const auto length = network_post_length(message, options);
         length > kMaxNetworkPostLength) {
@@ -470,7 +487,7 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
     return false;
   }
   p.msg = msg.value();
-  if (!add_post(p)) {
+  if (!AddPost(p)) {
     return false;
   }
   DeleteExcess();
@@ -495,63 +512,23 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
 }
 
 bool WWIVMessageArea::DeleteMessage(int message_number) {
-  SubFile sub(sub_filename_, SubFile::Access::write);
-  if (message_number > sub.number_of_posts()) {
+  if (!can_change()) {
     return false;
   }
-  const auto post = sub.read(message_number);
+  const OpenSubFile sub(*this, SubFile::Access::write);
+  const auto post = ReadPost(*sub, message_number);
   if (!post) {
-    return false;
-  }
-  if (post->msg.storage_type != 2) {
-    // We only support type-2 on the WWIV API.
     return false;
   }
 
   // Remove text.  Ignore the return code, try to remove the header anyway.
   (void)remove_link(post->msg);
-  return sub.remove(message_number);
+  return sub->remove(message_number);
 }
 
-bool WWIVMessageArea::ResyncMessage(int& message_number) {
-  const auto m = ReadMessage(message_number);
-  if (!m) {
-    if (const auto num_messages = number_of_messages(); message_number > num_messages) {
-      message_number = num_messages;
-      return true;
-    }
-    return false;
-  }
-
-  if (!HasSubChanged()) {
-    // Since we also use resynch to see if were past the last message...
-    // return true;
-  }
-
-  // remember m is destructed after this message call.
-  return ResyncMessageImpl(message_number, m.value());
-}
-
-bool WWIVMessageArea::HasSubChanged() const {
-  SubFile sub(sub_filename_, SubFile::Access::read);
-  const auto h = sub.header();
-  return h && h->mod_count > header_.mod_count;
-}
-
-bool WWIVMessageArea::ResyncMessage(int& message_number, Message& raw_message) {
-  if (!HasSubChanged()) {
-    // Since we also use resynch to see if were past the last message...
-    // return true;
-  }
-
-  // Assume it has changed.
-  return ResyncMessageImpl(message_number, raw_message);
-}
-
-bool WWIVMessageArea::ResyncMessageImpl(int& message_number, const Message& message) {
-  SubFile sub(sub_filename_, SubFile::Access::read);
-  (void)sub.find(message_number, message.header().data());
-  return true;
+bool WWIVMessageArea::ResyncMessage(int& message_number, const MessageHeader& header) {
+  const OpenSubFile sub(*this, SubFile::Access::read);
+  return sub->find(message_number, header.data());
 }
 
 Message WWIVMessageArea::CreateMessage() {
@@ -566,10 +543,10 @@ bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_
     return false;
   }
   // Records after the last post are left from deleted ones.
-  SubFile sub(sub_filename_, SubFile::Access::read);
-  const auto num_messages = sub.number_of_posts();
+  const OpenSubFile sub(*this, SubFile::Access::read);
+  const auto num_messages = sub->number_of_posts();
   for (auto i = 1; i <= num_messages; i++) {
-    const auto h = sub.read(i);
+    const auto h = sub->read(i);
     if (!h || h->status & status_delete) {
       continue;
     }
@@ -606,13 +583,8 @@ message_anonymous_t WWIVMessageArea::anonymous_type() const noexcept {
 
 // Implementation Details
 
-bool WWIVMessageArea::add_post(const postrec& post) {
-  if (!SubFile(sub_filename_, SubFile::Access::write).add(post)) {
-    return false;
-  }
-  // No reason other than make sure we're not const.
-  ++nonce_;
-  return true;
+bool WWIVMessageArea::AddPost(const postrec& post) {
+  return OpenSubFile(*this, SubFile::Access::write)->add(post);
 }
 
 } // namespace wwiv::sdk::msgapi

@@ -166,36 +166,7 @@ TEST_F(MsgApiTest, Resynch) {
   // ResyncMessage should move this to message 1 since
   // we deleted the old 1.
   auto msgnum = 2;
-  a2->ResyncMessage(msgnum, *m2);
-  EXPECT_EQ(1, msgnum);
-}
-
-TEST_F(MsgApiTest, Resynch_MessageNumber) {
-  {
-    subboard_t sub{};
-    sub.filename = "a1";
-    ASSERT_TRUE(api->Create(sub, -1));
-    auto area(api->Open(sub, -1));
-    auto m(CreateMessage(*area, 1234, "From", "Title", "Line1\r\nLine2\r\n"));
-    EXPECT_TRUE(area->AddMessage(m, {}));
-    m.header().set_from("From2");
-    EXPECT_TRUE(area->AddMessage(m, {}));
-  }
-
-  // Re open the area, ensure that we read back the same first
-  // two messages.
-  subboard_t sub{};
-  sub.filename = "a1";
-  auto a2(api->Open(sub, -1));
-
-  // Delete message #1, now we should just have 1 message.
-  EXPECT_TRUE(a2->DeleteMessage(1));
-  EXPECT_EQ(1, a2->number_of_messages());
-
-  // ResyncMessage should move this to message 1 since
-  // we deleted the old 1.
-  auto msgnum = 2;
-  a2->ResyncMessage(msgnum);
+  EXPECT_TRUE(a2->ResyncMessage(msgnum, m2->header()));
   EXPECT_EQ(1, msgnum);
 }
 
@@ -650,7 +621,7 @@ TEST_F(MsgApiTest, SeveralPosts) {
   auto four = area->ReadMessage(4);
   ASSERT_TRUE(four);
   auto n = 1;
-  EXPECT_TRUE(area->ResyncMessage(n, *four));
+  EXPECT_TRUE(area->ResyncMessage(n, four->header()));
   EXPECT_EQ(4, n);
 
   // There's nothing past the end.
@@ -663,4 +634,125 @@ TEST_F(MsgApiTest, SeveralPosts) {
   EXPECT_TRUE(area->Exists(five->daten(), "5", 0, 1));
   ASSERT_TRUE(area->DeleteMessage(5));
   EXPECT_FALSE(area->Exists(five->daten(), "5", 0, 1));
+}
+
+class MessageAreaLockTest : public MsgApiTest {
+protected:
+  void SetUp() override {
+    MsgApiTest::SetUp();
+    sub.filename = "a1";
+    sub.storage_type = 2;
+    sub.maxmsgs = 50;
+    ASSERT_TRUE(api->Create(sub, -1));
+    area = api->Open(sub, -1);
+    for (const auto* title : {"1", "2", "3"}) {
+      Add(title);
+    }
+  }
+
+  void Add(const std::string& title) {
+    auto m = CreateMessage(*area, 1, "From", title, "Text\r\n");
+    ASSERT_TRUE(area->AddMessage(m, {}));
+  }
+
+  std::string Titles() {
+    std::string s;
+    for (auto i = 1; i <= area->number_of_messages(); i++) {
+      const auto h = area->ReadMessageHeader(i);
+      s += h ? h->title() : "?";
+    }
+    return s;
+  }
+
+  subboard_t sub{};
+  std::unique_ptr<MessageArea> area;
+};
+
+TEST_F(MessageAreaLockTest, Exclusive) {
+  ASSERT_TRUE(area->Lock(MessageArea::LockType::exclusive));
+  EXPECT_EQ("123", Titles());
+  EXPECT_TRUE(area->DeleteMessage(1));
+  Add("4");
+  auto h = area->ReadMessageHeader(2);
+  ASSERT_TRUE(h);
+  h->set_title("three");
+  h->set_locked(true);
+  EXPECT_TRUE(area->WriteMessageHeader(2, *h));
+  EXPECT_EQ("2three4", Titles());
+  area->Unlock();
+
+  EXPECT_EQ("2three4", Titles());
+  const auto m = area->ReadMessage(2);
+  ASSERT_TRUE(m);
+  EXPECT_TRUE(m->header().locked());
+  EXPECT_EQ("From", m->header().from());
+  EXPECT_TRUE(m->text().string().contains("Text"));
+}
+
+TEST_F(MessageAreaLockTest, Shared) {
+  ASSERT_TRUE(area->Lock(MessageArea::LockType::shared));
+  EXPECT_EQ("123", Titles());
+  const auto h = area->ReadMessageHeader(1);
+  ASSERT_TRUE(h);
+  EXPECT_FALSE(area->WriteMessageHeader(2, *h));
+  // The text must survive too.
+  EXPECT_FALSE(area->DeleteMessage(1));
+  auto four = CreateMessage(*area, 1, "Other", "4", "Other\r\n");
+  EXPECT_FALSE(area->AddMessage(four, {}));
+  area->Unlock();
+  EXPECT_TRUE(area->AddMessage(four, {}));
+  const auto one = area->ReadMessage(1);
+  ASSERT_TRUE(one);
+  EXPECT_EQ("From", one->header().from());
+  EXPECT_EQ("1234", Titles());
+
+  // Locking it again changes the lock.
+  ASSERT_TRUE(area->Lock(MessageArea::LockType::shared));
+  ASSERT_TRUE(area->Lock(MessageArea::LockType::exclusive));
+  EXPECT_TRUE(area->WriteMessageHeader(2, *h));
+  EXPECT_EQ("1134", Titles());
+}
+
+TEST_F(MessageAreaLockTest, WriteMessageHeader_NoSuchMessage) {
+  const auto h = area->ReadMessageHeader(1);
+  ASSERT_TRUE(h);
+  EXPECT_FALSE(area->WriteMessageHeader(0, *h));
+  EXPECT_FALSE(area->WriteMessageHeader(4, *h));
+  EXPECT_EQ("123", Titles());
+}
+
+TEST_F(MessageAreaLockTest, ResyncMessage_Gone) {
+  const auto h = area->ReadMessageHeader(2);
+  ASSERT_TRUE(h);
+  ASSERT_TRUE(area->DeleteMessage(2));
+  auto n = 2;
+  EXPECT_FALSE(area->ResyncMessage(n, *h));
+  EXPECT_EQ(1, n);
+}
+
+// A post from an old BBS, whose text isn't in the .dat file.
+TEST_F(MessageAreaLockTest, OldStorageType) {
+  const auto h = area->ReadMessageHeader(1);
+  ASSERT_TRUE(h);
+  auto p = h->data();
+  p.msg.storage_type = 1;
+  ASSERT_TRUE(area->WriteMessageHeader(1, MessageHeader(p, "", "", "", api.get())));
+  EXPECT_FALSE(area->ReadMessage(1));
+  EXPECT_TRUE(area->ReadMessageHeader(1));
+  EXPECT_TRUE(area->DeleteMessage(1));
+  EXPECT_EQ("23", Titles());
+}
+
+// Making the list of posts again keeps the text file.
+TEST_F(MessageAreaLockTest, Create_TextFileExists) {
+  const auto text = FilePath(helper.msgsdir(), "a1.dat");
+  const auto size = File(text).length();
+  area.reset();
+  File::Remove(FilePath(helper.datadir(), "a1.sub"));
+  ASSERT_TRUE(api->Create(sub, -1));
+  EXPECT_EQ(size, File(text).length());
+  area = api->Open(sub, -1);
+  EXPECT_EQ("", Titles());
+  Add("4");
+  EXPECT_EQ("4", Titles());
 }

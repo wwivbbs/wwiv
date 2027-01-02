@@ -20,6 +20,7 @@
 
 #include "sdk/msgapi/message.h"
 #include "sdk/msgapi/message_api.h"
+#include "sdk/msgapi/sub_file.h"
 #include "sdk/msgapi/type2_text.h"
 #include <cstdint>
 #include <filesystem>
@@ -68,8 +69,8 @@ public:
 
   // Message Sub Specific Operations
   bool Close() override;
-  bool Lock() override;
-  bool Unlock() override;
+  [[nodiscard]] bool Lock(LockType type) override;
+  void Unlock() override;
   std::unique_ptr<MessageAreaHeader> ReadMessageAreaHeader() override;
   // Note: This is not implemented on wwiv.
   void WriteMessageAreaHeader(const MessageAreaHeader& header) override;
@@ -79,14 +80,14 @@ public:
   // message specific.
   std::optional<Message> ReadMessage(int message_number) override;
   std::optional<MessageHeader> ReadMessageHeader(int message_number) override;
+  [[nodiscard]] bool WriteMessageHeader(int message_number, const MessageHeader& header) override;
   std::optional<MessageText> ReadMessageText(int message_number) override;
   bool AddMessage(Message& message, const MessageAreaOptions& options) override;
   [[nodiscard]] size_t network_post_length(const Message& message,
                                            const MessageAreaOptions& options) const override;
   [[nodiscard]] bool has_network_post_limit() const override;
   bool DeleteMessage(int message_number) override;
-  bool ResyncMessage(int& message_number) override;
-  bool ResyncMessage(int& message_number, Message& message) override;
+  bool ResyncMessage(int& message_number, const MessageHeader& header) override;
 
   [[nodiscard]] Message CreateMessage() override;
   [[nodiscard]] bool Exists(daten_t d, const std::string& title, uint16_t from_system,
@@ -94,17 +95,31 @@ public:
   [[nodiscard]] const MessageAreaLastRead& last_read() const noexcept override;
   [[nodiscard]] message_anonymous_t anonymous_type() const noexcept override;
 
+  // Adds a post whose text is already saved. Only for the BBS, until it posts with AddMessage.
+  [[nodiscard]] bool AddPost(const postrec& post);
+
 private:
+  // The sub's file: the one that's locked, or else one that's open as long as this object.
+  class OpenSubFile {
+  public:
+    OpenSubFile(const WWIVMessageArea& area, SubFile::Access access);
+    SubFile* operator->() const { return file_; }
+    SubFile& operator*() const { return *file_; }
+
+  private:
+    std::unique_ptr<SubFile> own_;
+    SubFile* file_;
+  };
+
   // The message's text, after the FidoAddr or RE:/BY: lines it needs.
   [[nodiscard]] std::string TextWithAddedLines(const Message& message,
                                                const MessageAreaOptions& options) const;
+  // False if the sub is locked only to read. Check this before changing the text.
+  [[nodiscard]] bool can_change() const;
   int DeleteExcess();
   // Is one of the last few posts waiting for network validation?
   [[nodiscard]] bool HasPendingNetworkPost() const;
-  [[nodiscard]] bool add_post(const postrec& post);
   [[nodiscard]] std::optional<wwiv_parsed_text_fieds> ParseMessageText(const postrec& header, int message_number);
-  [[nodiscard]] [[nodiscard]] bool HasSubChanged() const;
-  [[nodiscard]] bool ResyncMessageImpl(int& message_number, const Message& message);
 
   static constexpr uint8_t STORAGE_TYPE = 2;
 
@@ -115,11 +130,11 @@ private:
   const subboard_t sub_;
   // Full path to the *.sub filename.
   const std::filesystem::path sub_filename_;
-  bool open_{false};
-  subfile_header_t header_;
+  // The sub's file while it's locked.
+  std::unique_ptr<SubFile> locked_file_;
+  LockType lock_type_{LockType::shared};
   const std::vector<net::Network> net_networks_;
   MessageAreaLastRead last_read_;
-  int nonce_{0};
 };
 
 } // namespace

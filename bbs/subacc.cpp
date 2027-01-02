@@ -21,90 +21,81 @@
 #include "bbs/application.h"
 #include "bbs/bbs.h"
 #include "bbs/connect1.h"
-#include "bbs/message_file.h"
 #include "common/context.h"
-#include "core/file.h"
 #include "core/log.h"
 #include "core/stl.h"
-#include "core/strings.h"
-#include "sdk/config.h"
-#include "sdk/msgapi/sub_file.h"
+#include "sdk/msgapi/message_api.h"
+#include "sdk/msgapi/message_area_wwiv.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
 
 #include <algorithm>
-#include <filesystem>
+#include <exception>
 #include <memory>
 #include <optional>
-#include <string>
 
-using namespace wwiv::core;
 using namespace wwiv::sdk;
 using namespace wwiv::sdk::msgapi;
 using namespace wwiv::stl;
-using namespace wwiv::strings;
 
-// The current sub: its file while it's open, and its path.
-static std::unique_ptr<SubFile> sub_file;
-static std::filesystem::path sub_path;
+// The current sub. It opens and closes its file for each call, unless open_sub has locked it.
+static std::unique_ptr<MessageArea> area;
 
 // The post get_post read last and its number, or 0 if none has been read since the sub was
 // opened by iscan1. resynch uses it to find that post again.
 static postrec last_post;
 static int last_post_num{0};
 
-static std::filesystem::path path_of_sub(int sub_number) {
-  return FilePath(a()->config()->datadir(), StrCat(a()->subs().sub(sub_number).filename, ".sub"));
+// Opens a sub, creating it if necessary. Returns null if it can't.
+static std::unique_ptr<MessageArea> open_area(int sub_number) {
+  const auto& sub = a()->subs().sub(sub_number);
+  try {
+    auto* api = a()->msgapi(sub.storage_type);
+    if (!api->Exist(sub) && !api->Create(sub, sub_number)) {
+      return nullptr;
+    }
+    return api->Open(sub, sub_number);
+  } catch (const std::exception& e) {
+    LOG(ERROR) << "Unable to open sub " << sub.filename << ": " << e.what();
+    return nullptr;
+  }
 }
 
-void close_sub() { sub_file.reset(); }
+static MessageHeader to_header(const postrec& p) {
+  return MessageHeader(p, "", "", "", a()->msgapi(2));
+}
+
+// Another node may have changed it.
+static void update_num_messages() {
+  a()->SetNumMessagesInCurrentMessageArea(area->number_of_messages());
+}
+
+void close_sub() {
+  if (area) {
+    area->Unlock();
+  }
+}
 
 bool open_sub(bool wr) {
-  // Close it first, so that it isn't open twice.
-  sub_file.reset();
-  auto f =
-      std::make_unique<SubFile>(sub_path, wr ? SubFile::Access::create : SubFile::Access::read);
-  if (!f->IsOpen()) {
+  close_sub();
+  if (!area || !area->Lock(wr ? MessageArea::LockType::exclusive : MessageArea::LockType::shared)) {
     return false;
   }
-  sub_file = std::move(f);
   if (wr) {
-    // Another node may have changed it.
-    a()->SetNumMessagesInCurrentMessageArea(sub_file->number_of_posts());
+    update_num_messages();
   }
   return true;
 }
 
-// Opens the current sub unless it's already open, and then closes it again when done.
-class NeedSub {
-public:
-  explicit NeedSub(bool wr) : close_(!sub_file) {
-    if (close_) {
-      open_sub(wr);
-    }
-  }
-  ~NeedSub() {
-    if (close_) {
-      close_sub();
-    }
-  }
-  explicit operator bool() const { return sub_file != nullptr; }
-
-private:
-  const bool close_;
-};
-
 uint32_t WWIVReadLastRead(int sub_number) {
-  const auto path = path_of_sub(sub_number);
-  // Create it if necessary.
-  SubFile f(path, File::Exists(path) ? SubFile::Access::read : SubFile::Access::create);
-  if (!f.IsOpen()) {
+  const auto sub = open_area(sub_number);
+  if (!sub) {
     return 0;
   }
-  const auto p = f.read(f.number_of_posts());
+  const auto h = sub->ReadMessageHeader(sub->number_of_messages());
   // Not sure why but iscan1 returned 1 for empty subs.
-  return p ? p->qscan : 1;
+  return h ? h->last_read() : 1;
 }
 
 // Initializes use of a sub value (a()->subs().subs()[], not a()->usub[]).  If quick, then
@@ -122,19 +113,17 @@ bool iscan1(int sub_index) {
     set_net_num(0);
   }
 
-  sub_path = path_of_sub(sub_index);
-  // Create it if necessary.
-  if (!open_sub(!File::Exists(sub_path))) {
+  close_sub();
+  area = open_area(sub_index);
+  if (!area) {
     return false;
   }
 
   // set sub
   a()->sess().SetCurrentReadMessageArea(sub_index);
   last_post_num = 0;
-  a()->SetNumMessagesInCurrentMessageArea(sub_file->number_of_posts());
-
   // Callers that need the sub's last qscan use WWIVReadLastRead to get it.
-  close_sub();
+  update_num_messages();
   return true;
 }
 
@@ -143,63 +132,60 @@ int iscan(int b) { return iscan1(a()->usub[b].subnum); }
 
 // Returns info for a post.
 postrec* get_post(int mn) {
-  if (mn < 1) {
-    return nullptr;
-  }
-  const NeedSub sub(false);
-  if (!sub) {
+  if (mn < 1 || !area) {
     return nullptr;
   }
   last_post_num = std::min(mn, a()->GetNumMessagesInCurrentMessageArea());
   // Callers don't expect null for a post that the sub should have, so give them an empty one if
   // it can't be read.
-  last_post = sub_file->read(last_post_num).value_or(postrec{});
+  const auto h = area->ReadMessageHeader(last_post_num);
+  last_post = h ? h->data() : postrec{};
   return &last_post;
 }
 
 void write_post(int mn, postrec* pp) {
-  if (sub_file) {
-    sub_file->write(mn, *pp);
+  if (area && !area->WriteMessageHeader(mn, to_header(*pp))) {
+    LOG(ERROR) << "Unable to change post #" << mn << " in " << a()->current_sub().filename;
   }
 }
 
 void add_post(postrec* pp) {
-  const NeedSub sub(true);
-  if (!sub) {
+  if (!area) {
     return;
   }
   // get updated info
   a()->status_manager()->reload_status();
-  if (!sub_file->add(*pp)) {
-    LOG(ERROR) << "Unable to add a post to " << sub_path;
+  // The callers save the text and send the post to the network themselves, so they can't use
+  // AddMessage yet.
+  auto* wwiv_area = dynamic_cast<WWIVMessageArea*>(area.get());
+  if (!wwiv_area || !wwiv_area->AddPost(*pp)) {
+    LOG(ERROR) << "Unable to add a post to " << a()->current_sub().filename;
   }
-  a()->SetNumMessagesInCurrentMessageArea(sub_file->number_of_posts());
+  update_num_messages();
 }
 
 void delete_message(int mn) {
-  const NeedSub sub(true);
+  if (!area) {
+    return;
+  }
   // see if anything changed
   a()->status_manager()->reload_status();
-  if (!sub || mn < 1 || mn > a()->GetNumMessagesInCurrentMessageArea()) {
+  if (!area->DeleteMessage(mn)) {
+    LOG(ERROR) << "Unable to delete post #" << mn << " from " << a()->current_sub().filename;
     return;
   }
-  const auto post = sub_file->read(mn);
-  if (!post) {
-    return;
-  }
-  remove_link(&post->msg, a()->current_sub().filename);
-  if (!sub_file->remove(mn)) {
-    LOG(ERROR) << "Unable to delete post #" << mn << " from " << sub_path;
-  }
-  a()->SetNumMessagesInCurrentMessageArea(sub_file->number_of_posts());
+  update_num_messages();
   // The last post read may be gone or have a new number, so resynch can't look for it.
   last_post_num = 0;
 
-  // Record that the posts changed, even if this one had no text for remove_link to free.
+  // Tell the other nodes that the posts changed.
   a()->status_manager()->Run([](Status& s) { s.increment_filechanged(Status::file_change_posts); });
 }
 
 bool resynch(int* msgnum, const postrec* pp) {
+  if (!area) {
+    return false;
+  }
   std::optional<postrec> post;
   if (pp) {
     post = *pp;
@@ -208,11 +194,7 @@ bool resynch(int* msgnum, const postrec* pp) {
   }
 
   a()->status_manager()->reload_status();
-  const NeedSub sub(false);
-  if (sub) {
-    // Another node may have changed it.
-    a()->SetNumMessagesInCurrentMessageArea(sub_file->number_of_posts());
-  }
+  update_num_messages();
 
   const auto num_messages = a()->GetNumMessagesInCurrentMessageArea();
   const auto in_range = *msgnum <= num_messages;
@@ -228,10 +210,7 @@ bool resynch(int* msgnum, const postrec* pp) {
     // The post at msgnum hasn't been read, so there's nothing to look for.
     return in_range;
   }
-  if (!sub) {
-    return false;
-  }
-  const auto found = sub_file->find(*msgnum, *post);
+  const auto found = area->ResyncMessage(*msgnum, to_header(*post));
   // Callers go on from here, so it's the post that the next resynch looks for.
   if (!get_post(*msgnum)) {
     last_post_num = 0;

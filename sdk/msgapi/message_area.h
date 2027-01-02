@@ -92,13 +92,28 @@ struct MessageAreaOptions {
 
 class MessageArea {
 public:
+  enum class LockType {
+    // To read. Changes made under this lock fail. Other nodes may still have to wait to read.
+    shared,
+    // To read and change. Nobody else can change the area meanwhile.
+    exclusive
+  };
+
   explicit MessageArea(MessageApi* api);
   virtual ~MessageArea();
   
   // Message Sub Specific Operations
   virtual bool Close() = 0;
-  virtual bool Lock() = 0;
-  virtual bool Unlock() = 0;
+  /**
+   * Keeps the area open until Unlock or Close, so that other nodes can't change it between
+   * calls and a loop over the messages doesn't open it each time. Without a lock, each call
+   * opens and closes the area. If it's already locked, changes the lock to this type.
+   *
+   * Don't use the same sub from another MessageArea while it's locked: on some systems that
+   * waits for this lock.
+   */
+  [[nodiscard]] virtual bool Lock(LockType type) = 0;
+  virtual void Unlock() = 0;
   [[nodiscard]] virtual std::unique_ptr<MessageAreaHeader> ReadMessageAreaHeader() = 0;
   virtual void WriteMessageAreaHeader(const MessageAreaHeader& header) = 0;
   [[nodiscard]] virtual int FindUserMessages(const std::string& user_name) = 0;
@@ -106,7 +121,17 @@ public:
 
   // message specific
   [[nodiscard]] virtual std::optional<Message> ReadMessage(int message_number) = 0;
+  /**
+   * Reads what the format keeps outside of the message's text. For WWIV that leaves out from,
+   * to and in_reply_to, which are lines in the text; use ReadMessage if you need those.
+   */
   [[nodiscard]] virtual std::optional<MessageHeader> ReadMessageHeader(int message_number) = 0;
+  /**
+   * Replaces the header of a message, such as to change its status. Changes only what
+   * ReadMessageHeader reads, and not the text.
+   */
+  [[nodiscard]] virtual bool WriteMessageHeader(int message_number,
+                                                const MessageHeader& header) = 0;
   [[nodiscard]] virtual std::optional<MessageText> ReadMessageText(int message_number) = 0;
   /**
    * Adds a message. Returns false, saving nothing, for a new post for the
@@ -123,9 +148,12 @@ public:
   /** Is the sub on a network where posts can't be longer than kMaxNetworkPostLength? */
   [[nodiscard]] virtual bool has_network_post_limit() const = 0;
   [[nodiscard]] virtual bool DeleteMessage(int message_number) = 0;
-  /** Updates message_number to point to the */
-  virtual bool ResyncMessage(int& message_number) = 0;
-  virtual bool ResyncMessage(int& message_number, Message& message) = 0;
+  /**
+   * Sets message_number to where the message with this header is now, looking for it from
+   * message_number, since messages may have been added or deleted. Returns false if it's gone,
+   * with message_number set to a message next to where it was, or 0.
+   */
+  virtual bool ResyncMessage(int& message_number, const MessageHeader& header) = 0;
 
   /** Creates a new empty message for this area. */
   [[nodiscard]] virtual Message CreateMessage() = 0;

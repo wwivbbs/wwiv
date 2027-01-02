@@ -1297,7 +1297,8 @@ void Application::init_users_for_test() {
 Names* Application::names() const { return names_.get(); }
 
 msgapi::MessageApi* Application::msgapi(int type) const {
-  if (type == 0) {
+  if (type == 0 || type == 1) {
+    // Old types whose text we no longer read. The posts are kept the same way.
     return wwiv::stl::at(msgapis_, 2).get();
   }
   return wwiv::stl::at(msgapis_, type).get();
