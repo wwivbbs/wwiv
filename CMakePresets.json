@@ -35,6 +35,13 @@
       "cacheVariables": { "WWIV_SSH": "libssh" }
     },
     {
+      "name": "windows-x86-debug-deucessh",
+      "displayName": "Windows x86 Debug with DeuceSSH",
+      "description": "windows-x86-debug with SSH from DeuceSSH instead of cryptlib.",
+      "inherits": "windows-x86-debug",
+      "cacheVariables": { "WWIV_SSH": "deucessh" }
+    },
+    {
       "name": "windows-x86-release",
       "displayName": "Windows x86 Release",
       "inherits": "windows-base",
@@ -69,6 +76,13 @@
       "cacheVariables": { "WWIV_SSH": "libssh" }
     },
     {
+      "name": "linux-debug-deucessh",
+      "displayName": "Linux Debug with DeuceSSH",
+      "description": "linux-debug with SSH from DeuceSSH instead of cryptlib.",
+      "inherits": "linux-debug",
+      "cacheVariables": { "WWIV_SSH": "deucessh" }
+    },
+    {
       "name": "linux-asan",
       "displayName": "Linux Debug with ASan and UBSan",
       "description": "linux-debug built with AddressSanitizer and UndefinedBehaviorSanitizer.",
@@ -89,9 +103,11 @@
   "buildPresets": [
     { "name": "windows-x86-debug",   "configurePreset": "windows-x86-debug" },
     { "name": "windows-x86-debug-libssh", "configurePreset": "windows-x86-debug-libssh" },
+    { "name": "windows-x86-debug-deucessh", "configurePreset": "windows-x86-debug-deucessh" },
     { "name": "windows-x86-release", "configurePreset": "windows-x86-release" },
     { "name": "linux-debug",         "configurePreset": "linux-debug" },
     { "name": "linux-debug-libssh", "configurePreset": "linux-debug-libssh" },
+    { "name": "linux-debug-deucessh", "configurePreset": "linux-debug-deucessh" },
     { "name": "linux-asan",          "configurePreset": "linux-asan" },
     { "name": "linux-release",       "configurePreset": "linux-release" }
   ],
@@ -104,9 +120,11 @@
     },
     { "name": "windows-x86-debug",   "inherits": "test-base", "configurePreset": "windows-x86-debug" },
     { "name": "windows-x86-debug-libssh", "inherits": "test-base", "configurePreset": "windows-x86-debug-libssh" },
+    { "name": "windows-x86-debug-deucessh", "inherits": "test-base", "configurePreset": "windows-x86-debug-deucessh" },
     { "name": "windows-x86-release", "inherits": "test-base", "configurePreset": "windows-x86-release" },
     { "name": "linux-debug",         "inherits": "test-base", "configurePreset": "linux-debug" },
     { "name": "linux-debug-libssh", "inherits": "test-base", "configurePreset": "linux-debug-libssh" },
+    { "name": "linux-debug-deucessh", "inherits": "test-base", "configurePreset": "linux-debug-deucessh" },
     {
       "name": "linux-asan",
       "inherits": "test-base",

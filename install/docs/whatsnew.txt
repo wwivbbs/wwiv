@@ -235,6 +235,9 @@ What's New in WWIV 5.10.0 (2026)
   can log on to a libssh build without a saved password, which cryptlib
   doesn't allow. A libssh build makes a new host key (wwiv_ssh.key), so
   SSH clients will warn callers that the BBS's key has changed.
++ The BBS can also be built with DeuceSSH, SyncTERM 2.0's SSH library
+  (-DWWIV_SSH=deucessh). It uses the same host key as a libssh build.
+  Terminal programs that only have CBC ciphers or SHA-1 can't connect.
 ! Windows: NetFoss is no longer included with WWIV, since antivirus
   programs often flag it as malware (a false positive). If you use
   NetFoss doors, download NETF125.ZIP from the WWIV source tree (its

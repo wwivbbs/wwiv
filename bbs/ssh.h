@@ -32,13 +32,14 @@ namespace wwiv {
 namespace bbs {
 
 // Key and SSHSession are the only parts that need an SSH library. They are
-// implemented by ssh_cryptlib.cpp or ssh_libssh.cpp; WWIV_SSH in CMake picks one.
+// implemented by ssh_cryptlib.cpp, ssh_libssh.cpp or ssh_deucessh.cpp; WWIV_SSH
+// in CMake picks one.
 
 // The BBS's SSH host key.
 class Key {
 public:
-  // Name of the key file in the data directory. Each library has its own key
-  // file, since neither can read the other's.
+  // Name of the key file in the data directory. cryptlib has its own, since the
+  // other libraries can't read it, nor can it read theirs.
   static const char* const FILENAME;
 
   Key(const std::string& filename, const std::string& password);

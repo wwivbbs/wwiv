@@ -9,3 +9,6 @@
 	path = deps/cryptlib
 	url = https://github.com/wwivbbs/cryptlib
 	ignore = dirty
+[submodule "deps/deucessh"]
+	path = deps/deucessh
+	url = https://github.com/RealDeuce/DeuceSSH.git

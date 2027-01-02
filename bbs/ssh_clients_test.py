@@ -10,11 +10,14 @@ between calls, since wwivd blocks an address that makes 3 calls in 30 seconds.
 
 Each client logs on with a password and has to get the BBS's logon prompt:
   openssh            ssh with its default settings
-  openssh-old        ssh with only the old algorithms that old BBS clients have
+  openssh-old        ssh with only the old algorithms that old BBS clients have.
+                     Fails with DeuceSSH, where WWIV offers none of them.
   plink              PuTTY's command line client
   paramiko-key-first the Python library, sending a public key without asking
                      what the BBS takes, as SyncTERM 1.9 does. Fails with
-                     cryptlib (issue 1829).
+                     cryptlib (issue 1829), and with DeuceSSH since Paramiko
+                     asks for the login service again before the password, which
+                     SyncTERM doesn't.
   deucessh           SyncTERM 2.0's SSH library: the example client from
                      https://github.com/RealDeuce/DeuceSSH (not on Windows)
 
@@ -145,12 +148,13 @@ def openssh_old(args, port, workdir):
 def host_key_fingerprint(args, port, workdir):
     """Connects once just to see the BBS's host key. The caller has to have a
     BBS waiting for this call too."""
-    scan = subprocess.run(["ssh-keyscan", "-t", "rsa", "-p", str(port), args.host],
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          timeout=args.timeout)
+    # Not ssh-keyscan: DeuceSSH refuses it, since its version has a hyphen.
     path = os.path.join(workdir, "hostkey")
-    with open(path, "wb") as f:
-        f.write(scan.stdout)
+    subprocess.run(["ssh", "-F", os.devnull, "-p", str(port), "-l", args.user,
+                    "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", f"UserKnownHostsFile={path}", "-o", "HostKeyAlgorithms=rsa-sha2-256",
+                    args.host], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=args.timeout)
     text = subprocess.run(["ssh-keygen", "-l", "-f", path], stdout=subprocess.PIPE).stdout
     return next((w for w in text.decode().split() if w.startswith("SHA256:")), None)
 

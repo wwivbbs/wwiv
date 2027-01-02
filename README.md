@@ -128,7 +128,7 @@ cmake | 3.21 or later (3.22 or later on arm64/aarch64)
 ninja-build | 1.8 or later
 g++ | 14 or later (`build-essential` on Debian/Ubuntu)
 make | used to build cryptlib
-perl | only for `WWIV_SSH=libssh`, to build OpenSSL
+perl | only for `WWIV_SSH=libssh` or `deucessh`, to build OpenSSL
 ncurses | `libncurses-dev`, `ncurses-devel`, etc. depending on your distro
 zlib | `zlib1g-dev` or `zlib-devel` depending on your distro
 pkg-config, zip | used by the build and packaging
@@ -246,13 +246,15 @@ Value | What it does
 ----- | ------------
 `cryptlib` | The default. Uses the `deps/cryptlib` submodule.
 `libssh` | Uses [libssh](https://www.libssh.org) and OpenSSL, which vcpkg builds the first time you configure. This takes several minutes.
+`deucessh` | Uses [DeuceSSH](https://github.com/RealDeuce/DeuceSSH), the SSH library of SyncTERM 2.0, from the `deps/deucessh` submodule, and OpenSSL as above. Needs CMake 3.22. This build offers no SHA-1 or CBC, so some old terminal programs can't connect.
 `off` | No SSH.
 
 The `windows-x86-debug-libssh` and `linux-debug-libssh` presets are the debug
-presets with `WWIV_SSH=libssh`. They build in their own directories, so you can
-keep both. The two libraries can't read each other's key files, so a libssh
-build makes its own host key, `wwiv_ssh.key`, next to cryptlib's `wwiv.key`.
-SSH clients that have called the board before will warn that its key changed.
+presets with `WWIV_SSH=libssh`, and the ones that end in `-deucessh` use
+DeuceSSH. They build in their own directories, so you can keep them all.
+libssh and DeuceSSH can't read cryptlib's host key, `wwiv.key`, so those builds
+make a new one, `wwiv_ssh.key`, which they share. SSH clients that have called
+the board before will warn that its key changed.
 
 `bbs/ssh_clients_test.py` checks that several SSH clients (OpenSSH, PuTTY's
 plink, Paramiko and DeuceSSH) can log on. It can call a board that is already

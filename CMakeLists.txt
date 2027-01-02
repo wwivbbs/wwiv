@@ -18,6 +18,8 @@ endif()
 # SSH support in the BBS, and the library it uses:
 #   cryptlib: the deps/cryptlib submodule (see cmake/Cryptlib.cmake).
 #   libssh:   libssh and OpenSSL from vcpkg (the "libssh" feature in vcpkg.json).
+#   deucessh: the deps/deucessh submodule, with OpenSSL from vcpkg (the
+#             "deucessh" feature in vcpkg.json).
 #   off:      no SSH.
 # This has to be decided before project() since that is when vcpkg installs the
 # packages from vcpkg.json. WWIV_SSH_CRYPTLIB=OFF is the old way to say "off".
@@ -26,10 +28,10 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "OS2" OR (DEFINED WWIV_SSH_CRYPTLIB AND NOT W
 else()
   set(_wwiv_ssh_default "cryptlib")
 endif()
-set(WWIV_SSH "${_wwiv_ssh_default}" CACHE STRING "SSH support in the BBS: cryptlib, libssh or off")
-set_property(CACHE WWIV_SSH PROPERTY STRINGS cryptlib libssh off)
-if(NOT WWIV_SSH MATCHES "^(cryptlib|libssh|off)$")
-  message(FATAL_ERROR "WWIV_SSH is \"${WWIV_SSH}\"; it must be cryptlib, libssh or off.")
+set(WWIV_SSH "${_wwiv_ssh_default}" CACHE STRING "SSH support in the BBS: cryptlib, libssh, deucessh or off")
+set_property(CACHE WWIV_SSH PROPERTY STRINGS cryptlib libssh deucessh off)
+if(NOT WWIV_SSH MATCHES "^(cryptlib|libssh|deucessh|off)$")
+  message(FATAL_ERROR "WWIV_SSH is \"${WWIV_SSH}\"; it must be cryptlib, libssh, deucessh or off.")
 endif()
 
 # Required git submodules. Fail early with a useful message instead of a
@@ -40,6 +42,8 @@ set(_wwiv_required_submodule_files
 )
 if(WWIV_SSH STREQUAL "cryptlib")
   list(APPEND _wwiv_required_submodule_files "deps/cryptlib/makefile")
+elseif(WWIV_SSH STREQUAL "deucessh")
+  list(APPEND _wwiv_required_submodule_files "deps/deucessh/CMakeLists.txt")
 endif()
 foreach(_f IN LISTS _wwiv_required_submodule_files)
   if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_f}")
@@ -92,8 +96,8 @@ if(WWIV_WWIVBASIC AND NOT "wwivbasic" IN_LIST VCPKG_MANIFEST_FEATURES)
 endif()
 
 # See WWIV_SSH above.
-if(WWIV_SSH STREQUAL "libssh" AND NOT "libssh" IN_LIST VCPKG_MANIFEST_FEATURES)
-  list(APPEND VCPKG_MANIFEST_FEATURES "libssh")
+if(WWIV_SSH MATCHES "^(libssh|deucessh)$" AND NOT WWIV_SSH IN_LIST VCPKG_MANIFEST_FEATURES)
+  list(APPEND VCPKG_MANIFEST_FEATURES "${WWIV_SSH}")
 endif()
 
 project(wwiv)
@@ -143,6 +147,15 @@ if (WWIV_SSH STREQUAL "cryptlib")
   include(Cryptlib)
 elseif (WWIV_SSH STREQUAL "libssh")
   find_package(libssh CONFIG REQUIRED)
+elseif (WWIV_SSH STREQUAL "deucessh")
+  set(DEUCESSH_CRYPTO_BACKEND "OpenSSL")
+  set(DEUCESSH_BUILD_SHARED OFF)
+  # EXCLUDE_FROM_ALL also keeps its headers and library out of our install.
+  add_subdirectory(deps/deucessh EXCLUDE_FROM_ALL)
+  if (NOT MSVC)
+    # Its debug builds use -Werror, so a newer compiler could stop our build.
+    target_compile_options(deucessh_static PRIVATE -Wno-error)
+  endif()
 endif()
 
 
@@ -245,11 +258,14 @@ endif()
     if (CL32_DLL)
       INSTALL(FILES "${CL32_DLL}" DESTINATION .)
     endif()
-    if (WWIV_SSH STREQUAL "libssh")
+    if (WWIV_SSH MATCHES "^(libssh|deucessh)$")
       # vcpkg copies these next to the programs in the build directory, but the
       # release zip needs them too.
       file(GLOB _libcrypto_dll "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/libcrypto*.dll")
-      INSTALL(FILES "$<TARGET_FILE:ssh>" ${_libcrypto_dll} DESTINATION .)
+      INSTALL(FILES ${_libcrypto_dll} DESTINATION .)
+    endif()
+    if (WWIV_SSH STREQUAL "libssh")
+      INSTALL(FILES "$<TARGET_FILE:ssh>" DESTINATION .)
     endif()
 
   elseif(OS2)

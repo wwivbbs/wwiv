@@ -17,6 +17,12 @@
         "libssh"
       ]
     },
+    "deucessh": {
+      "description": "OpenSSL for DeuceSSH (WWIV_SSH=deucessh), which is the deps/deucessh submodule.",
+      "dependencies": [
+        "openssl"
+      ]
+    },
     "wwivbasic": {
       "description": "ANTLR runtime for wwivbasic, the WWIVbasic interpreter (WWIV_WWIVBASIC).",
       "dependencies": [
