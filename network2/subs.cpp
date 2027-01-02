@@ -33,6 +33,7 @@
 #include "sdk/net/packets.h"
 #include "sdk/net/subscribers.h"
 
+#include <algorithm>
 #include <iterator>
 #include <map>
 #include <set>
@@ -111,7 +112,7 @@ static std::vector<std::string> create_sub_info(Context& context) {
 
 static std::string SubTypeFromText(const std::string& text) {
   auto subtype = StringTrim(text);
-  if (subtype.back() == '\0') subtype.pop_back();
+  if (!subtype.empty() && subtype.back() == '\0') subtype.pop_back();
   if (subtype.size() > 7) {
     return "";
   }
@@ -166,6 +167,20 @@ static bool IsHostedHere(Context& context, const std::string& subtype) {
   return false;
 }
 
+static bool IsAutoAddDrop(Context& context, const std::string& subtype) {
+  for (const auto& x : context.subs.subs()) {
+    for (const auto& n : x.nets) {
+      if (iequals(subtype, n.stype)
+          && n.host == 0
+          && n.net_num == context.network_number
+          && (n.flags & XTRA_NET_AUTO_ADDDROP)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool handle_sub_add_req(Context& context, NetPacket& p) {
   const auto subtype = SubTypeFromText(p.text());
   const auto resp = [&](uint8_t code) -> bool {
@@ -188,6 +203,10 @@ bool handle_sub_add_req(Context& context, NetPacket& p) {
     context.ssm.send_local(1, msg);
     LOG(ERROR) << msg;
     return resp(sub_adddrop_not_host);
+  }
+  if (!IsAutoAddDrop(context, subtype)) {
+    context.ssm.send_local(1, fmt::format("Req Add: @{} tried to subscribe to '{}', which is not under automatic control.", p.nh.fromsys, subtype));
+    return resp(sub_adddrop_not_allowed);
   }
   const auto disallow_dat_fn = FilePath(context.net.dir, DISALLOW_NET);
   auto disallowed = ReadSubcriberFile(disallow_dat_fn);
@@ -226,6 +245,10 @@ bool handle_sub_drop_req(Context& context, NetPacket& p) {
   if (!IsHostedHere(context, subtype)) {
     return resp(sub_adddrop_not_host);
   }
+  if (!IsAutoAddDrop(context, subtype)) {
+    context.ssm.send_local(1, fmt::format("Req Drop: @{} tried to drop '{}', which is not under automatic control.", p.nh.fromsys, subtype));
+    return resp(sub_adddrop_not_allowed);
+  }
   const auto filename = StrCat("n", subtype, ".net");
   const auto subscriber_fn = FilePath(context.net.dir, filename);
   auto subscribers = ReadSubcriberFile(subscriber_fn);
@@ -245,7 +268,7 @@ bool handle_sub_drop_req(Context& context, NetPacket& p) {
 static std::string SubAddDropResponseMessage(uint8_t code) {
   switch (code) {
   case sub_adddrop_already_there: return "You are already in the sub.";
-  case sub_adddrop_error: return "Error Adding or Droppign Sub";
+  case sub_adddrop_error: return "Error Adding or Dropping Sub";
   case sub_adddrop_not_allowed: return "The sub is not under automatic control.  Send email instead.";
   case sub_adddrop_not_host: return "That sub is not hosted here.";
   case sub_adddrop_not_there: return "You were not listed for the sub.";
@@ -256,18 +279,25 @@ static std::string SubAddDropResponseMessage(uint8_t code) {
 }
 
 bool handle_sub_add_drop_resp(Context& context, NetPacket& p, const std::string& add_or_drop) {
-  // We want to stop at the 1st \0
-  auto b = std::begin(p.text());
-  const auto subname = StringTrimEnd(get_message_field(p.text(),b, {'\0'}, 80));
-  if (b == std::end(p.text())) {
+  // The subtype ends at the first NUL. The byte immediately after it is the
+  // response code, which is itself NUL for success. get_message_field() skips
+  // all consecutive NULs, so consume only the subtype terminator here.
+  const auto& text = p.text();
+  const auto separator = text.find('\0');
+  if (separator == std::string::npos || separator + 1 >= text.size()) {
     LOG(INFO) << "Unable to determine code from add_drop response.";
     return false;
   }
 
+  // Keep the previous 80-character limit on the subtype name.
+  const auto subname = StringTrimEnd(text.substr(0, std::min<std::string::size_type>(separator, 80)));
+  auto b = std::begin(text);
+  std::advance(b, static_cast<std::string::difference_type>(separator + 1));
+
   LOG(INFO) << "Processed " << add_or_drop << " response from system @" << p.nh.fromsys << " to subtype: " << subname;
 
-  const auto code = *b++;
-  const auto code_string = SubAddDropResponseMessage(static_cast<uint8_t>(code));
+  const auto code = static_cast<uint8_t>(*b++);
+  const auto code_string = SubAddDropResponseMessage(code);
 
   const auto orig_title = get_message_field(p.text(), b, {'\0', '\r', '\n'}, 80);
   const auto sender_name = get_message_field(p.text(), b, {'\0', '\r', '\n'}, 80);
