@@ -17,6 +17,12 @@ Legend (starting with 5.3)
 
 What's New in WWIV 5.10.0 (2026)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! WWIV now recognizes 7z archives, and new boards include a 7Z archiver.
+  Existing boards keep their data/archiver.dat and do not get this entry
+  automatically. To unpack 7z archives, including 7z-compressed FTN bundles
+  in networkf, add an archiver with the extension 7Z in wwivconfig. Without
+  it, networkf no longer uses the ZIP archiver for 7z-compressed bundles,
+  even if the ZIP archiver runs 7z.
 ! The commands in multi-user chat are new, and all start with a slash: /join,
   /list, /who, /msg, /reply, /me, /page, /lock and /unlock.  /help lists them.
   Private messages are "/msg name text" instead of "/name text", and actions

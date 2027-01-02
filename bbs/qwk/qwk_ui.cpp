@@ -47,9 +47,19 @@ int select_qwk_archiver(bool& abort, bool allow_ask_each_time) {
   for (const auto& arc : a()->arcs) {
     std::string ext = arc.extension;
     ++num;
+    // A saved default is stored in a 3-bit field, so only 1 through 7 can be saved.
+    if (allow_ask_each_time && num > 7) {
+      break;
+    }
+    // One-time choices use 1-9, then A-F for archivers 10-15.
+    if (num > 15) {
+      break;
+    }
     if (!StringTrim(ext).empty() && ext != "EXT") {
-      allowed.append(std::to_string(num));
-      bout.print("|#2{}|#9) {}\r\n", num, ext);
+      const char key = num <= 9 ? static_cast<char>('0' + num)
+                                : static_cast<char>('A' + num - 10);
+      allowed.push_back(key);
+      bout.print("|#2{}|#9) {}\r\n", std::string(1, key), ext);
     }
   }
   bout.nl();
@@ -76,6 +86,9 @@ int select_qwk_archiver(bool& abort, bool allow_ask_each_time) {
     // 0 is none.
     return 0;
   }
+  if (archiver >= 'A' && archiver <= 'F') {
+    return 10 + archiver - 'A';
+  }
   return archiver - '0';
 }
 
@@ -84,12 +97,8 @@ std::string qwk_which_zip() {
     return "ASK";
   }
 
-  if (a()->user()->data.qwk_archive > 4) {
-    a()->user()->data.qwk_archive = 0;
-    return "ASK";
-  }
-
-  if (a()->arcs[a()->user()->data.qwk_archive - 1].extension[0] == '\0') {
+  const auto saved = a()->user()->data.qwk_archive;
+  if (saved > 7 || saved > a()->arcs.size() || a()->arcs[saved - 1].extension[0] == '\0') {
     a()->user()->data.qwk_archive = 0;
     return "ASK";
   }

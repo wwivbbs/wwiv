@@ -257,7 +257,7 @@ TEST(DefaultArchiversTest, CommandsMatchBothPlatformsWithoutTruncation) {
         "pkunpak.exe -t \"%1\""}},
       {false,
        6,
-       {"7z a \"%1\" %2", "7z e -y -bd -p\"\" \"%1\" %2", "7z l -p\"\" \"%1\"",
+       {"7z a \"%1\" %2", "7z e -y -bd -ssc- -p\"\" \"%1\" %2", "7z l -p\"\" \"%1\"",
         "7z d -y -bd \"%1\" @BBSADS.TXT", "", "7z t -y -bd -p\"\" \"%1\""}},
       {true,
        0,
@@ -324,9 +324,11 @@ TEST(DefaultArchiversTest, SevenZipOnlyReplacesMissingNativeCommands) {
     ASSERT_EQ(static_cast<int>(arcs.size()), MAX_ARCS);
 
     const std::string p = windows ? "7z.exe " : "7z ";
+    const std::string extract = p + (windows ? R"(e -y -bd -p"" "%1" %2)"
+                                             : R"(e -y -bd -ssc- -p"" "%1" %2)");
     const std::vector<std::string> zip{
         p + R"(a -tzip "%1" %2)",
-        p + R"(e -y -bd -p"" "%1" %2)",
+        extract,
         "@internal",
         p + R"(d -y -bd "%1" @BBSADS.TXT)",
         "",
@@ -336,7 +338,7 @@ TEST(DefaultArchiversTest, SevenZipOnlyReplacesMissingNativeCommands) {
     for (size_t i : {1u, 2u, 3u}) {
       SCOPED_TRACE(i);
       EXPECT_STREQ(native[i].arca, arcs[i].arca);
-      EXPECT_EQ(p + R"(e -y -bd -p"" "%1" %2)", field(arcs[i].arce));
+      EXPECT_EQ(extract, field(arcs[i].arce));
       EXPECT_STREQ(native[i].arcd, arcs[i].arcd);
       EXPECT_STREQ(native[i].arck, arcs[i].arck);
       EXPECT_EQ(p + R"(t -y -bd -p"" "%1")", field(arcs[i].arct));
@@ -359,6 +361,8 @@ TEST(DefaultArchiversTest, ZipAndUnzipFallbacksAreIndependent) {
     SCOPED_TRACE(windows ? "Windows" : "Unix");
     const auto native = default_archivers(windows);
     const std::string p = windows ? "7z.exe " : "7z ";
+    const std::string extract = p + (windows ? R"(e -y -bd -p"" "%1" %2)"
+                                             : R"(e -y -bd -ssc- -p"" "%1" %2)");
     const auto add_path =
         make_archiver_path(helper, windows ? "winzip" : "unixzip", windows, {"zip", "7z"});
     const auto add = default_archivers_for_path(windows, std::string_view(add_path));
@@ -367,7 +371,7 @@ TEST(DefaultArchiversTest, ZipAndUnzipFallbacksAreIndependent) {
     EXPECT_STREQ(native[0].arcd, add[0].arcd);
     EXPECT_STREQ(native[0].arck, add[0].arck);
     EXPECT_STREQ("@internal", add[0].arcl);
-    EXPECT_EQ(p + R"(e -y -bd -p"" "%1" %2)", field(add[0].arce));
+    EXPECT_EQ(extract, field(add[0].arce));
     EXPECT_EQ(p + R"(t -y -bd -p"" "%1")", field(add[0].arct));
 
     const auto read_path =
@@ -388,7 +392,7 @@ TEST(DefaultArchiversTest, RarFallbackChecksThePlatformReader) {
   const auto unix_rar = make_archiver_path(helper, "unixrar", false, {"rar", "7z"});
   const auto unix_arcs = default_archivers_for_path(false, std::string_view(unix_rar));
   ASSERT_EQ(static_cast<int>(unix_arcs.size()), MAX_ARCS);
-  EXPECT_STREQ("7z e -y -bd -p\"\" \"%1\" %2", unix_arcs[2].arce);
+  EXPECT_STREQ("7z e -y -bd -ssc- -p\"\" \"%1\" %2", unix_arcs[2].arce);
 
   const auto unix_unrar = make_archiver_path(helper, "unixunrar", false, {"unrar", "7z"});
   const auto unix_reader = default_archivers_for_path(false, std::string_view(unix_unrar));

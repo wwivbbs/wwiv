@@ -127,7 +127,7 @@ std::vector<arcrec> default_archivers(bool windows) {
                             "7z.exe l -p\"\" \"%1\"", "7z.exe d -y -bd \"%1\" @BBSADS.TXT", "",
                             "7z.exe t -y -bd -p\"\" \"%1\""});
   } else {
-    arc.emplace_back(arcrec{"7z", "7Z", "7z a \"%1\" %2", "7z e -y -bd -p\"\" \"%1\" %2",
+    arc.emplace_back(arcrec{"7z", "7Z", "7z a \"%1\" %2", "7z e -y -bd -ssc- -p\"\" \"%1\" %2",
                             "7z l -p\"\" \"%1\"", "7z d -y -bd \"%1\" @BBSADS.TXT", "",
                             "7z t -y -bd -p\"\" \"%1\""});
   }

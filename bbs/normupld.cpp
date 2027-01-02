@@ -91,7 +91,7 @@ void normalupload(int dn) {
           supportedExtensions += ", ";
         }
         supportedExtensions += a()->arcs[k].extension;
-        if (iequals(input_fn.substr(9), a()->arcs[k].extension)) {
+        if (iequals(StringTrim(input_fn.substr(9)), a()->arcs[k].extension)) {
           ok = 1;
         }
       }
