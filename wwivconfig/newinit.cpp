@@ -36,6 +36,7 @@
 #include "sdk/wwivcolors.h"
 #include "sdk/files/dirs.h"
 #include "wwivconfig/archivers.h"
+#include "wwivconfig/startup_check.h"
 #include "wwivconfig/utility.h"
 #include "wwivconfig/wwivd_ui.h"
 
@@ -333,6 +334,16 @@ static void init_files(UIWindow* window, const std::string& bbsdir, bool unzip_f
 }
 
 bool new_init(UIWindow* window, const std::string& bbsdir, bool unzip_files) {
+  // Never create directories or write default data over an existing board.
+  const auto startup = wwiv::wwivconfig::check_startup(File::current_directory(), bbsdir, {});
+  if (startup.action != wwiv::wwivconfig::StartupAction::Initialize) {
+    window->SetColor(SchemeId::ERROR_TEXT);
+    window->Puts(startup.action == wwiv::wwivconfig::StartupAction::Refuse
+                     ? startup.error + "\n"
+                     : "Unable to initialize: a BBS configuration already exists.\n");
+    return false;
+  }
+
   const std::vector<std::string> dirnames = {
       "attach", "data",        "data/regions", "data/zip-city", "gfiles",  "menus", "msgs",
       "dloads", "dloads/misc", "dloads/sysop", "temp",          "temp/1",  "temp/2",       "temp/3",
