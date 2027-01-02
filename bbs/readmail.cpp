@@ -842,7 +842,6 @@ void readmail(bool newmail_only) {
               iscan(a()->current_user_sub_num());
               break;
             }
-            a()->status_manager()->Run([](Status& status) { status.IncrementNumLocalPosts(); });
             close_sub();
             tmp_disable_conf(false);
             iscan(a()->current_user_sub_num());

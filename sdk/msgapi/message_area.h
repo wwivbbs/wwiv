@@ -144,7 +144,10 @@ public:
                                                 const MessageHeader& header) = 0;
   [[nodiscard]] virtual std::optional<MessageText> ReadMessageText(int message_number) = 0;
   /**
-   * Adds a message. Returns false, saving nothing, for a new post for the
+   * Adds a message. One without a qscan pointer (last_read) is new: it gets the next one, and is
+   * counted in today's posts, and in today's local posts if it's from this BBS (from_system 0).
+   *
+   * Returns false, saving nothing, for a new post for the
    * network (send_post_to_network) that's too long for a WWIVnet network the
    * sub is on, unless truncate_network_post is set; see network_post_length.
    */

@@ -28,6 +28,7 @@
 #include "sdk/net/packets.h"
 #include "sdk/net/subscribers.h"
 #include "sdk/sdk_helper.h"
+#include "sdk/status.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
@@ -389,6 +390,25 @@ TEST_F(MsgApiNetTest, ValNet_FromNetwork_OneSsm) {
   }
   EXPECT_EQ(0, packets_sent());
   EXPECT_EQ(1, ssms_sent());
+}
+
+// The sysop status shows the posts today that aren't local as net posts.
+TEST_F(MsgApiNetTest, CountsPostsToday) {
+  auto area = CreateArea(net::network_type_t::wwivnet, 0);
+  const auto counts = [this] {
+    const auto s = StatusMgr(helper.datadir()).get_status();
+    return std::make_pair(s->msgs_today(), s->localposts());
+  };
+  const auto [today, local] = counts();
+  auto m1 = NewPost(*area, "Local", "");
+  ASSERT_TRUE(area->AddMessage(m1, {}));
+  EXPECT_EQ(std::make_pair(static_cast<uint16_t>(today + 1), static_cast<uint16_t>(local + 1)),
+            counts());
+  auto m2 = NewPost(*area, "From the network", "");
+  m2.header().set_from_system(2);
+  ASSERT_TRUE(area->AddMessage(m2, {}));
+  EXPECT_EQ(std::make_pair(static_cast<uint16_t>(today + 2), static_cast<uint16_t>(local + 1)),
+            counts());
 }
 
 // The BBS holds mail that's moved to a sub, also where posts don't need validation. valscan doesn't

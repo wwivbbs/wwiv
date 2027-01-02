@@ -39,6 +39,7 @@
 #include "sdk/names.h"
 #include "sdk/net/networks.h"
 #include "sdk/net/packets.h"
+#include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/user.h"
 #include "sdk/usermanager.h"
@@ -481,6 +482,7 @@ TEST_F(ReadMailTest, MoveToSub) {
   a()->set_current_user_sub_num(0);
   helper.CreateStatusFile();
 
+  const auto before = a()->status_manager()->get_status();
   AddMail("hello", 2);
   EXPECT_TRUE(Read("M1Q").contains("Message moved"));
   // The mail is still there.
@@ -493,6 +495,13 @@ TEST_F(ReadMailTest, MoveToSub) {
   EXPECT_NE(0u, p.qscan);
   EXPECT_TRUE(readfile(&p.msg, "general").value_or("").contains("Text of hello"));
   close_sub();
+
+  // Mail from another system counts as a net post, not a local one.
+  AddMail("from away", 2, 2);
+  EXPECT_TRUE(Read("2\rM1Q").contains("Message moved"));
+  const auto after = a()->status_manager()->get_status();
+  EXPECT_EQ(before->msgs_today() + 2, after->msgs_today());
+  EXPECT_EQ(before->localposts() + 1, after->localposts());
 }
 
 TEST_F(ReadMailTest, CheckNewMail) {

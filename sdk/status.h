@@ -54,7 +54,6 @@ public:
   void increment_filechanged(int nFlag) { status_.filechange[nFlag]++; }
 
   [[nodiscard]] uint16_t localposts() const { return status_.localposts; }
-  void IncrementNumLocalPosts() { status_.localposts++; }
   void localposts(int n) { status_.localposts = static_cast<uint16_t>(n); }
 
   [[nodiscard]] int num_users() const { return status_.users; }

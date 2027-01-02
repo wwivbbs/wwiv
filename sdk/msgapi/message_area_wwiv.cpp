@@ -263,7 +263,8 @@ std::optional<MessageText> WWIVMessageArea::ReadMessageText(int message_number) 
   return msg->text();
 }
 
-static uint32_t next_qscan_value_and_increment_post(const Config& config) {
+// Counts the post in today's posts too, and in the local ones if it's from this BBS.
+static uint32_t next_qscan_value_and_increment_post(const Config& config, bool local) {
   statusrec_t statusrec{};
   if (!config.IsInitialized()) {
     LOG(ERROR) << "Unable to load CONFIG.DAT.";
@@ -279,6 +280,9 @@ static uint32_t next_qscan_value_and_increment_post(const Config& config) {
   }
   const auto next_qscan = statusrec.qscanptr++;
   ++statusrec.msgposttoday;
+  if (local) {
+    ++statusrec.localposts;
+  }
   if (!file.Write(0, &statusrec)) {
     return 0;
   }
@@ -440,7 +444,7 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
   if (p.qscan == 0) {
     // new message.
     VLOG(3) << "AddMessage needs a qscan";
-    p.qscan = next_qscan_value_and_increment_post(wwiv_api_->config());
+    p.qscan = next_qscan_value_and_increment_post(wwiv_api_->config(), p.ownersys == 0);
     if (p.qscan == 0) {
       LOG(ERROR) << "Failed to get qscan value!";
       return false;
