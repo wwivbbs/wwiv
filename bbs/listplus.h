@@ -33,6 +33,9 @@ class FileRecord;
 // depending on where the file will need to start after your modification
 static constexpr int FIRST_FILE_POS = 3;
 
+// Value of listplus_config::max_screen_lines_to_show that means use the user screen size.
+static constexpr int USE_USER_SCREEN_SIZE = 0;
+
 // Defines for the sysop commands
 static constexpr int SYSOP_DELETE = 1;
 static constexpr int SYSOP_RENAME = 2;
