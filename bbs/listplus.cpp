@@ -669,7 +669,7 @@ int prep_search_rec(search_record* r, int type) {
 }
 
 int calc_max_lines() {
-  if (lp_config.max_screen_lines_to_show) {
+  if (lp_config.max_screen_lines_to_show != USE_USER_SCREEN_SIZE) {
     return std::min<int>(a()->user()->screen_lines(), lp_config.max_screen_lines_to_show) -
            (first_file_pos() + 1 + STOP_LIST);
   }
@@ -730,7 +730,7 @@ void load_lp_config() {
       lp_config.current_file_color =
           static_cast<uint8_t>(Color::BLACK) + (static_cast<uint8_t>(Color::LIGHTGRAY) << 4);
 
-      lp_config.max_screen_lines_to_show = 24;
+      lp_config.max_screen_lines_to_show = USE_USER_SCREEN_SIZE;
       lp_config.show_at_least_extended = 5;
 
       lp_config.edit_enable = 1;         // Do or don't let users edit their config
@@ -843,8 +843,8 @@ void sysop_configure() {
       }
       } break;
     case 'J':
-      bout.outstr("Enter max amount of lines to show (0=disabled) ");
-      lp_config.max_screen_lines_to_show = bin.input_number(lp_config.max_screen_lines_to_show, 0, 20, true);
+      bout.outstr("Enter max amount of lines to show (0=screen size) ");
+      lp_config.max_screen_lines_to_show = bin.input_number(lp_config.max_screen_lines_to_show, 0, 99, true);
       break;
     case 'K':
       bout.outstr("Enter minimum extended description lines to show ");
