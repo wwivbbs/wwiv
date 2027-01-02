@@ -160,7 +160,7 @@ void CustomEditItem::Display(CursesWindow* window) const {
   const std::string blanks(field_width_, ' ');
   window->Puts(blanks);
 
-  const auto s = to_field_();
+  const auto s = display_text_ ? display_text_() : to_field_();
   if (display_) {
     display_(s);
   } else {

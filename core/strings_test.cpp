@@ -438,6 +438,16 @@ TEST(StringsTest, IEQuals) {
   EXPECT_FALSE(iequals(std::string("foo"), std::string("")));
 }
 
+TEST(StringsTest, WordWrap) {
+  EXPECT_TRUE(WordWrap("", 10).empty());
+  EXPECT_TRUE(WordWrap("   ", 10).empty());
+  EXPECT_EQ(std::vector<std::string>({"abc def"}), WordWrap("abc def", 7));
+  EXPECT_EQ(std::vector<std::string>({"abc", "def"}), WordWrap("abc def", 6));
+  EXPECT_EQ(std::vector<std::string>({"abc", "def", "g"}), WordWrap("abc  def g", 3));
+  // A word that is longer than the width is not broken.
+  EXPECT_EQ(std::vector<std::string>({"ab", "abcdefgh", "cd"}), WordWrap("ab abcdefgh cd", 5));
+}
+
 TEST(StringsTest, SizeWithoutColors) {
   EXPECT_EQ(1, size_without_colors("a"));
   EXPECT_EQ(1, size_without_colors("|#1a"));

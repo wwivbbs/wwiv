@@ -28,6 +28,20 @@
 namespace wwiv::sdk {
 
 /**
+ * Copies data/user.lst to data/user.lst.backup.pre-password-hash, once, so the
+ * sysop keeps a copy of the plain text passwords from before they were hashed.
+ * Does nothing if that backup already exists, and never overwrites it. Does
+ * nothing if user.lst does not exist yet. Returns false only if the backup
+ * does not exist and could not be made. Call this before the first write that
+ * stores a password hash, not on every write of user.lst.
+ */
+bool backup_user_lst_before_password_hash(const std::filesystem::path& datadir);
+
+/** For tests only: makes the backup act as if hard links are not supported. */
+void set_user_lst_backup_force_no_hard_links_for_test(bool force);
+
+
+/**
  * WWIV User Manager.
  * 
  * Responsible for loading and saving users.

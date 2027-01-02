@@ -20,6 +20,7 @@
 
 #include "sdk/user.h"
 
+#include <optional>
 #include <string>
 
 namespace wwiv::common {
@@ -56,10 +57,26 @@ void input_comptype();
  */
 bool detect_screensize();
 void input_screensize();
+/**
+ * Asks the new user for a password that meets the wwiv.ini password policy.
+ * Returns std::nullopt on hangup.
+ */
+std::optional<std::string> input_pw();
+/**
+ * Asks for a new password that meets the wwiv.ini password policy, twice
+ * if confirm is true. If allow_cancel is true, an empty entry cancels.
+ * Returns std::nullopt on hangup or cancel.
+ */
+std::optional<std::string> input_new_password(bool confirm, bool allow_cancel);
+/**
+ * Saves password as the current user's hashed password (in userrec::res_gp),
+ * replaces the legacy plain text password in the user record with random
+ * characters, and writes the user record.
+ */
+bool save_current_user_password(const std::string& password);
 // Logon only: uses the measured screen size for this call, without asking
 // and without saving it to the user record.
 void use_detected_screensize_for_session();
-void input_pw(wwiv::sdk::User* u);
 void input_ansistat();
 void input_callsign();
 void newuser();

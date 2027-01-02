@@ -726,9 +726,15 @@ public:
   EditlineResult Run(CursesWindow* window) override;
   void Display(CursesWindow* window) const override;
   void set_displayfn(displayfn f) { display_ = f; }
+  /**
+   * Text to show when the field is not being edited, if it should differ from
+   * the text that editing starts with (for example "(hashed)" for a password).
+   */
+  void set_display_text(prefn f) { display_text_ = std::move(f); }
 
 private:
   prefn to_field_;
+  prefn display_text_;
   postfn from_field_;
   displayfn display_;
   int field_width_{1};

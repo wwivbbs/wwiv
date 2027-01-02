@@ -85,6 +85,7 @@ if (WWIV_BUILD_TESTS)
     "input_range_test.cpp"
     "common_test_main.cpp"
     "menu_data_util_test.cpp"
+    "output_wrap_test.cpp"
     "mouse_test.cpp"
     "pipe_expr_test.cpp"
     "remote_socket_io_test.cpp"

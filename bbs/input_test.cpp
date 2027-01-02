@@ -295,6 +295,35 @@ TEST(InputHangupTest, OnekNcr_AfterHangup_ReturnsZero) {
   EXPECT_EQ(0, onek_ncr("YN"));
 }
 
+TEST(InputPasswordTest, UpperCasesByDefault) {
+  BbsHelper helper{};
+  helper.SetUp();
+  helper.io()->push_local_keys("Secret1!\r");
+  EXPECT_EQ("SECRET1!", bin.input_password("PW: ", 20));
+}
+
+TEST(InputPasswordTest, PreserveCase) {
+  BbsHelper helper{};
+  helper.SetUp();
+  helper.io()->push_local_keys("Secret 1!\r");
+  EXPECT_EQ("Secret 1!", bin.input_password("PW: ", 20, true));
+}
+
+TEST(InputPasswordTest, StopsAtMaxLength) {
+  BbsHelper helper{};
+  helper.SetUp();
+  helper.io()->push_local_keys("abcdefghijkl\r");
+  EXPECT_EQ("abcdefgh", bin.input_password("PW: ", 8, true));
+}
+
+TEST(InputPasswordTest, LongerThanLegacy) {
+  BbsHelper helper{};
+  helper.SetUp();
+  const std::string pw = "Correct Horse Battery Staple 42";
+  helper.io()->push_local_keys(pw + "\r");
+  EXPECT_EQ(pw, bin.input_password("PW: ", 64, true));
+}
+
 // Password input (input_password) echoes one mask character per typed
 // character. Replay what a UTF-8 terminal such as xterm.js does: it drops
 // raw CP437 bytes above 0x7F without moving the cursor.
