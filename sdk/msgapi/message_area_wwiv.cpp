@@ -28,11 +28,12 @@
 #include "fmt/printf.h"
 #include "sdk/config.h"
 #include "sdk/filenames.h"
+#include "sdk/msgapi/message_api_wwiv.h"
+#include "sdk/msgapi/sub_file.h"
+#include "sdk/net/packets.h"
 #include "sdk/ssm.h"
 #include "sdk/usermanager.h"
 #include "sdk/vardec.h"
-#include "sdk/msgapi/message_api_wwiv.h"
-#include "sdk/net/packets.h"
 
 #include <memory>
 #include <string>
@@ -50,44 +51,15 @@ using namespace wwiv::strings;
 constexpr char CD = 4;
 constexpr char CZ = 26;
 
-static bool WriteHeader(DataFile<postrec>& file, const WWIVMessageAreaHeader& header) {
-  auto p = header.header();
-  // Increment the mod_count every time we write the header.
-  p.mod_count++;
-  return file.Write(0, reinterpret_cast<const postrec*>(&p));
+static std::unique_ptr<WWIVMessageAreaHeader> ReadHeader(SubFile& sub) {
+  if (auto h = sub.header()) {
+    return std::make_unique<WWIVMessageAreaHeader>(*h);
+  }
+  // Invalid header.
+  auto header = std::make_unique<WWIVMessageAreaHeader>(0, 0);
+  header->set_initialized(false);
+  return header;
 }
-
-static std::unique_ptr<WWIVMessageAreaHeader> ReadHeader(DataFile<postrec>& file) {
-  subfile_header_t raw_header{};
-  if (!file.Read(0, reinterpret_cast<postrec*>(&raw_header))) {
-    // Invalid header.
-    auto header = std::make_unique<WWIVMessageAreaHeader>(0, 0);
-    header->set_initialized(false);
-    return header;
-  }
-  if (raw_header.active_message_count > file.number_of_records()) {
-    VLOG(1) << "Header claims too many messages, raw_header.active_message_count("
-            << raw_header.active_message_count << ") > file.number_of_records("
-            << file.number_of_records() << ")";
-    raw_header.active_message_count = static_cast<uint16_t>(file.number_of_records());
-  }
-
-  if (strncmp(raw_header.signature, "WWIV\x1A", 5) != 0) {
-    VLOG(3) << "Missing 5.x header on sub: " << file.file();
-    const auto saved_count = raw_header.active_message_count;
-    memset(&raw_header, 0, sizeof(subfile_header_t));
-    // We don't have a modern header. Create one now. Next write
-    // from here will have it.
-    to_char_array(raw_header.signature, "WWIV\x1A");
-    raw_header.active_message_count = saved_count;
-    raw_header.revision = 1;
-    raw_header.wwiv_version = wwiv_config_version();
-    raw_header.daten_created = DateTime::now().to_daten_t();
-  }
-
-  return std::make_unique<WWIVMessageAreaHeader>(raw_header);
-}
-
 
 WWIVMessageAreaHeader::WWIVMessageAreaHeader(int ver, uint32_t num_messages)
     : header_(subfile_header_t()) {
@@ -105,13 +77,9 @@ WWIVMessageArea::WWIVMessageArea(WWIVMessageApi* api, const subboard_t& sub,
     : MessageArea(api), Type2Text(std::move(text_filename)), wwiv_api_(api), sub_(sub),
       sub_filename_(std::move(sub_filename)), header_{}, net_networks_(std::move(net_networks)),
       last_read_(api, subnum) {
-  DataFile<postrec> subfile(sub_filename_, File::modeBinary | File::modeReadOnly);
-  if (!subfile) {
-    // TODO: throw exception
-  } else {
-    const auto h = ReadHeader(subfile);
-    header_ = h->raw_header();
-  }
+  if (SubFile sub(sub_filename_, SubFile::Access::read); sub.IsOpen()) {
+    header_ = ReadHeader(sub)->raw_header();
+  } // TODO: else throw exception
   open_ = true;
 }
 
@@ -127,7 +95,7 @@ bool WWIVMessageArea::Lock() { return false; }
 bool WWIVMessageArea::Unlock() { return false; }
 
 std::unique_ptr<MessageAreaHeader> WWIVMessageArea::ReadMessageAreaHeader() {
-  DataFile<postrec> sub(sub_filename_);
+  SubFile sub(sub_filename_, SubFile::Access::read);
   auto h = ReadHeader(sub);
   header_ = h->raw_header();
   return h;
@@ -142,30 +110,8 @@ int WWIVMessageArea::FindUserMessages(const std::string&) {
   return 0;
 }
 
-// The number of messages in the open sub file.
-static int CountMessages(DataFile<postrec>& sub) {
-  const auto file_num_records = static_cast<int>(sub.number_of_records());
-  const auto wwiv_header = ReadHeader(sub);
-  if (!wwiv_header->initialized()) {
-    // TODO: throw exception
-    // This is an invalid header.
-    return 0;
-  }
-  const int msgs = wwiv_header->active_message_count();
-  if (msgs > file_num_records) {
-    LOG(ERROR) << "Mismatch between header: " << msgs << " and filesize: " << file_num_records;
-    return std::min(msgs, file_num_records);
-  }
-  return msgs;
-}
-
 int WWIVMessageArea::number_of_messages() const {
-  DataFile<postrec> sub(sub_filename_);
-  if (!sub) {
-    // TODO: throw exception
-    return 0;
-  }
-  return CountMessages(sub);
+  return SubFile(sub_filename_, SubFile::Access::read).number_of_posts();
 }
 
 std::optional<wwiv_parsed_text_fieds> WWIVMessageArea::ParseMessageText(const postrec& header,
@@ -265,23 +211,22 @@ std::optional<Message> WWIVMessageArea::ReadMessage(int message_number) {
     return std::nullopt;
   }
   // One open of the sub file for both the count and the header.
-  DataFile<postrec> sub(sub_filename_);
-  if (!sub) {
-    // TODO: throw exception
+  SubFile sub(sub_filename_, SubFile::Access::read);
+  if (message_number > sub.number_of_posts()) {
     return std::nullopt;
   }
-  if (message_number > CountMessages(sub)) {
+  const auto o = sub.read(message_number);
+  if (!o) {
     return std::nullopt;
   }
-  postrec header{};
-  sub.Read(message_number, &header);
+  const auto& header = *o;
   if (header.msg.storage_type != 2) {
     // We only support type-2 on the WWIV API.
     return std::nullopt;
   }
 
-  if (const auto o = ParseMessageText(header, message_number)) {
-    const auto& r = o.value();
+  if (const auto text = ParseMessageText(header, message_number)) {
+    const auto& r = text.value();
     return Message(
         MessageHeader(header, r.from_username, r.to, r.in_reply_to, api_),
         r.text);
@@ -387,14 +332,10 @@ int WWIVMessageArea::DeleteExcess() {
 static constexpr int kPendingNetworkPostsToCheck = 28;
 
 bool WWIVMessageArea::HasPendingNetworkPost() const {
-  DataFile<postrec> sub(sub_filename_);
-  if (!sub) {
-    return false;
-  }
-  const auto num_messages = CountMessages(sub);
+  SubFile sub(sub_filename_, SubFile::Access::read);
+  const auto num_messages = sub.number_of_posts();
   for (auto i = num_messages; i >= 1 && i > num_messages - kPendingNetworkPostsToCheck; i--) {
-    postrec p{};
-    if (sub.Read(i, &p) && (p.status & status_pending_net)) {
+    if (const auto p = sub.read(i); p && (p->status & status_pending_net)) {
       return true;
     }
   }
@@ -554,47 +495,22 @@ bool WWIVMessageArea::AddMessage(Message& message, const MessageAreaOptions& opt
 }
 
 bool WWIVMessageArea::DeleteMessage(int message_number) {
-  const auto num_messages = number_of_messages();
-  if (message_number < 1) {
+  SubFile sub(sub_filename_, SubFile::Access::write);
+  if (message_number > sub.number_of_posts()) {
     return false;
   }
-  if (message_number > num_messages) {
+  const auto post = sub.read(message_number);
+  if (!post) {
     return false;
   }
-
-  DataFile<postrec> sub(sub_filename_,
-                        File::modeBinary | File::modeCreateFile | File::modeReadWrite);
-  if (!sub) {
-    // TODO: throw exception
-    return false;
-  }
-  postrec post{};
-  sub.Read(message_number, &post);
-  if (post.msg.storage_type != 2) {
+  if (post->msg.storage_type != 2) {
     // We only support type-2 on the WWIV API.
     return false;
   }
 
   // Remove text.  Ignore the return code, try to remove the header anyway.
-  (void)remove_link(post.msg);
-
-  // Remove post record.
-  for (auto cur = message_number + 1; cur <= num_messages; cur++) {
-    postrec tmp{};
-    sub.Read(cur, &tmp);
-    sub.Write(cur - 1, &tmp);
-  }
-
-  // Update header.
-  postrec header{};
-  sub.Read(0, &header);
-  // decrement number of posts.
-  // TODO(rushfan): Should we check these?
-  --header.owneruser;
-  header.owneruser = static_cast<uint16_t>(std::max(0, num_messages - 1));
-  sub.Write(0, &header);
-
-  return true;
+  (void)remove_link(post->msg);
+  return sub.remove(message_number);
 }
 
 bool WWIVMessageArea::ResyncMessage(int& message_number) {
@@ -617,12 +533,9 @@ bool WWIVMessageArea::ResyncMessage(int& message_number) {
 }
 
 bool WWIVMessageArea::HasSubChanged() const {
-  const auto last_read_header = this->header_;
-  DataFile<postrec> sub(sub_filename_, File::modeBinary | File::modeReadOnly);
-  const auto h = ReadHeader(sub);
-  const auto current_read_header = h->raw_header();
-
-  return current_read_header.mod_count > last_read_header.mod_count;
+  SubFile sub(sub_filename_, SubFile::Access::read);
+  const auto h = sub.header();
+  return h && h->mod_count > header_.mod_count;
 }
 
 bool WWIVMessageArea::ResyncMessage(int& message_number, Message& raw_message) {
@@ -635,59 +548,9 @@ bool WWIVMessageArea::ResyncMessage(int& message_number, Message& raw_message) {
   return ResyncMessageImpl(message_number, raw_message);
 }
 
-static bool IsSamePost(const postrec& l, const postrec& r) {
-  return l.qscan == r.qscan && l.anony == r.anony && l.daten == r.daten &&
-         l.ownersys == r.ownersys && l.owneruser == r.owneruser &&
-         l.msg.stored_as == r.msg.stored_as;
-}
-
 bool WWIVMessageArea::ResyncMessageImpl(int& message_number, const Message& message) {
-  const auto& p = message.header().data();
-
-  if (const auto num_messages = number_of_messages(); message_number > num_messages) {
-    message_number = num_messages;
-    return true;
-  }
-
-  auto pp1 = ReadMessageHeader(message_number);
-  if (!pp1) {
-    return true;
-  }
-
-  if (IsSamePost(pp1->header_, p)) {
-    return true;
-  }
-  if (p.qscan < pp1->header_.qscan) {
-    if (const auto num_msgs = number_of_messages(); message_number > num_msgs) {
-      message_number = num_msgs + 1;
-    }
-    for (auto i = message_number - 1; i > 0; i--) {
-      pp1 = ReadMessageHeader(i);
-      if (!pp1) {
-        continue;
-      }
-      if (p.qscan >= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
-        message_number = i;
-        return true;
-      }
-    }
-    message_number = 0;
-    return true;
-  }
-
-  // Search the full list
-  const auto num_msgs = number_of_messages();
-  for (auto i = message_number + 1; i <= num_msgs; i++) {
-    pp1 = ReadMessageHeader(i);
-    if (!pp1) {
-      continue;
-    }
-    if (p.qscan <= pp1->header_.qscan || IsSamePost(p, pp1->header_)) {
-      message_number = i;
-      return true;
-    }
-  }
-  message_number = num_msgs;
+  SubFile sub(sub_filename_, SubFile::Access::read);
+  (void)sub.find(message_number, message.header().data());
   return true;
 }
 
@@ -702,26 +565,18 @@ bool WWIVMessageArea::Exists(daten_t d, const std::string& title, uint16_t from_
     // imports all FTN posts as user 0.
     return false;
   }
-  DataFile<postrec> sub(sub_filename_);
-  if (!sub) {
-    return false;
-  }
-  std::vector<postrec> headers;
-  if (!sub.ReadVector(headers)) {
-    return false;
-  }
-
   // Records after the last post are left from deleted ones.
-  const auto num_messages = CountMessages(sub);
-  for (auto i = 1; i <= num_messages && i < stl::size_int(headers); i++) {
-    const auto& h = headers[i];
-    if (h.status & status_delete) {
+  SubFile sub(sub_filename_, SubFile::Access::read);
+  const auto num_messages = sub.number_of_posts();
+  for (auto i = 1; i <= num_messages; i++) {
+    const auto h = sub.read(i);
+    if (!h || h->status & status_delete) {
       continue;
     }
     // Since we don't have a global message id, use the combination of
     // date + title + from system + from user.
-    if (h.daten == d && iequals(h.title, title) && h.ownersys == from_system &&
-        h.owneruser == from_user) {
+    if (h->daten == d && iequals(h->title, title) && h->ownersys == from_system &&
+        h->owneruser == from_user) {
       return true;
     }
   }
@@ -752,28 +607,12 @@ message_anonymous_t WWIVMessageArea::anonymous_type() const noexcept {
 // Implementation Details
 
 bool WWIVMessageArea::add_post(const postrec& post) {
-  DataFile<postrec> sub(sub_filename_, File::modeBinary | File::modeReadWrite);
-  if (!sub) {
-    return false;
-  }
-  if (sub.number_of_records() == 0) {
-    return false;
-  }
-  auto wwiv_header = ReadHeader(sub);
-  if (!wwiv_header->initialized()) {
-    // This is an invalid header.
-    return false;
-  }
-  const uint32_t msgnum = wwiv_header->increment_active_message_count();
-
-  // add the new post
-  if (!sub.Write(msgnum, &post)) {
+  if (!SubFile(sub_filename_, SubFile::Access::write).add(post)) {
     return false;
   }
   // No reason other than make sure we're not const.
   ++nonce_;
-  // Write the header now.
-  return WriteHeader(sub, *wwiv_header);
+  return true;
 }
 
 } // namespace wwiv::sdk::msgapi

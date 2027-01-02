@@ -17,13 +17,12 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 ### P1: Manual memory management → RAII
 
 - [ ] **`bbs/syschat.cpp:64,601-642`:** `static char (*side0)[MAXLEN]` is set with `new[]`/`delete[]`, and there is a dead `if (!side0)` check, since `new` never returns null. Fix: use a local `std::vector<std::string>` passed to `two_way_chat`.
-- [ ] **`bbs/subacc.cpp:265`:** `malloc(BUFSIZE)` → `std::vector<char>` or `std::unique_ptr<char[]>`.
 - [ ] **`bbs/msgbase1.cpp:111`:** `unique_ptr<char[]>(new char[...])` → `std::make_unique<char[]>`, or better a `std::string`.
 - [ ] **`.reset(new X)` → `std::make_unique`:**
   - `bbs/xinit.cpp:499`
   - `bbs/xferovl1.cpp:291`
   - `bbs/wqscn.cpp:34`
-  - `bbs/subacc.cpp:64`, `bbs/ssh.cpp:360`, `bbs/save_qscan.cpp:31`
+  - `bbs/ssh.cpp:360`, `bbs/save_qscan.cpp:31`
   - `bbs/application.cpp:972-994`: `reset_local_io` should take a `std::unique_ptr`.
 
 ### P2: C strings and C library calls
@@ -45,7 +44,6 @@ See also: `todo-claude.md` (structural work that removes many of these), `todo-c
 
 - [ ] **Statics that act like globals.** Each should become a member of a small class or of the `Session`/`Context`:
   - `syschat.cpp:63-66`
-  - `subacc.cpp:50-51` (`static unique_ptr<File>` plus `static char subdat_fn[MAX_PATH]`)
   - `wqscn.cpp:30`
   - `instmsg.cpp:47-51`
   - `listplus.cpp:73-76`
@@ -78,6 +76,7 @@ P0 (memory-safety bugs) is finished; see `docs/done/todo-c-isms.md`.
 - [x] **`bbs/chat.cpp`:** rewritten as a `ChatRoom` class, with no statics or fixed buffers (which covered its P2 and P3 items too). `chat_test.cpp` drives it with typed lines. (#1913)
 - [x] **`BbsAllocA` in `voteedit.cpp` and `diredit.cpp`** → `std::vector`. (#1913)
 - [x] **`BbsAllocA`** is gone. `multmail.cpp` was the last caller. (#1921)
+- [x] **`bbs/subacc.cpp`:** the `malloc`, the `.reset(new File)` and the `subdat_fn` buffer are gone. (#1951)
 - [x] **`bbs/message_file.cpp`:** the static `gat` is gone. (#1944)
 
 ### P2
