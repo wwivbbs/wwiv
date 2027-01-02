@@ -18,6 +18,7 @@
 /**************************************************************************/
 #include "gtest/gtest.h"
 
+#include "core/datafile.h"
 #include "core/file.h"
 #include "core/strings.h"
 #include "sdk/config.h"
@@ -436,6 +437,19 @@ TEST_F(MsgApiNetTest, PendingFromCaller_NotValNet_Sent) {
 TEST_F(MsgApiNetTest, Hosted_NotSentToSelf) {
   auto area = CreateArea(net::network_type_t::wwivnet, 0, 0);
   ASSERT_TRUE(WriteSubcriberFile(FilePath(net_.dir, "nTEST.net"), {net_.sysnum, 5, 6}));
+  {
+    // A post isn't sent to a system that isn't in this list.
+    DataFile<net_system_list_rec> systems(FilePath(net_.dir, BBSDATA_NET),
+                                          File::modeBinary | File::modeCreateFile |
+                                              File::modeReadWrite);
+    ASSERT_TRUE(systems);
+    auto num = 0;
+    for (const auto sysnum : {net_.sysnum, uint16_t{5}, uint16_t{6}}) {
+      net_system_list_rec n{};
+      n.sysnum = sysnum;
+      ASSERT_TRUE(systems.Write(num++, &n));
+    }
+  }
   MessageAreaOptions o{};
   o.send_post_to_network = true;
   auto m = NewPost(*area, "Title", "");
@@ -587,6 +601,32 @@ TEST_F(MsgApiTest, DeleteExcess_NoLimit) {
     ASSERT_TRUE(area->AddMessage(m, {}));
   }
   EXPECT_EQ(2, area->number_of_messages());
+}
+
+// When every message is locked, a new one takes the place of the oldest. Only that one is deleted,
+// even if the sub has more messages than Max Msgs.
+TEST_F(MsgApiTest, DeleteExcess_AllLocked) {
+  MessageApiOptions options;
+  options.overflow_strategy = OverflowStrategy::delete_all;
+  api = std::make_unique<WWIVMessageApi>(options, helper.config(), std::vector<net::Network>{},
+                                         new NullLastReadImpl());
+  subboard_t sub{};
+  sub.filename = "a1";
+  sub.storage_type = 2;
+  sub.maxmsgs = 50;
+  ASSERT_TRUE(api->Create(sub, -1));
+  auto area = api->Open(sub, -1);
+  for (const auto* title : {"One", "Two", "Three"}) {
+    auto m = CreateMessage(*area, 1, "From", title, "Text\r\n");
+    m.header().set_locked(true);
+    ASSERT_TRUE(area->AddMessage(m, {}));
+  }
+  area->set_max_messages(1);
+  auto m = CreateMessage(*area, 1, "From", "Four", "Text\r\n");
+  ASSERT_TRUE(area->AddMessage(m, {}));
+  ASSERT_EQ(3, area->number_of_messages());
+  EXPECT_EQ("Two", area->ReadMessageHeader(1)->title());
+  EXPECT_EQ("Four", area->ReadMessageHeader(3)->title());
 }
 
 // User 0 is everyone without a user number, so it can't identify a post.

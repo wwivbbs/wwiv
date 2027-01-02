@@ -22,10 +22,12 @@
 #include "bbs/bbs.h"
 #include "bbs/connect1.h"
 #include "common/context.h"
+#include "common/output.h"
 #include "core/log.h"
 #include "core/stl.h"
 #include "sdk/msgapi/message_api.h"
 #include "sdk/msgapi/message_area_wwiv.h"
+#include "sdk/net/packets.h"
 #include "sdk/status.h"
 #include "sdk/subxtr.h"
 #include "sdk/vardec.h"
@@ -37,6 +39,7 @@
 
 using namespace wwiv::sdk;
 using namespace wwiv::sdk::msgapi;
+using namespace wwiv::sdk::net;
 using namespace wwiv::stl;
 
 // The current sub. It opens and closes its file for each call, unless open_sub has locked it.
@@ -162,6 +165,23 @@ void add_post(postrec* pp) {
     LOG(ERROR) << "Unable to add a post to " << a()->current_sub().filename;
   }
   update_num_messages();
+}
+
+bool add_message(Message& message, const MessageAreaOptions& options) {
+  if (!area) {
+    return false;
+  }
+  if (options.send_post_to_network && options.truncate_network_post &&
+      area->has_network_post_limit()) {
+    if (const auto length = area->network_post_length(message, options);
+        length > kMaxNetworkPostLength) {
+      bout.print("Message truncated by {} bytes for the network.\r\n",
+                 length - kMaxNetworkPostLength);
+    }
+  }
+  const auto added = area->AddMessage(message, options);
+  update_num_messages();
+  return added;
 }
 
 void delete_message(int mn) {

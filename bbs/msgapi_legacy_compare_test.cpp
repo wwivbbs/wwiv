@@ -74,6 +74,7 @@ protected:
   void SetUp() override {
     helper.SetUp();
     ASSERT_TRUE(helper.files().Mkdir("msgs"));
+    helper.CreateStatusFile();
     a()->init_status_and_instances_for_test();
     MessageApiOptions options;
     options.overflow_strategy = OverflowStrategy::delete_none;

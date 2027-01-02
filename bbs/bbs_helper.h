@@ -35,6 +35,8 @@ public:
   BbsHelper();
   virtual ~BbsHelper() = default;
   void SetUp() override;
+  // Makes status.dat, which is needed to add a post.
+  void CreateStatusFile() const;
   [[nodiscard]] wwiv::sdk::Config& config() const override;
   [[nodiscard]] wwiv::common::SessionContext& sess() override;
   [[nodiscard]] wwiv::sdk::User* user() override;
