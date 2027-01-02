@@ -122,15 +122,13 @@ std::unique_ptr<MessageArea> WWIVMessageApi::Open(const wwiv::sdk::subboard_t& s
     }
 
     if (!File::Exists(msgs_fn)) {
-      File create_msgs_file(FilePath(messages_directory_, StrCat(sub.filename, ".dat")));
+      File create_msgs_file(msgs_fn);
       if (!create_msgs_file.Open(File::modeBinary | File::modeCreateFile | File::modeReadWrite)) {
         throw bad_message_area(sub.filename);
       }
     }
-    File msgs_file(msgs_fn);
-    if (!msgs_file.Open(File::modeReadOnly | File::modeBinary)) {
-      throw bad_message_area(sub.filename);
-    }
+    // Don't check that the text file opens: another node may be using it, and the posts can still
+    // be listed without it. The functions that read or write text check it.
 
     sub_fullpath = sub_fn;
     msgs_fullpath = msgs_fn;
